@@ -7,7 +7,7 @@ import { useDocumentEvent } from "../lib/ui/kit/events.ts";
 import { Status } from "../lib/ui/settings-controls.tsx";
 import { Row, useAct } from "../lib/ui/settings-ui.tsx";
 
-const filesLine = (count: number) => `${count === 0 ? "No" : count} GGUF ${count === 1 ? "file" : "files"} found. They run with or without Ollama.`;
+const filesLine = (count: number) => (count === 0 ? "No GGUF files found." : `${count} GGUF ${count === 1 ? "file" : "files"} found. They run with or without Ollama.`);
 
 // why: two paths let the app run a folder's model files with llama-server, beside Ollama
 export function ModelFiles() {

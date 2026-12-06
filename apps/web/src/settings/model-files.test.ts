@@ -81,6 +81,13 @@ it("after a path is saved the row says it is looking until the next read of the 
   act(() => root.render(null));
 });
 
+it("an empty folder says none were found and promises nothing about files that are not there", async () => {
+  await mount();
+  expect(doc.body.textContent).toContain("No GGUF files found.");
+  expect(doc.body.textContent).not.toContain("They run with or without Ollama");
+  act(() => root.render(null));
+});
+
 it("opening the row and coming back to the window each ask for a fresh read of the models", async () => {
   await mount();
   expect(calls.refresh).toHaveLength(1);

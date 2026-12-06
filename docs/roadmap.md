@@ -23,6 +23,19 @@ never shows a whisper stop, start or restart.
       *Accept:* a test that swaps a parent folder for a link between the path check and the open, and the read refuses.
 - [ ] <!-- workspace:id=work:989d36d4-4aea-5fe4-ba65-288978d7e31e --> A reply cut off because the model process died keeps its words on disk, says the model stopped, and is not retried against the dead process (`apps/server/src/chat/reply.ts`, `replies.ts`).
       *Accept:* kill the runner mid-reply, reload, and the words and a true reason are there.
+- [ ] <!-- workspace:id=work:0859523b-a6e8-54bc-9c20-2ff5bd7caa58 --> A model has one name on every screen: the Models list drops the maker part ("gemma 4 12B abliterated") that the picker and Per model show ("huihui_ai/gemma 4 12B abliterated").
+      *Accept:* the same label source on Models, the picker and Per model, checked in one test.
+- [ ] <!-- workspace:id=work:73b0939b-efc0-5984-97e7-4c7a34372679 --> On the phone picker two long model files that differ only at the end ("gemma 4 E4B it abliterated…") still read the same in two lines.
+      *Accept:* a 360 screenshot where both rows can be told apart.
+- [ ] <!-- workspace:id=work:02e0a960-d315-5f26-ba28-d6710865730a --> The "Get every change, not only releases" switch says "A commit from Dec 6, 2026." with nothing saying what that commit is.
+      *Accept:* the line says what is installed and what the switch would change.
+- [ ] <!-- workspace:id=work:1e4b4152-af6a-5c00-9acf-93d0f6bda2f3 --> Context used is still a word label that opens nothing, beside a separate context pill in the same row, so context is named twice.
+      *Accept:* one control for context in the bottom row, a number or ring, with the token tip.
+- [ ] <!-- workspace:id=work:a49061b9-99a7-5367-93f6-fc361a8fa963 --> At 360 a wide `$$` maths block scrolls with a hard cut at the right edge, where code blocks and tables fade.
+      *Accept:* the maths block fades like the others at 360.
+- [ ] <!-- workspace:id=work:f80e8753-27f6-5bf0-b6ef-5b7512521e7d --> Dictation puts each speech segment on its own line, so one sentence breaks mid-way ("after its / last reply").
+      *Accept:* segments join into sentences; a new line only where the speaker paused long or said one.
+
 - [ ] <!-- workspace:id=work:12ab47e9-7d1d-533c-98ff-ce6b229c24cc --> Stopping the Gates Local server mid-reply, just after a cold model restart, once left the thread with the question and no reply row at all (1 of 2 runs; the other kept its words). Cause unknown.
       *Accept:* a repeatable journey that stops the server mid-reply ten times and keeps the streamed words every time.
 - [ ] <!-- workspace:id=work:7138bd00-d28c-5334-bef0-0a5e33bde988 --> File and tool text reaches the model marked as data, not instructions. Waits on a decision.

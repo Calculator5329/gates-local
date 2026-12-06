@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-06: an empty model folder says only that, and the re-walk's leftovers are on the roadmap
+
+- Settings › Runtime: an empty model folder read "No GGUF files found. They run with or without Ollama.", the second sentence about files that are not there. It now says "No GGUF files found." and keeps the second sentence for a folder that has files.
+- Roadmap: the re-walk's leftovers (one name per model on every screen, two long file names alike on the phone picker, the commit line under the update switch, the context label, maths at 360 without a fade, dictation breaking sentences, a reply lost when the server stops mid-reply) are dated items under slice 1. The wide-table entry below now says where the phone keeps its cards.
+
 ## 2026-12-06: maths in bold or italic text reads like the rest, and the QA pass's leftovers are on the roadmap
 
 - Replies: a lemma in italics or bold still showed its maths with the dollar signs ("*If $p \mid ab$ then...*"), while the same maths in plain text was drawn as code. Bold and italic now hold inline maths, code and links like any other text, so a heading like "**Step 1: call `square(n)`**" shows its code too, in replies and thoughts.
@@ -10,7 +15,7 @@
 
 ## 2026-12-06: wide tables scroll whole, Models at 720 keeps names, and small looks from QA
 
-- Replies: a table wider than the reply was squeezed into the column on a desktop, with words cut inside ("Tom / at / o") and rows five lines tall. At any width it now scrolls sideways in its own box, every word stays whole, and a column of longer text keeps room for a few words a line. The side with more to show fades, on a desktop too, so you can tell more columns are there.
+- Replies: a table wider than the reply was squeezed into the column on a desktop, with words cut inside ("Tom / at / o") and rows five lines tall. From 420 px up it now scrolls sideways in its own box (under 420 each row stays a card, as before), every word stays whole, and a column of longer text keeps room for a few words a line. The side with more to show fades, on a desktop too, so you can tell more columns are there.
 - Models: at about 720 wide the installed list cut the default model's name to "Ge…" beside an empty speed column. Between the phone list and the full table, the size, memory and speed columns now take less room, so the name shows whole.
 - Replies: the Code button on HTML drawn in a reply only showed with the pointer on the button itself, since the drawing takes the hover. It is shown at rest now. After switching, its tip changed to "Drawn" and stayed over the line above; it now closes on the switch, and the way back is called "Preview".
 - Picker: on a phone a long model name was cut to one line, and a phone has no hover tip to read the rest. The name takes a second line inside the same 44 px row.
