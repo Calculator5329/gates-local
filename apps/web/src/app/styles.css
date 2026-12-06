@@ -244,7 +244,8 @@ button:focus-visible,[tabindex]:focus-visible,input:focus-visible,select:focus-v
 
 .main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--background);position:relative}
 .hdr{height:var(--header-h);flex:none;display:flex;align-items:center;gap:4px;padding:0 12px 0 24px}
-.hdr h2{margin:0;font-size:14px;font-weight:500;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* one clamped line, not nowrap + text-overflow: the cut lands after a word, so no space before the "…" */
+.hdr h2{margin:0;font-size:14px;font-weight:500;flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;overflow-wrap:anywhere}
 .hdr h2.muted{color:var(--muted-foreground);font-weight:400}
 .ibtn{width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r-ctl);color:var(--muted-foreground);transition:background-color .12s,color .12s;flex:none}
 .ibtn:hover,.ibtn[aria-expanded="true"]{background:var(--hover);color:var(--foreground)}
@@ -454,10 +455,21 @@ div.think.fold:hover{color:var(--muted-foreground);background:none}
 .md strong{color:var(--foreground);font-weight:600}
 .md em{color:var(--foreground)}
 .md code{font-family:var(--font-mono);font-size:.84em;background:var(--code-bg);box-shadow:inset 0 0 0 1px var(--border);border-radius:var(--r-sm);padding:.1em .38em;color:var(--foreground)}
-.md table{border-collapse:collapse;font-size:.93em;font-variant-numeric:tabular-nums}
+/* a table wider than the column scrolls sideways in its own box at every width; a cell breaks between
+   words, never inside one. A column of names or figures holds one line; a column of longer text keeps
+   room for a few words a line, so its rows stay short. */
+.md table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;font-size:.93em;font-variant-numeric:tabular-nums}
 .md th{text-align:left;font-weight:500;color:var(--foreground);border-bottom:1px solid var(--border);padding:6px 24px 6px 0}
 .md td{border-bottom:1px solid var(--border);padding:6px 24px 6px 0}
+.md th,.md td{overflow-wrap:normal}
 .md td.n,.md th.n{text-align:right}
+.md td.n,.md th.n,.md td.s,.md th.s{white-space:nowrap}
+.md td:not(.s),.md th:not(.s){min-width:12em}
+/* the side with more to show fades, read from the table's own scroll: no fade when it fits */
+@property --fade-s{syntax:"<color>";inherits:false;initial-value:#000}
+@property --fade-e{syntax:"<color>";inherits:false;initial-value:#000}
+@keyframes md-edges{0%{--fade-s:#000;--fade-e:transparent}1%,99%{--fade-s:transparent;--fade-e:transparent}100%{--fade-s:transparent;--fade-e:#000}}
+.md table{-webkit-mask-image:linear-gradient(to right,var(--fade-s),#000 24px,#000 calc(100% - 24px),var(--fade-e));mask-image:linear-gradient(to right,var(--fade-s),#000 24px,#000 calc(100% - 24px),var(--fade-e));animation:md-edges linear both;animation-timeline:scroll(self inline)}
 
 /* empty state (F09) */
 .draft{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;justify-content:center;padding:24px 24px 9vh}
@@ -1031,21 +1043,15 @@ a.btn{text-decoration:none}
 .sb-row,.sb-act,.sb-search{min-height:44px}
 .sb-row .ago{width:40px;text-align:right}
 .sb-status{width:40px}
-.md table{display:block;overflow-x:auto}
-.md th,.md td{overflow-wrap:normal}
-.md td:not(.n),.md th:not(.n){min-width:120px}
-.md td:first-child,.md th:first-child{min-width:160px}
-/* a column of names or figures holds one line, so the table's cut lands in words and reads as a swipe */
-.md td.n,.md th.n,.md td.s,.md th.s{white-space:nowrap}
 .md .cb pre{padding-right:16px}
 /* a sideways block fades at the side with more to show (a mask, nothing painted; same device as .tl's top edge) */
-.md pre[data-more],.md table[data-more]{--fade-s:#000;--fade-e:#000;-webkit-mask-image:linear-gradient(to right,var(--fade-s),#000 24px,#000 calc(100% - 24px),var(--fade-e));mask-image:linear-gradient(to right,var(--fade-s),#000 24px,#000 calc(100% - 24px),var(--fade-e))}
+.md pre[data-more]{--fade-s:#000;--fade-e:#000;-webkit-mask-image:linear-gradient(to right,var(--fade-s),#000 24px,#000 calc(100% - 24px),var(--fade-e));mask-image:linear-gradient(to right,var(--fade-s),#000 24px,#000 calc(100% - 24px),var(--fade-e))}
 .md [data-more~="start"]{--fade-s:transparent}
 .md [data-more~="end"]{--fade-e:transparent}
 }
 /* under 420 px a table's row stands as a card: its first cell the title, then one named line per column */
 @media (max-width:420px){
-.md table[data-more]{-webkit-mask-image:none;mask-image:none}
+.md table{-webkit-mask-image:none;mask-image:none;animation:none}
 .md thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .md tbody,.md tr{display:block}
 .md tr{padding:8px 0;border-bottom:1px solid var(--border)}
@@ -1389,6 +1395,8 @@ button.dl-btn:disabled,button.dl-btn:disabled:hover{opacity:.45;cursor:not-allow
   /* Settings > Updates: the release link and the control keep their own line, whether or not the link shows. */
   .srow:has(>.sv>.upd-acts)>.sv{flex:1 1 100%}
   .srow .inp{flex:1 1 140px;min-width:0;width:auto}
+  /* a row whose control is a text box (Runtime's folder and program paths) gives the box the full width */
+  .srow:has(>.sv>.inp)>.sv{flex:1 1 100%}
   /* A changing status must not resize the path column. */
   .srow.src{display:grid;grid-template-columns:18px minmax(0,1fr) 44px;gap:4px 16px}
   .srow.src>.src-ic{grid-column:1;grid-row:1;align-self:start}
@@ -1414,6 +1422,16 @@ button.dl-btn:disabled,button.dl-btn:disabled:hover{opacity:.45;cursor:not-allow
   .src-entry .inp{flex:1;min-width:0;height:44px}
   .src-entry .btn{min-height:44px}
   .fp-more summary{padding:13px 0}
+}
+/* between the phone list and the full table (720 wide, say) the fixed columns give up room so the name
+   keeps it: a shorter bar, a narrower size and speed. Set on the card: a container query never styles .mp */
+@container mp (max-width:760px){
+  .mp-card{--mp-cols:minmax(0,1fr) 64px 132px 132px}
+  .mp-card.ms{--mp-cols:minmax(0,1fr) 64px 132px 52px 52px 40px}
+  .mp-fitc{padding-left:14px}
+  .mp-row .mm{width:118px;gap:8px}
+  .mp-row .mm-bar{width:32px}
+  .mp-nm{padding-right:12px}
 }
 @container mp (max-width:600px){
   .mp-select{width:100%;max-width:none;height:44px}

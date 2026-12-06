@@ -83,9 +83,10 @@ export function InlineHtml({ code, source }: { code: string; source: ReactNode }
 }
 
 function SourceToggle({ on, onClick }: { on: boolean; onClick: () => void }) {
-  const tip = on ? "Drawn" : "Code";
+  const tip = on ? "Preview" : "Code";
+  // why: a new tipkey closes the tip on the switch, so the old name never lingers on screen
   return (
-    <button type="button" className="ibtn xs ih-code" data-testid="chat.inline-html.code" aria-label={tip} data-tip={tip} aria-pressed={on} onClick={onClick}>
+    <button type="button" className="ibtn xs ih-code" data-testid="chat.inline-html.code" aria-label={tip} data-tip={tip} data-tipkey={on ? "source" : "frame"} aria-pressed={on} onClick={onClick}>
       <Icon id={on ? "image" : "code"} cls="s14" />
     </button>
   );

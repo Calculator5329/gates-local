@@ -469,7 +469,7 @@ export function Pictures() {
           {list.length === 0 ? <Empty status={status} q={q} /> : <SheetView list={list} sel={sel} phone={phone} q={q} next={next} />}
           {large && one !== undefined ? <Large p={one} list={list} /> : null}
         </div>
-        {list.length === 0 && phone ? null : <Inspector picked={picked} phone={phone} />}
+        {list.length === 0 ? null : <Inspector picked={picked} phone={phone} />}
       </div>
     </div>
   );

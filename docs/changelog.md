@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-06: wide tables scroll whole, Models at 720 keeps names, and small looks from QA
+
+- Replies: a table wider than the reply was squeezed into the column on a desktop, with words cut inside ("Tom / at / o") and rows five lines tall. At any width it now scrolls sideways in its own box, every word stays whole, and a column of longer text keeps room for a few words a line. The side with more to show fades, on a desktop too, so you can tell more columns are there.
+- Models: at about 720 wide the installed list cut the default model's name to "Ge…" beside an empty speed column. Between the phone list and the full table, the size, memory and speed columns now take less room, so the name shows whole.
+- Replies: the Code button on HTML drawn in a reply only showed with the pointer on the button itself, since the drawing takes the hover. It is shown at rest now. After switching, its tip changed to "Drawn" and stayed over the line above; it now closes on the switch, and the way back is called "Preview".
+- Picker: on a phone a long model name was cut to one line, and a phone has no hover tip to read the rest. The name takes a second line inside the same 44 px row.
+- Pictures: with no pictures yet, a desktop still drew the empty inspector's divider and a blank column on the right. The empty line now stands alone, centred.
+- Small looks: Settings › Runtime's folder and program boxes take the row's width on a phone instead of a fixed narrow box; a long thread title is cut after a word, with no space before the "…"; the picker's maker rail shows a box icon for "Other" instead of the only text label among icons.
+- Tests: one browser file covers the wide table at 1440 and 720, Models at 720, the Code button and its tip, empty Pictures at 1440 and the phone picker's long name.
+
 ## 2026-12-06: Keep loaded works on model files, Measure counts their tokens, and fit judges every context alike
 
 - Model files: Keep loaded was ignored, so a model file stayed on the card after a reply even at 0. Now 0 unloads it when the reply ends, a number of seconds unloads it after that long idle, and a new reply in the meantime starts the wait over. With no setting it stays loaded, as before.

@@ -2,10 +2,13 @@
    The accent is the person's (Settings › General), the theme's foreground when none. */
 .pics{--acc:var(--accent,var(--foreground));--on-acc:var(--on-accent,var(--background));flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--background)}
 .pics-bar{gap:8px}
-.pics-bar h2{display:flex;align-items:baseline;gap:8px}
+/* .hdr.pics-bar outranks the shared title's one-line clamp (.hdr h2), whatever order the sheets load in */
+.hdr.pics-bar h2{display:flex;align-items:baseline;gap:8px}
 .pics-count{font-size:13px;font-weight:400;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
 .pics-search{width:260px;flex:none}
 .pics-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 300px;position:relative}
+/* with no pictures there is no inspector: the empty line takes the whole width, centred */
+.pics-body:not(:has(>.pics-insp)){grid-template-columns:minmax(0,1fr)}
 .pics-main{position:relative;min-width:0;min-height:0;display:flex}
 
 /* the sheet: rows placed by pictures-layout.ts, only those near the window drawn */
@@ -18,6 +21,8 @@
 .pics-tile:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .pics-ck{position:absolute;top:7px;left:7px;width:20px;height:20px;border-radius:50%;background:var(--acc);color:var(--on-acc);display:grid;place-items:center}
 .pics-ck .ic{width:13px;height:13px;stroke-width:2.6}
+/* the empty line has no grid to leave a scrollbar gutter for, so its sides are even and it sits centred */
+.pics-sheet.pics-empty{padding-inline:20px;scrollbar-gutter:auto}
 .pics-empty{display:flex;align-items:flex-start;justify-content:center;padding-top:20vh;color:var(--muted-foreground);font-size:14px;text-align:center}
 .pics-empty p{max-width:360px;margin:0;line-height:1.55}
 

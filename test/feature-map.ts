@@ -152,7 +152,7 @@ export const FEATURES: readonly Feature[] = [
     packages: ["harness"],
     calls: ["reply.list"],
     pushes: ["reply.changed", "reply.words"],
-    specs: ["streaming.spec.ts", "writing-label.spec.ts", "streaming-integrity.spec.ts", "threads-resume.spec.ts", "two-clients.spec.ts", "text-mode-stream.spec.ts"],
+    specs: ["streaming.spec.ts", "writing-label.spec.ts", "streaming-integrity.spec.ts", "threads-resume.spec.ts", "two-clients.spec.ts", "text-mode-stream.spec.ts", "qa-styles.spec.ts"],
     testIds: ["chat.reply.turn", "chat.markdown.copy-code"],
   },
   {

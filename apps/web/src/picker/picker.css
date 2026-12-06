@@ -94,6 +94,8 @@
 .pk-more{height:44px}
 .pk-select{width:calc(100% - 44px);grid-template-columns:16px minmax(0,1fr) 64px;gap:4px;padding:0 4px}
 .model-picker .pk-v{width:64px}
+/* a phone has no hover tip, so a long name takes a second line inside the 44 px row before it is cut */
+.pk-name .pk-nm{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:18px}
 .pk-favorite{top:0;left:auto;right:0;width:44px;height:44px;opacity:1;color:var(--muted-foreground)}
 .pk-favorite[aria-pressed=true]{color:var(--foreground)}
 .model-picker .pk-r:hover .pk-select>.maker-mark,.model-picker .pk-r:has(.pk-favorite:focus-visible) .pk-select>.maker-mark{visibility:visible}

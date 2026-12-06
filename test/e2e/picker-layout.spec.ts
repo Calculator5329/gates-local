@@ -309,7 +309,10 @@ test.describe("at the usual window size", () => {
         if (width > 640) expect(await trigger.boundingBox(), "the button did not move or resize").toEqual(before);
         await page.locator(".composer").screenshot({ path: info.outputPath(`model-button-unknown-${width}.png`), animations: "disabled" });
         await trigger.click();
-        await expect(page.locator('.pk-rail [aria-label="Other"]')).toHaveText("Other");
+        // the unknown maker's group is in the rail as an icon like the rest (QA 2026-12-06), not a word
+        const other = page.locator('.pk-rail [aria-label="Other"]');
+        await expect(other.locator('use[href="#i-box"]')).toHaveCount(1);
+        await expect(other).toHaveText("");
         await page.locator("#pkSearch").press("Escape");
         await expect(trigger).toBeFocused();
         expect(await page.locator(".cf").evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
