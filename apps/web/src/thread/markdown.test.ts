@@ -113,6 +113,12 @@ it("keeps incremental parsing equivalent across block boundaries and resets", ()
     expect(parse(prefix).blocks).toEqual(createMarkdownParser()(prefix).blocks);
   }
   expect(parse("Reset").blocks).toEqual([{ t: "p", text: "Reset" }]);
+  const lists = "1. One\n\n2. Two\n    * nested\n\n```sh\nx\n```\n\n3. Three\n$$a$$\n4. Four\n\nProse\nline two\n\n5. Five\n\\[\nb\n\\]\nEnd $c$";
+  const fresh = createMarkdownParser();
+  for (let i = 1; i <= lists.length; i++) {
+    const prefix = lists.slice(0, i);
+    expect(fresh(prefix).blocks, JSON.stringify(prefix)).toEqual(createMarkdownParser()(prefix).blocks);
+  }
   expect(parse("A replacement that is longer", false).blocks).toEqual([{ t: "p", text: "A replacement that is longer" }]);
 });
 
@@ -208,6 +214,39 @@ describe("what a reply's markdown draws", () => {
     expect(rulesWith(css, ".cb-copy").some((body) => body.includes("margin-left:auto") && body.includes("opacity:0"))).toBe(true);
     expect(rulesWith(css, ".md .cb:hover .cb-copy").some((body) => body.includes("opacity:1"))).toBe(true);
     expect(rulesWith(css, ".md .cb:focus-within .cb-copy").some((body) => body.includes("opacity:1"))).toBe(true);
+  });
+
+  // QA 2026-12-06: models write loose lists, so every step read "1."
+  it("a numbered list stays one list across blank lines, a code block or a maths block between its steps, and a list split by prose keeps counting", () => {
+    expect(html("1. Find the total\n\n2. Subtract\n\n3. Answer")).toContain("<ol><li>Find the total</li><li>Subtract</li><li>Answer</li></ol>");
+    const fenced = html("1. Install the timer\n\n```sh\nsystemctl enable x\n```\n\n2. Check it ran");
+    expect(fenced.match(/<ol/g)).toHaveLength(1);
+    expect(fenced).toMatch(/<ol><li>Install the timer<div class="cb">[\s\S]*systemctl enable x[\s\S]*<\/li><li>Check it ran<\/li><\/ol>/);
+    const maths = html("1. Area\n$$A = \\pi r^2$$\n2. Volume");
+    expect(maths.match(/<ol/g)).toHaveLength(1);
+    expect(maths).toContain("<li>Volume</li>");
+    const split = html("1. One\n2. Two\n\nA note between them.\n\n3. Three");
+    expect(split).toContain('<ol start="3"><li>Three</li></ol>');
+  });
+
+  it("an indented bullet under a numbered step nests inside that step instead of becoming the next number", () => {
+    const out = html("1. Prepare the soil\n    * Choose a spot\n2. Select plants\n    * Pick hardy ones");
+    expect(out).toBe('<div class="md"><ol><li>Prepare the soil<ul><li>Choose a spot</li></ul></li><li>Select plants<ul><li>Pick hardy ones</li></ul></li></ol></div>');
+  });
+
+  it("$$ and \\[ maths stand apart as their own block, even right under a line of prose; inline $ and \\( maths draw as code, and prices stay text", () => {
+    const block = html("The quadratic formula is:\n$$x = \\frac{-b}{2a}$$\nDone.");
+    expect(block).toContain('<p>The quadratic formula is:</p><div class="math" data-testid="chat.markdown.math"><code>x = \\frac{-b}{2a}</code></div><p>Done.</p>');
+    expect(html("\\[\nE = mc^2\n\\]")).toContain('<div class="math" data-testid="chat.markdown.math"><code>E = mc^2</code></div>');
+    expect(html("Inline $17 \\times 23 = 391$ and \\(a+b\\).")).toContain("Inline <code>17 \\times 23 = 391</code> and <code>a+b</code>.");
+    expect(html("It costs $5 and $10 today.")).toContain("<p>It costs $5 and $10 today.</p>");
+    expect(html("Broken:\n$$\\frac{1}{", false), "an unclosed block in a finished reply stays its own text").toContain("<p>Broken:\n$$\\frac{1}{</p>");
+  });
+
+  it("a single typed line break stays a line break", () => {
+    expect(html("1\n2\n3")).toContain("<p>1\n2\n3</p>");
+    const css = readFileSync(new URL("./markdown.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(rulesWith(css, ".md p").join(";")).toContain("white-space:pre-line");
   });
 
   // council climb-025 Q17: at 360 px an unwrapped command was cut mid-token with no cue

@@ -10,6 +10,8 @@ import { useCopy } from "../lib/ui/copy.ts";
 import { noGpu, replyMeta, replyWait, turnTime } from "../lib/words/format.ts";
 import { Icon } from "../lib/ui/icons.tsx";
 import { Markdown } from "./markdown.tsx";
+import "./thread.css";
+import { quietRegenTip, useRegenTipQuiet } from "./regen-tip.ts";
 import { FileCard } from "./FileCard.tsx";
 import { imageTurnLinks } from "./image-links.ts";
 import { presetName, sizeLabel } from "../image/image-choice.ts";
@@ -59,6 +61,7 @@ function CopyButton({ text, handle }: { text: string; handle: "reply" | "user-me
 function ActRow({ text, meta, wait, regen, regenOff = false, stop, empty = false }: { text: string; meta: string; wait?: string | undefined; regen: boolean; regenOff?: boolean | undefined; stop?: number | null | undefined; empty?: boolean }) {
   // external: a browser on a touch screen has no hover, so hover-only details never show
   const [details, setDetails] = useState(false);
+  const tipQuiet = useRegenTipQuiet();
   return (
     <div className={`a-act${stop === undefined ? "" : " stop"}${details ? " det" : ""}`}>
       {stop === undefined ? null : <StopMark secs={stop ?? undefined} said={empty} />}
@@ -69,10 +72,11 @@ function ActRow({ text, meta, wait, regen, regenOff = false, stop, empty = false
           className="ibtn xs"
           data-testid="chat.reply.regenerate"
           data-regen
-          data-tip="Regenerate"
+          data-tip={tipQuiet ? undefined : "Regenerate"}
           aria-label="Regenerate"
           disabled={regenOff}
-          onClick={() => {
+          onClick={(e) => {
+            quietRegenTip(e);
             closeTip();
             retry();
           }}
@@ -92,11 +96,34 @@ function ActRow({ text, meta, wait, regen, regenOff = false, stop, empty = false
   );
 }
 
+const FOLD_LINES = 20;
+const FOLD_CHARS = 1600;
+// why: counted from the text, not measured, so deciding never lays out a 44,000 character bubble
+function foldedText(text: string): string | undefined {
+  let at = -1;
+  for (let n = 0; n < FOLD_LINES; n++) {
+    at = text.indexOf("\n", at + 1);
+    if (at === -1) break;
+  }
+  const cut = Math.min(at === -1 ? text.length : at, FOLD_CHARS);
+  return cut < text.length ? `${text.slice(0, cut).trimEnd()}…` : undefined;
+}
+
 function UserBubble({ text, time, images = [], files = [], noted = false }: { text: string; time: string; images?: readonly string[] | undefined; files?: readonly AttachedFile[] | undefined; noted?: boolean }) {
+  const [whole, setWhole] = useState(false);
+  const folded = whole ? undefined : foldedText(text);
   return (
     <div className={noted ? "turn u noted" : "turn u"} data-testid="chat.user-message.turn" tabIndex={0} aria-label="Your message">
       <div className="u-row">
-        <div className="bubble">{images.length || files.length ? <div className="user-images"><AttachmentImages images={images} /><AttachedFiles files={files} /></div> : null}{text}</div>
+        <div className="bubble">
+          {images.length || files.length ? <div className="user-images"><AttachmentImages images={images} /><AttachedFiles files={files} /></div> : null}
+          {folded ?? text}
+          {folded === undefined ? null : (
+            <div className="u-more">
+              <button type="button" className="qa" data-testid="chat.user-message.show-all" onClick={() => setWhole(true)}>Show all</button>
+            </div>
+          )}
+        </div>
         <div className="u-act">
           <span className="tm">{time}</span>
           <button
@@ -206,7 +233,7 @@ function Fold({ thinking, tools, secs, live, stopped, rounds }: FoldProps) {
     return (
       <>
         {line}
-        <div className="think-body" id={body}>{thinking}</div>
+        <div className="think-body" id={body}><Markdown text={thinking} live={thinkingNow} thought /></div>
       </>
     );
   }
@@ -264,13 +291,16 @@ export function ThoughtRound({ text, live, secs, open, onToggle }: { text: strin
           <Icon id="down" />
         </span>
       </button>
-      <div className="think-body" id={id}>{text}</div>
+      <div className="think-body" id={id}><Markdown text={text} live={live} thought /></div>
     </>
   );
 }
 
 const TOOL_LABEL: Record<string, string> = { read: "Read", sql: "SQL", shell: "Shell", note: "Note", image: "Image" };
 const toolLabel = (name: string) => TOOL_LABEL[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
+// why: the harness says only "Tool could not finish", so the row names what failed itself
+const FAILED: Record<string, string> = { shell: "Command failed", sql: "Query failed", read: "Could not read", write: "Could not write", edit: "Could not edit", image: "Image failed" };
+const failedHeading = (name: string, summary: string) => (summary === "Tool could not finish" ? (FAILED[name] ?? `${toolLabel(name)} failed`) : summary);
 const duration = (ms: number | undefined) => (ms === undefined ? "" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
 
 function callLine(line: string): { cmd: string; shell: boolean } {
@@ -297,14 +327,13 @@ export function ToolRow({ step, stopped }: { step: ToolStep; stopped?: boolean }
   const ro = /(^|\s)-readonly(\s|$)/.test(step.detail ?? "") ? "read-only" : "";
   const lead = ro === "" ? label : `${label} · ${ro}`;
   const dur = duration(step.durationMs);
-  const named = step.summary.toLowerCase().startsWith(label.toLowerCase());
   const [line = "", ...rest] = (step.detail ?? "").split("\n");
   const { cmd, shell } = callLine(line);
   const failed = step.state === "error" && !cut;
-  const heading = !failed ? step.summary : cmd !== "" ? cmd : label;
-  // why: a failed row's heading is its call, so the opened body does not say it again
-  const callIsHeading = failed && cmd !== "";
-  const meta = st === "run" ? (named ? "running" : `${label} · running`) : cut ? (named ? "stopped" : `${label} · stopped`) : failed ? (cmd !== "" ? lead : dur) : dur === "" ? lead : null;
+  // why: a failed row reads like a done one, with its tool and time; its call sits in the fold
+  const heading = failed ? failedHeading(step.name, step.summary) : step.summary;
+  const named = heading.toLowerCase().startsWith(label.toLowerCase());
+  const meta = st === "run" ? (named ? "running" : `${label} · running`) : cut ? (named ? "stopped" : `${label} · stopped`) : dur === "" ? lead : null;
   const out = rest.join("\n").trim();
   const toggle = () => setOpen(!open);
   return (
@@ -329,7 +358,7 @@ export function ToolRow({ step, stopped }: { step: ToolStep; stopped?: boolean }
         <span className="wr-st" data-st={st}>
           {st === "run" ? <span className="run-dot" /> : <Icon id={st === "done" ? "checkc" : "xc"} />}
         </span>
-        <span className="wr-h" data-call={callIsHeading ? "" : undefined}>{heading}</span>
+        <span className="wr-h">{heading}</span>
         <span className="wr-m">
           {meta ?? (
             <>
@@ -344,7 +373,7 @@ export function ToolRow({ step, stopped }: { step: ToolStep; stopped?: boolean }
       </div>
       <div className="wr-body" data-testid="chat.tool-call.body" tabIndex={open ? 0 : -1} aria-label={`${heading}: details`}>
         {meta === null ? <p className="wr-who">{lead}</p> : null}
-        {cmd !== "" && !callIsHeading ? (
+        {cmd !== "" ? (
           <p className="cmd">
             {shell ? <span>$ </span> : null}
             {cmd}
@@ -576,8 +605,14 @@ const failWords = (code: string | undefined, retryable: boolean): string => {
   if (said !== undefined) return said;
   const cut = code === "closed" ? "The connection dropped before this reply finished." : "The reply didn't finish.";
   if (!retryable) return `${cut} Ask again below.`;
-  return code === "closed" ? `${cut} Retry once it reconnects.` : `${cut} Retry, or pick another model.`;
+  return code === "closed" ? `${cut} Retry once it reconnects.` : `${cut} Retry, and if it fails again, try another model.`;
 };
+
+// why: a message too long for the context fails the same way again, so it gets no Retry
+function failView(code: string | undefined, why: string, canRetry: boolean): { words: string; why: string; retryable: boolean } {
+  const retryable = canRetry && code !== "context-too-small";
+  return { words: code !== undefined && SAYS_WHY.has(code) && why !== "" ? why : failWords(code, retryable), why, retryable };
+}
 
 // why: a failure the person can act on says what to do; the runtime's own text stays out of sight
 const FAIL_WORDS: Readonly<Record<string, string>> = {
@@ -626,9 +661,8 @@ function Reply({ msg, live, text, paced, thinking, tools, rounds, secs, allowedL
       {(msg?.imageJob ? [] : msg?.images ?? []).map((p) => <ImageOut key={p} path={p} origin={origin} token={token} />)}
       {made.length > 0 ? <MadeFiles steps={made} threadId={msg?.threadId} origin={origin} token={token} /> : null}
       {end?.kind === "error" ? (
-        <FailLine words={SAYS_WHY.has(end.code) ? end.message : failWords(end.code, true)}
-          why={end.message} retryable />
-      ) : note?.kind === "failed" ? <FailLine words={failWords(note.code, regen)} why={note.why} retryable={regen} /> : null}
+        <FailLine {...failView(end.code, end.message, true)} />
+      ) : note?.kind === "failed" ? <FailLine {...failView(note.code, note.why, regen)} /> : null}
       {!streaming && !pending && !msg?.imageJob && !(text === "" && msg?.tools?.every(t => t.name === "image")) ? (
         <ActRow text={text} meta={meta} wait={wait} regen={regen} regenOff={stopping(live ?? undefined)} stop={stop} empty={text === "" && !folded && notes.length === 0 && !msg?.images?.length} />
       ) : null}
@@ -933,7 +967,7 @@ export function Timeline({ threadId }: { threadId: string }) {
                   {why.words}
                 </div>
               ) : m?.role === "user" && why?.kind === "failed" ? (
-                <div className="stop-note under-u"><FailLine words={failWords(why.code, last)} why={why.why} retryable={last} /></div>
+                <div className="stop-note under-u"><FailLine {...failView(why.code, why.why, last)} /></div>
               ) : null}
             </Fragment>
           );

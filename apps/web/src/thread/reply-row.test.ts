@@ -87,7 +87,8 @@ it("a live reply that ended because its model gave way or its runtime changed, o
     ["runtime-changed", "Stopped when the Ollama runtime changed.", "Stopped when the Ollama runtime changed."],
     ["context-too-small", "This chat no longer fits in the model's context.", "This chat no longer fits in the model's context."],
     // Council climb-025 Q16: the unknown failure ended at "The reply didn't finish." with no next step
-    ["model-error", "llama runner process has terminated", "The reply didn't finish. Retry, or pick another model."],
+    // QA 2026-12-06: a dead runner is not always the model's fault, so another model is the second step, not the only one
+    ["model-error", "llama runner process has terminated", "The reply didn't finish. Retry, and if it fails again, try another model."],
     ["connection-failed", "connect ECONNREFUSED 127.0.0.1:5288", "Ollama stopped answering. Retry once it's running."],
     ["model-not-found", "model 'gemma4:12b' not found", "This model isn't installed any more. Pick another in the model menu."],
   ] as const;
@@ -100,6 +101,72 @@ it("a live reply that ended because its model gave way or its runtime changed, o
     expect(line?.getAttribute("data-tip"), code).toBeNull();
     expect(line?.getAttribute("data-why"), code).toBe(message);
   }
+});
+
+// QA 2026-12-06: a 44,000 character message filled the thread; a long one now folds after 20 lines until Show all
+it("a long sent message shows its first 20 lines and Show all, which opens the rest; a short one has no button", async () => {
+  const lines = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n");
+  const wall = "x".repeat(44_000);
+  act(() => store.setState({ messages: { T: [ask("u0", lines), answer("a0"), ask("u1", wall), answer("a1"), ask("u2", "Short\nquestion")] } }));
+  await mount("long");
+  const bubbles = doc.body.querySelectorAll(".bubble");
+  const more = (i: number) => bubbles[i]?.querySelector('[data-testid="chat.user-message.show-all"]') ?? null;
+  expect(bubbles[0]?.textContent).toContain("line 20");
+  expect(bubbles[0]?.textContent).not.toContain("line 21");
+  expect(more(0)?.textContent).toBe("Show all");
+  expect(bubbles[1]?.textContent.length, "one long line folds too").toBeLessThan(2_000);
+  expect(more(1)).not.toBeNull();
+  expect(more(2), "a short message has no button").toBeNull();
+  expect(bubbles[2]?.textContent).toBe("Short\nquestion");
+  const open = more(0);
+  const key = open === null ? undefined : Object.keys(open).find((k) => k.startsWith("__reactProps$"));
+  const onClick = open === null || key === undefined ? undefined : (Reflect.get(open, key) as { onClick?: () => void }).onClick;
+  act(() => onClick?.());
+  expect(doc.body.querySelectorAll(".bubble")[0]?.textContent).toBe(lines);
+});
+
+// QA 2026-12-06: Regenerate's tip opened again over the new reply while the pointer sat still
+it("Regenerate's tip stays shut after a click until the pointer moves, and a key press leaves it be", async () => {
+  const moves: ((e: { clientX: number; clientY: number }) => void)[] = [];
+  const spy = vi.spyOn(doc, "addEventListener").mockImplementation((...args: unknown[]) => {
+    const [type, fn] = args;
+    if (type === "pointermove" && typeof fn === "function") moves.push((e) => Reflect.apply(fn, undefined, [e]));
+  });
+  act(() => store.setState({ messages: { T: [ask("u0"), answer("a0")] } }));
+  await mount("regen");
+  const regen = () => doc.body.querySelector('[data-testid="chat.reply.regenerate"]');
+  const press = (e: { detail: number; clientX: number; clientY: number }) => {
+    const el = regen();
+    const key = el === null ? undefined : Object.keys(el).find((k) => k.startsWith("__reactProps$"));
+    const onClick = el === null || key === undefined ? undefined : (Reflect.get(el, key) as { onClick?: (e: unknown) => void }).onClick;
+    act(() => onClick?.(e));
+  };
+  expect(regen()?.getAttribute("data-tip")).toBe("Regenerate");
+  press({ detail: 0, clientX: 0, clientY: 0 });
+  expect(regen()?.getAttribute("data-tip"), "Enter on a focused button keeps its tip").toBe("Regenerate");
+  press({ detail: 1, clientX: 40, clientY: 40 });
+  expect(regen()?.getAttribute("data-tip")).toBeNull();
+  act(() => moves.forEach((m) => m({ clientX: 41, clientY: 40 })));
+  expect(regen()?.getAttribute("data-tip"), "a hand's tremor is not a move").toBeNull();
+  act(() => moves.forEach((m) => m({ clientX: 60, clientY: 40 })));
+  expect(regen()?.getAttribute("data-tip")).toBe("Regenerate");
+  spy.mockRestore();
+});
+
+// QA 2026-12-06: a message too long for the context offered a Retry that could only fail again
+it("a message too long for the model's context gets no Retry, live or saved, and says how to fix it", async () => {
+  const message = "This message is too long for this model, which keeps about 4K tokens in view. Shorten it or pick a model with more context.";
+  act(() => store.setState({ messages: { T: [ask("u0")] }, turns: { T: live({ text: "", end: { kind: "error", code: "context-too-small", message } }) } }));
+  await mount("live");
+  const liveLine = failLine(".turn.a");
+  expect(failWords(liveLine)).toBe(message);
+  expect(liveLine?.querySelector('[data-testid="chat.reply.retry"]')).toBeNull();
+  act(() => root.render(createElement("div")));
+  act(() => store.setState({ turns: {}, messages: { T: [ask("u0", "A very long paste", { times: failed(message, "context-too-small") })] } }));
+  await mount("saved");
+  const saved = failLine(".stop-note.under-u");
+  expect(failWords(saved)).toBe(message);
+  expect(saved?.querySelector('[data-testid="chat.reply.retry"]')).toBeNull();
 });
 
 it("a saved failure says what to do from its code, as the live one did, under the reply and under its question", async () => {
@@ -118,7 +185,7 @@ it("a question whose reply failed before its first word carries the failed reply
   act(() => store.setState({ messages: { T: [question] } }));
   await mount("last");
   const last = failLine(".stop-note.under-u");
-  expect(failWords(last)).toBe("The reply didn't finish. Retry, or pick another model.");
+  expect(failWords(last)).toBe("The reply didn't finish. Retry, and if it fails again, try another model.");
   expect(last?.getAttribute("data-tip")).toBeNull();
   expect(last?.getAttribute("data-why")).toBe("the model crashed");
   expect(last?.querySelector('[data-testid="chat.reply.retry"]')?.textContent).toBe("Retry");

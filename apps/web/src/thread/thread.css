@@ -1,0 +1,24 @@
+/* The thread view's own rules. Shared look lives in app/styles.css; these belong to Thread.tsx alone. */
+/* a thought is markdown with its own root (.tmd), so the answer's .md rules stay the answer's;
+   it keeps the fold's quieter size and colour, with tighter spacing (QA 2026-12-06) */
+.tmd{overflow-wrap:anywhere}
+.tmd>:first-child{margin-top:0}
+.tmd>:last-child{margin-bottom:0}
+.tmd p,.tmd ul,.tmd ol,.tmd table,.tmd blockquote,.tmd .cb,.tmd .math{margin:6px 0}
+.tmd p,.tmd li,.tmd blockquote{white-space:pre-line}
+.tmd ul,.tmd ol{padding-left:20px}
+.tmd li+li{margin-top:2px}
+.tmd strong{font-weight:600}
+.tmd h1,.tmd h2,.tmd h3,.tmd h4{font-size:1em;font-weight:600;margin:10px 0 4px}
+.tmd code{font-family:var(--font-mono);font-size:.88em}
+.tmd .cb,.tmd .math{padding:6px 10px;overflow-x:auto;box-shadow:inset 0 0 0 1px var(--border);border-radius:var(--r-md)}
+/* a thought's code is read, not copied: no header row of buttons */
+.tmd .cb-h{display:none}
+.tmd pre{margin:0;white-space:pre-wrap}
+.tmd .math code{white-space:pre}
+.tmd blockquote{padding-left:10px;border-left:2px solid var(--border-strong)}
+.tmd table{border-collapse:collapse}
+.tmd th,.tmd td{padding:2px 12px 2px 0;text-align:left}
+.tmd a{color:inherit;text-decoration:underline}
+/* a long sent message folds after 20 lines; Show all sits on its own line under the cut */
+.bubble .u-more{margin-top:6px;white-space:normal}

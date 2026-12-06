@@ -38,7 +38,8 @@ export async function printPage(url: string): Promise<Buffer> {
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
     await loadWithin(win, url);
-    return await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true });
+    // why: a page with no @page of its own prints Letter by name, the same paper a markdown file uses
+    return await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, pageSize: "Letter" });
   } finally {
     allowed.delete(url);
     win.destroy();

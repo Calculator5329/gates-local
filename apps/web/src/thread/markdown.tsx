@@ -6,11 +6,20 @@ import { Icon } from "../lib/ui/icons.tsx";
 import { PageChip, WritingChip } from "../pages/PageChip.tsx";
 import { INLINE_MAX, InlineHtml, InlineWriting } from "../pages/InlineHtml.tsx";
 
+import "./markdown.css";
+
+interface Item {
+  readonly text: string;
+  readonly children: Block[];
+}
+
 type Block =
   | { t: "p"; text: string }
   | { t: "h"; level: 1 | 2 | 3 | 4; text: string }
-  | { t: "ul" | "ol"; items: string[] }
+  | { t: "ul"; items: Item[] }
+  | { t: "ol"; start: number; items: Item[] }
   | { t: "code"; lang: string; text: string; closed: boolean }
+  | { t: "math"; text: string }
   | { t: "quote"; text: string }
   | { t: "table"; head: string[]; rows: string[][]; num: boolean[] };
 
@@ -24,7 +33,121 @@ const cells = (line: string) =>
 
 const isRule = (line: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
 
-function parse(src: string): { block: Block; start: number; stable: boolean }[] {
+const FENCE = /^\s*```/;
+const MARK = /^(\s*)([-*+]|\d+[.)])(\s+)(.*)$/;
+const blank = (line: string | undefined) => (line ?? "").trim() === "";
+const indentOf = (line: string) => line.length - line.trimStart().length;
+
+interface Span {
+  readonly end: number;
+  readonly closed: boolean;
+}
+
+// why: a fence runs to its closing fence or, while it is still being written, to the end
+function fenceAt(lines: readonly string[], at: number): Span & { lang: string; text: string } {
+  const lang = /^\s*```\s*([\w+#.-]*)/.exec(lines[at] ?? "")?.[1] ?? "";
+  const body: string[] = [];
+  let i = at + 1;
+  while (i < lines.length && !FENCE.test(lines[i] ?? "")) {
+    if (i === lines.length - 1 && lines[i] === "") break;
+    body.push(lines[i++] ?? "");
+  }
+  const closed = i < lines.length && FENCE.test(lines[i] ?? "");
+  return { lang, text: body.join("\n"), closed, end: i + 1 };
+}
+
+const MATH_LINES = 60;
+
+// why: a finished reply's unclosed $$ is not maths, so its text shows as the model typed it
+function mathAt(lines: readonly string[], at: number, finished: boolean): (Span & { text: string }) | null {
+  const open = /^\s*(\$\$|\\\[)(.*)$/.exec(lines[at] ?? "");
+  if (open === null) return null;
+  const close = open[1] === "$$" ? "$$" : "\\]";
+  const body: string[] = [];
+  for (let j = at; j < lines.length; j++) {
+    // why: real maths is a few lines; a cap keeps a reply of thousands of "\[" lines linear
+    if (j - at > MATH_LINES) return null;
+    const line = j === at ? (open[2] ?? "") : (lines[j] ?? "");
+    const end = line.indexOf(close);
+    if (end < 0) {
+      body.push(line);
+      continue;
+    }
+    if (!/^\s*[.,;:]?\s*$/.test(line.slice(end + close.length))) return null;
+    body.push(line.slice(0, end));
+    const text = body.join("\n").trim();
+    return text === "" ? null : { text, closed: true, end: j + 1 };
+  }
+  return finished ? null : { text: body.join("\n").trim(), closed: false, end: lines.length };
+}
+
+// why: past this depth a deeper marker is a sibling, so thousands of nested items stay a flat walk
+const MAX_NEST = 6;
+
+// why: models write loose lists, with blank lines, code or maths between steps; one list holds it
+function listAt(lines: readonly string[], from: number, finished: boolean, depth: number): { block: Block; end: number; stable: boolean } {
+  const first = MARK.exec(lines[from] ?? "");
+  const base = first?.[1]?.length ?? 0;
+  const ordered = /\d/.test(first?.[2] ?? "");
+  const sibling = (line: string | undefined) => {
+    const m = MARK.exec(line ?? "");
+    return m !== null && ((m[1]?.length ?? 0) < base + 2 || depth >= MAX_NEST) && /\d/.test(m[2] ?? "") === ordered ? m : null;
+  };
+  const nested = (line: string | undefined) => !blank(line) && indentOf(line ?? "") >= base + 2;
+  const items: { text: string[]; body: string[]; col: number }[] = [];
+  let i = from;
+  let settled = lines.length;
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    const m = sibling(line);
+    if (m !== null) {
+      items.push({ text: [m[4] ?? ""], body: [], col: (m[1]?.length ?? 0) + (m[2]?.length ?? 0) + (m[3]?.length ?? 0) });
+      i++;
+      continue;
+    }
+    const item = items[items.length - 1];
+    if (item === undefined) break;
+    if (nested(line)) {
+      const opensBlock = MARK.test(line) || FENCE.test(line) || mathAt(lines, i, finished) !== null;
+      if (item.body.length === 0 && !opensBlock) item.text.push(line.trim());
+      else item.body.push(line.slice(Math.min(indentOf(line), item.col)));
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < lines.length && blank(lines[j])) j++;
+    if (j === lines.length) break;
+    if (sibling(lines[j]) !== null) {
+      i = j;
+      continue;
+    }
+    if (nested(lines[j])) {
+      item.body.push(...lines.slice(i, j).map(() => ""));
+      i = j;
+      continue;
+    }
+    const block = FENCE.test(lines[j] ?? "") ? fenceAt(lines, j) : mathAt(lines, j, finished);
+    if (block === null) {
+      settled = j;
+      break;
+    }
+    let k = block.end;
+    while (k < lines.length && blank(lines[k])) k++;
+    if (block.closed && sibling(lines[k]) !== null) {
+      item.body.push(...lines.slice(i, block.end));
+      i = block.end;
+      continue;
+    }
+    if (block.closed && k < lines.length) settled = k;
+    break;
+  }
+  const done = items.map((it) => ({ text: it.text.join("\n"), children: parse(it.body.join("\n"), finished, depth + 1).map((e) => e.block) }));
+  const start = Number.parseInt(first?.[2] ?? "1", 10);
+  const block: Block = ordered ? { t: "ol", start: Number.isNaN(start) ? 1 : start, items: done } : { t: "ul", items: done };
+  return { block, end: i, stable: settled < lines.length - 1 };
+}
+
+function parse(src: string, finished: boolean, depth = 0): { block: Block; start: number; stable: boolean }[] {
   const lines = src.split(/\r\n?|\n/);
   const offsets = [0];
   for (const m of src.matchAll(/\r\n?|\n/g)) offsets.push(m.index + m[0].length);
@@ -39,17 +162,16 @@ function parse(src: string): { block: Block; start: number; stable: boolean }[] 
       i++;
       continue;
     }
-    if (/^\s*```/.test(line)) {
-      const lang = /^\s*```\s*([\w+#.-]*)/.exec(line)?.[1] ?? "";
-      const body: string[] = [];
-      i++;
-      while (i < lines.length && !/^\s*```/.test(lines[i] ?? "")) {
-        if (i === lines.length - 1 && lines[i] === "") break;
-        body.push(lines[i++] ?? "");
-      }
-      const closed = i < lines.length && /^\s*```/.test(lines[i] ?? "");
-      i++;
-      push({ t: "code", lang, text: body.join("\n"), closed }, closed);
+    if (FENCE.test(line)) {
+      const fence = fenceAt(lines, i);
+      i = fence.end;
+      push({ t: "code", lang: fence.lang, text: fence.text, closed: fence.closed }, fence.closed);
+      continue;
+    }
+    const math = mathAt(lines, i, finished);
+    if (math !== null) {
+      i = math.end;
+      push({ t: "math", text: math.text }, math.closed && i < lines.length - 1);
       continue;
     }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
@@ -67,40 +189,37 @@ function parse(src: string): { block: Block; start: number; stable: boolean }[] 
       push({ t: "table", head, rows, num });
       continue;
     }
-    const list = /^\s*([-*+]|\d+[.)])\s+/.exec(line);
-    if (list) {
-      const ordered = /\d/.test(list[1] ?? "");
-      const items: string[] = [];
-      while (i < lines.length) {
-        const m = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i] ?? "");
-        if (m) items.push(m[2] ?? "");
-        else if ((lines[i] ?? "").trim() !== "" && /^\s{2,}/.test(lines[i] ?? "") && items.length > 0) items[items.length - 1] += ` ${(lines[i] ?? "").trim()}`;
-        else break;
-        i++;
-      }
-      push({ t: ordered ? "ol" : "ul", items });
+    if (MARK.test(line)) {
+      const list = listAt(lines, i, finished, depth);
+      i = list.end;
+      push(list.block, list.stable);
       continue;
     }
+    // why: a typed line break stays one (QA 2026-12-06), so lines join with \n and draw with pre-line
     if (/^\s*>/.test(line)) {
       const body: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i] ?? "")) body.push((lines[i++] ?? "").replace(/^\s*>\s?/, ""));
-      push({ t: "quote", text: body.join(" ") });
+      push({ t: "quote", text: body.join("\n") });
       continue;
     }
     const para: string[] = [];
+    let maths: Span | null = null;
     while (i < lines.length) {
       const l = lines[i] ?? "";
-      if (l.trim() === "" || /^\s*```/.test(l) || /^#{1,4}\s/.test(l) || /^\s*([-*+]|\d+[.)])\s+/.test(l) || /^\s*>/.test(l)) break;
+      if (l.trim() === "" || FENCE.test(l) || /^#{1,4}\s/.test(l) || MARK.test(l) || /^\s*>/.test(l)) break;
       if (l.includes("|") && isRule(lines[i + 1] ?? "")) break;
+      if (para.length > 0 && (maths = mathAt(lines, i, finished)) !== null) break;
       para.push(l.trim());
       i++;
     }
-    push({ t: "p", text: para.join(" ") });
+    // why: a paragraph cut by maths that is still open may yet run on, if that maths never closes
+    push({ t: "p", text: para.join("\n") }, i < lines.length - 1 && maths?.closed !== false);
   }
   return out;
 }
 
-const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<>)\]]+)|!\[([^\]]*)\]\((?:[^()\n]|\([^()]*\))*\)/g;
+// why: a $..$ with a space inside its edges or a digit after it is money, as in "$5 and $10"
+const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<>)\]]+)|!\[([^\]]*)\]\((?:[^()\n]|\([^()]*\))*\)|(\$\$[^$\n]+?\$\$|\\\(.+?\\\)|\\\[.+?\\\]|\$(?![\s$])(?:\\.|[^$\n\\])*?[^\s$\\]\$(?!\d))/g;
 
 function wrapUrl(url: string): ReactNode[] {
   return (url.match(/[^/-]{1,32}[/-]?|[/-]/g) ?? [url]).flatMap((part, i) => (i === 0 ? [part] : [<wbr key={i} />, part]));
@@ -146,6 +265,9 @@ export function inline(text: string, partial = false, allowedLinks?: ReadonlySet
       );
     } else if (m[7] !== undefined) {
       out.push(m[7] || "Image unavailable");
+    } else if (m[8]) {
+      const edge = s.startsWith("$") && !s.startsWith("$$") ? 1 : 2;
+      out.push(<code key={n++}>{s.slice(edge, -edge)}</code>);
     } else {
       const url = s.replace(/[.,;:!?]+$/, "");
       out.push(allowedLinks !== undefined && !allowedLinks.has(linkKey(url) ?? "") ? <span key={n++} className="url">{wrapUrl(url)}</span> : (
@@ -255,15 +377,22 @@ const MarkdownBlock = memo(function MarkdownBlock({ b, partial, allowedLinks }: 
     }
     case "ul":
     case "ol": {
-      const L = b.t;
-      return (
-        <L>
-          {b.items.map((it, j) => (
-            <li key={j}>{inline(it, partial, allowedLinks)}</li>
-          ))}
-        </L>
-      );
+      const items = b.items.map((it, j) => (
+        <li key={j}>
+          {inline(it.text, partial, allowedLinks)}
+          {it.children.map((c, k) => <MarkdownBlock key={k} b={c} partial={partial} allowedLinks={allowedLinks} />)}
+        </li>
+      ));
+      // why: a list split by prose goes on from the number the model typed, never from 1 again
+      return b.t === "ol" ? <ol start={b.start === 1 ? undefined : b.start}>{items}</ol> : <ul>{items}</ul>;
     }
+    case "math":
+      // why: no maths typesetter yet, so the source stands apart as its own block, never mixed into prose
+      return (
+        <div className="math" data-testid="chat.markdown.math">
+          <code>{b.text}</code>
+        </div>
+      );
     case "code":
       if (b.lang.toLowerCase() === "html") {
         if (b.closed && isPageDoc(b.text)) return <PageChip code={b.text} />;
@@ -287,7 +416,7 @@ export function createMarkdownParser() {
     if (text === source) return { blocks, retained: blocks.length };
     if (!appendOnly || text.length <= source.length) { offset = 0; completed = []; }
     const retained = completed.length;
-    const suffix = parse(text.slice(offset));
+    const suffix = parse(text.slice(offset), !appendOnly);
     blocks = completed.concat(suffix.map((entry) => entry.block));
     const mutable = suffix.findIndex((entry, i) => !entry.stable || i === suffix.length - 1);
     if (mutable >= 0) {
@@ -299,7 +428,8 @@ export function createMarkdownParser() {
   };
 }
 
-export const Markdown = memo(function Markdown({ text, live, allowedLinks }: { text: string; live?: boolean; allowedLinks?: ReadonlySet<string> }) {
+// why: `.md` is the answer, so a thought drawn the same way carries its own root class
+export const Markdown = memo(function Markdown({ text, live, allowedLinks, thought = false }: { text: string; live?: boolean; allowedLinks?: ReadonlySet<string>; thought?: boolean }) {
   const parser = useRef<ReturnType<typeof createMarkdownParser> | null>(null);
   parser.current ??= createMarkdownParser();
   const previous = useRef<{ live: boolean | undefined; allowedLinks: ReadonlySet<string> | undefined; rows: ReactNode[] }>({ live, allowedLinks, rows: [] });
@@ -308,5 +438,6 @@ export const Markdown = memo(function Markdown({ text, live, allowedLinks }: { t
   const rows = previous.current.rows.slice(0, retained);
   for (let i = retained; i < result.blocks.length; i++) rows.push(<MarkdownBlock key={i} b={result.blocks[i]!} partial={live === true} allowedLinks={allowedLinks} />);
   previous.current = { live, allowedLinks, rows };
-  return <div className={live === true ? "md live" : "md"}>{rows}</div>;
+  const root = thought ? "tmd" : "md";
+  return <div className={live === true ? `${root} live` : root}>{rows}</div>;
 });

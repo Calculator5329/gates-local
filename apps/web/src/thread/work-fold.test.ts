@@ -211,7 +211,7 @@ describe("a reply that did not finish (decision 7)", () => {
   it("says so once, with Retry, and keeps the runtime's words off the tip, and is never drawn as stopped", async () => {
     const failed = play(sent(), [push(0, { stage: "writing", readyAt: 0, attempt: 2 }), [500, { type: "delta", text: "Half" }], [1000, { type: "error", code: "stream-error", message: "model runner has unexpectedly stopped" }]]);
     const html = await live(2000, failed);
-    expect(html).toMatch(/data-testid="chat.reply.failed" data-why="model runner has unexpectedly stopped"><svg[\s\S]*?<span>The reply didn&#x27;t finish\. Retry, or pick another model\.<\/span>/);
+    expect(html).toMatch(/data-testid="chat.reply.failed" data-why="model runner has unexpectedly stopped"><svg[\s\S]*?<span>The reply didn&#x27;t finish\. Retry, and if it fails again, try another model\.<\/span>/);
     expect(html).toContain('data-testid="chat.reply.retry"');
     expect(html).not.toContain('class="stop-mark"');
     const after = await saved({ id: "s", threadId: T, role: "assistant", createdAt: 2, content: "Half", interrupted: true, times: stamped("failed", 1, undefined, { code: "stream-error", message: "model runner has unexpectedly stopped" }) });
@@ -342,8 +342,21 @@ describe("the work line's words, seconds, rounds and name", () => {
       tools: [step("a", "done", 1000), step("b", "done", 2000)], times: stamped("done", 9, 5000) };
     const html = await saved(older);
     expect(foldItems(html)).toEqual(["think", "call", "call"]);
-    expect(html).toMatch(/class="think-body"[^>]*>First I plan\. Then I look\.<\/div>/);
+    expect(html).toMatch(/class="think-body"[^>]*><div class="tmd"><p>First I plan\. Then I look\.<\/p><\/div><\/div>/);
     expect(roundNames(html)).toEqual(["Thought"]);
+  });
+
+  // QA 2026-12-06: a thought's bold and lists showed their stars raw
+  it("a thought is drawn as markdown, as the reply is, in the plain fold and in each round, and .md is still only the answer", async () => {
+    const thinking = "**Plan**\n\n- look\n- answer";
+    const drawn = /class="think-body"[^>]*><div class="tmd"><p><strong>Plan<\/strong><\/p><ul><li>look<\/li><li>answer<\/li><\/ul><\/div><\/div>/;
+    for (const html of [
+      await saved({ id: "a", threadId: T, role: "assistant", createdAt: 2, content: "Done.", thinking }),
+      await saved({ id: "b", threadId: T, role: "assistant", createdAt: 2, content: "Done.", thinking, tools: [step("a", "done", 1000)], times: stamped("done", 9, 5000) }),
+    ]) {
+      expect(html).toMatch(drawn);
+      expect(html.match(/class="md[ "]/g), "one .md, the answer's").toHaveLength(1);
+    }
   });
 
   it("an opened reply splits its work seconds by round: a round shows the sum of its own spans, and a round with none says Thought", async () => {

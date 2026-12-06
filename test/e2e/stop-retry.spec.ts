@@ -56,7 +56,7 @@ test("a stopped reply survives a reload and Regenerate replaces it without a sec
   await sendMessage(page, "And at boot?");
   const failed = page.getByTestId("chat.reply.failed");
   await expect(failed).toHaveCount(1, { timeout: 15_000 });
-  await expect(failed).toHaveText(/^The reply didn't finish\. Retry, or pick another model\.\s*Retry$/);
+  await expect(failed).toHaveText(/^The reply didn't finish\. Retry, and if it fails again, try another model\.\s*Retry$/);
   await expect(failed).not.toHaveAttribute("data-tip");
   await expect(failed).toHaveAttribute("data-why", /unexpected EOF/);
   await expect(page.getByTestId("chat.reply.retry")).toBeVisible();

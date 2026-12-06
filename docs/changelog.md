@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-06: replies keep their numbered steps, maths and line breaks, and failures say what to do
+
+- Replies: a numbered list started again at 1 after a blank line, a code block or a maths line inside a step, and a bullet indented under a step was pulled out to the left and broke the numbering. Steps now keep counting, a list split by a paragraph carries on from its number, and an indented bullet sits under its step.
+- Replies: `$$ ... $$` and `\[ ... \]` maths showed its dollar signs and backslashes inline with the prose. It now stands on its own line as a set-apart block, and `$x$` and `\(x\)` draw as inline code, so "$5 and $10" stays plain text. There is still no typesetter, so the formula shows its source.
+- Replies: a single line break in a reply was joined into the line before it. Typed line breaks now stay, in the thread and in a printed file.
+- Thoughts: a model's thinking showed `**bold**`, lists and code as raw marks. It is drawn the same way a reply is, in the fold's quieter size.
+- Work steps: a failed step's heading was its whole command, four bold lines for a long query, with no time. It now reads "Command failed", "Could not read" and so on, with its tool and time like any other step, and the command sits in the opened step.
+- Failures: a message too long for the model's context offered Retry, which could only fail again. It now says how to fix it and has no Retry. A reply that stops for an unknown reason no longer blames the model first: "Retry, and if it fails again, try another model."
+- Save as PDF: a markdown file saved on A4 while a page saved on Letter. Both use Letter now.
+- Sent messages: a 44,000 character paste filled the thread. A sent message longer than 20 lines or about 1,600 characters shows its start and "Show all"; Copy and Edit still take the whole text.
+- Regenerate: after a click its tip opened again over the new reply when the pointer had not moved. It stays shut until the pointer moves.
+
 ## 2026-12-06: Settings says what is true about files, speech and Apply, and Escape in search keeps your place
 
 - Tools: Settings › Tools never said the model can make files, though each chat has had a workspace since 2026-12-05. A Write files row now says the model makes and edits files in the chat's own folder, and that they reach your computer when you save or apply them. Run commands says it runs in that folder.

@@ -135,18 +135,24 @@ describe("a step's label", () => {
     expect(text(metaOf(rows[0] ?? ""))).toBe("running");
   });
 
-  it("a failed step's heading is the call it made, with the red mark, never the words that it could not finish", async () => {
-    const row = await oneRow(reply([step("shell", "error", "Tool could not finish", { durationMs: 900, detail: `${call("shell", { command: "cat missing.txt" })}\ncat: missing.txt: No such file` })]));
+  // QA 2026-12-06: a long failed command was a four-line bold heading with no time
+  it("a failed step is one line like the others: what failed, its tool and time, the red mark, and its call in the fold; never 'Tool could not finish'", async () => {
+    const command = "sqlite3 -readonly chinook.db 'select c.Country, sum(i.Total) from Customer c join Invoice i on i.CustomerId = c.CustomerId group by 1'";
+    const row = await oneRow(reply([step("shell", "error", "Tool could not finish", { durationMs: 900, detail: `${call("shell", { command })}\nno such table: Address` })]));
     expect(markOf(row)?.[1]).toBe("rej");
-    expect(headOf(row)).toBe("cat missing.txt");
+    expect(headOf(row)).toBe("Command failed");
+    expect(text(metaOf(row))).toBe("Shell · read-only · 900 ms");
+    expect(cmdOf(row)).toBe(`$ ${command}`);
     expect(row).not.toContain("Tool could not finish");
+    const budget = await oneRow(reply([step("shell", "error", "Tool budget ran out", { durationMs: 900 })]));
+    expect(headOf(budget), "a failed summary that says why stays").toBe("Tool budget ran out");
   });
 
-  it("a failed step's opened body does not repeat the call its heading already says (Measure transcript, 2026-11-21)", async () => {
+  it("a failed step says its call once, in the opened body (Measure transcript, 2026-11-21)", async () => {
     const refused = "Path is outside your Library; use /library/<source id>";
     const row = await oneRow(reply([step("read", "error", "Tool could not finish", { detail: `${call("read", { path: "measure-notes/expenses.csv" })}\n${refused}` })]));
-    expect(headOf(row)).toBe("measure-notes/expenses.csv");
-    expect(cmdOf(row)).toBeUndefined();
+    expect(headOf(row)).toBe("Could not read");
+    expect(cmdOf(row)).toBe("measure-notes/expenses.csv");
     expect(text(row).split("measure-notes/expenses.csv")).toHaveLength(2);
     expect(text(row)).toContain(refused);
     // a row headed by its summary keeps its call line

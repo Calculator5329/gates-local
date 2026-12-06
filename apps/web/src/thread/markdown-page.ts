@@ -3,8 +3,9 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Markdown } from "./markdown.tsx";
 
-const PRINT_CSS = [
-  "@page{size:A4;margin:18mm 16mm}",
+// why: Letter, as Electron prints a page that names no size, so both kinds of file save alike
+export const PRINT_CSS = [
+  "@page{size:Letter;margin:18mm 16mm}",
   "body{margin:0;color:#111;background:#fff;font:11pt/1.55 system-ui,-apple-system,'Segoe UI',sans-serif}",
   "h1,h2,h3,h4{line-height:1.25;margin:1.2em 0 .5em}h1{font-size:20pt}h2{font-size:15pt}h3{font-size:12.5pt}",
   "p,ul,ol,blockquote,table,pre{margin:0 0 .8em}",
@@ -13,6 +14,8 @@ const PRINT_CSS = [
   ":not(pre)>code{padding:1px 4px;background:#f4f4f5;border-radius:4px}",
   "table{border-collapse:collapse}th,td{border:1px solid #d4d4d8;padding:4px 8px;text-align:left}",
   "blockquote{margin-left:0;padding-left:12px;border-left:3px solid #d4d4d8;color:#52525b}",
+  "p,li,blockquote{white-space:pre-line}",
+  ".math{margin:0 0 .8em;padding:8px 12px;text-align:center;background:#f4f4f5;border-radius:6px;break-inside:avoid}.math code{white-space:pre;background:none;padding:0}",
   "button,.cb-h,iframe,.ih,.pg-card{display:none!important}a{color:inherit}",
 ].join("");
 
