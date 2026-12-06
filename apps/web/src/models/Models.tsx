@@ -22,6 +22,7 @@ import {
   splitTail,
 } from "./models-rules.ts";
 import { canChat, modelKey, notForChat, pickedModel } from "./pick.ts";
+import { pickerLabel, pickerLabels } from "../picker/picker-models.ts";
 import { MakerMark } from "./MakerMark.tsx";
 import { MemoryMark, SlowLine } from "./MemoryMark.tsx";
 import { ModelSpeed } from "./model-speed.tsx";
@@ -74,10 +75,14 @@ function useInstalledRows(): { rows: InstalledRow[]; def: string | undefined } {
   const numCtx = useStore((s) => s.numCtx);
   const fitTable = useStore((s) => s.fitTable);
   const def = useStore(cardDefault);
+  const named = pickerLabels((models ?? []).map((m) => m.name), catalog);
   const rows = (models ?? []).map((info): InstalledRow => {
     const chat = canChat(info);
     const report = chat ? rowOf({ fitTable, models, numCtx }, info.name) : undefined;
-    const label = nameOf(info.name, catalog);
+    const own = nameOf(info.name, catalog);
+    // why: two models with one name carry the picker's tail, as in " · IQ2_XS"
+    const tail = named.get(info.name)?.slice(pickerLabel(info.name, catalog?.find((c) => c.name === info.name)?.label).length) ?? "";
+    const label = { ...own, text: own.text + tail };
     return { name: info.name, display: label.text, chat, verdict: report?.verdict, info, label, report };
   });
   return { rows: sortRows(rows, def), def };
@@ -248,7 +253,9 @@ function RowMenu({ r, saved, onRemove }: { r: InstalledRow; saved: string | unde
   const [err, run] = useAct();
   const box = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
-  const canRemove = useStore((s) => s.unavailable["models.remove"] !== true);
+  // why: a model file is the owner's own file in their folder; the app only reads it
+  const file = r.info.runtime === "llama-server";
+  const canRemove = useStore((s) => s.unavailable["models.remove"] !== true) && !file;
   const settingsNA = useStore(cannotSaveDefault);
   const measureItem = useMeasureItem(r.name);
   const canMeasureHere = useStore(canMeasure) && r.chat;
@@ -305,7 +312,7 @@ function RowMenu({ r, saved, onRemove }: { r: InstalledRow; saved: string | unde
             }}
           >
             <Icon id={copied === "yes" ? "check" : "copy"} />
-            {copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy Ollama name"}
+            {copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : file ? "Copy name" : "Copy Ollama name"}
             <span className="mp-k mono">
               <span className="mp-h">{head}</span>
               {tail ? <span className="mp-t">{tail}</span> : null}

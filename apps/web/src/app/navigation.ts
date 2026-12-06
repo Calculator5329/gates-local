@@ -181,18 +181,22 @@ export function createNavigation({ editEnded, catchUp, chooseModel, newChatModel
     }
   }
 
-  function finishFirstRun(next: "chat" | Section = "chat"): void {
+  function rememberFirstRunDone(): void {
     try {
       localStorage.setItem(FIRST_RUN_KEY, "1");
     } catch {
       // external: a browser's private window may refuse storage
     }
+  }
+
+  function finishFirstRun(next: "chat" | Section = "chat"): void {
+    rememberFirstRunDone();
     if (next === "chat") newThread();
     else openSettings(next);
   }
 
   return {
-    openThread, newThread, openSettings, leaveSettings, closeSettings, toggleSettings, toggleModels, cancelPendingSettings, initialView, finishFirstRun, firstRunDone,
+    openThread, newThread, openSettings, leaveSettings, closeSettings, toggleSettings, toggleModels, cancelPendingSettings, initialView, finishFirstRun, firstRunDone, rememberFirstRunDone,
     openPictures, leavePictures, togglePictures,
     get generation() { return navGen; },
     get pendingSettings() { return opening === navGen ? opening : null; },

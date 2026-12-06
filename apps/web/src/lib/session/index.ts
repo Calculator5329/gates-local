@@ -244,12 +244,15 @@ async function hydrateWith(
   const models = listed !== undefined && answered(listed.runtime) && listModels.lands() ? listed.models : undefined;
   const runtime = statusRead.lands() ? status : listed !== undefined && listRuntime.lands() ? listed.runtime : undefined;
   const settings = settingsSession.endHydration(snapshot);
+  // why: first run is for an empty server; browser storage only knows this browser's visits
+  const served = threads.length > 0;
+  if (served && getState().view === "firstrun") rememberFirstRunDone();
   applyServerEvent((s) => {
     const withSettings = settings === NA || settings === undefined ? { settings } : settingsPatch(s, settings, true);
     const held = memory === NA || memory === undefined || !memoryRead.lands() ? {} : { memory, ...(s.threadId === null && !s.newChatPicked ? { newChatResident: residentChat({ memory }) } : {}) };
     const pulls = pendingPulls === NA ? reconcilePulls(s.pulls, pendingPulls) : s.pulls;
     const next: State = { ...s, suggested: suggestedRead.lands() || suggested === NA ? suggested ?? s.suggested : s.suggested, runtime: runtime ?? s.runtime, models: models ?? s.models, pulls: settlePulls(pulls, models ?? s.models), ...withSettings, ...held };
-    return { ...next, ...decided(modelChoice(next)) };
+    return { ...next, ...decided(modelChoice(next)), ...(served && s.view === "firstrun" ? { view: "new" as const } : {}) };
   });
   if (settings !== NA && settings !== undefined) settingsSession.seedContext();
   if (replies !== undefined && replies !== NA) replyListed(replies);
@@ -309,7 +312,7 @@ const navigation = createNavigation({
 });
 export const { openThread, newThread, openSettings, leaveSettings, closeSettings, toggleSettings, toggleModels, cancelPendingSettings, initialView, finishFirstRun, leavePictures, togglePictures } = navigation;
 export { spareScreenEntry } from "../../app/navigation.ts";
-const { firstRunDone } = navigation;
+const { firstRunDone, rememberFirstRunDone } = navigation;
 
 const usageSession = createUsage({
   read: () => call("usage.read", { since: 0 }),

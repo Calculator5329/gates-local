@@ -191,6 +191,14 @@ it("a measured model's speed shows only in its Speed column, not on its name lin
   expect(elementsIn(rowOf("alpha:1b")).find((el) => el.classList.includes("mp-spd"))?.textContent).toBe("102");
 });
 
+it("model files that differ only in quantization get the picker's names, the quantization added to tell them apart", async () => {
+  const files = ["m/gemma-4-E4B-it-Q8_0.gguf", "m/gemma-4-E4B-it-IQ2_XS.gguf", "m/x-imatrix-Q8_0-hardlinked.gguf"];
+  await mount({ models: files.map((name) => ({ ...installed(name), runtime: "llama-server" })) as never });
+  expect(files.map((name) => byClass("mp-nmn", rowOf(name))[0]?.textContent)).toEqual([
+    "gemma 4 E4B it · Q8_0", "gemma 4 E4B it · IQ2_XS", "x imatrix Q8_0 hardlinked",
+  ]);
+});
+
 it("a model with no purpose has no second line under its name", async () => {
   await mount({ models: [installed("alpha:1b"), installed("mine:7b")] as never });
   const nameBlock = (name: string) => byClass("mp-nm", rowOf(name))[0]!;
@@ -223,6 +231,15 @@ it("an installed row's fit cell is a fixed-size wait slot, its column a fixed wi
   const columns = [...css.matchAll(/--mp-cols:([^;}]+)/g)].map((m) => m[1]!.split(" ")[2]);
   expect(columns.length).toBeGreaterThan(0);
   for (const fitColumn of columns) expect(fitColumn).toMatch(/^\d+px$/);
+});
+
+it("a model file's menu copies its name without calling it Ollama's, and offers no Remove", async () => {
+  const file = { ...installed("tiny-chat-Q4_K_M.gguf"), runtime: "llama-server" };
+  await mount({ models: [installed("alpha:1b"), file] as never });
+  const menu = await openMenu("tiny-chat-Q4_K_M.gguf");
+  expect(byTestId("models.row-menu.copy-name", menu)?.textContent).toMatch(/^Copy name/);
+  expect(menu.textContent).not.toContain("Ollama");
+  expect(byTestId("models.row-menu.remove", menu)).toBeNull();
 });
 
 it("a separator line sits before Remove, the row menu's last item", async () => {

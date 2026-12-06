@@ -87,7 +87,8 @@ export function place(
   if (before === undefined) return { top: [...here], typed: [] };
   const offered = new Set(now.offered);
   const top = before.top.filter((k) => here.has(k));
-  const typed = before.typed.filter((k) => here.has(k));
+  // why: a name typed before the catalog loaded is drawn by the catalog once it offers it
+  const typed = before.typed.filter((k) => here.has(k) && !offered.has(k));
   const placed = (k: string) => top.includes(k) || typed.includes(k) || offered.has(k);
   for (const k of now.pending) if (!placed(k)) typed.push(k);
   for (const k of now.installed) if (!placed(k)) top.push(k);

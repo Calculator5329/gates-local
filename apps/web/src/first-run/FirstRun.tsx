@@ -199,9 +199,19 @@ export function foundWords(v: Pick<Verdict, "k" | "label" | "detail"> | undefine
   return { title: "Ready to chat" };
 }
 
+const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+export function sourcesLine(s: Pick<State, "models" | "runtime">): string {
+  const chat = chatModels(s.models ?? []);
+  const files = chat.filter((m) => m.runtime === "llama-server").length;
+  const ollama = chat.length - files;
+  if (files > 0 && ollama > 0) return `Ollama · ${counted(ollama, "chat model")} · ${counted(files, "model file")}`;
+  if (files > 0) return `Model files · ${counted(files, "chat model")}`;
+  return `${s.runtime?.state === "ready" ? "Ollama" : "Model files"} · ${counted(ollama, "chat model")}`;
+}
+
 function Found() {
-  const count = useStore((s) => chatModels(s.models ?? []).length);
-  const source = useStore((s) => (s.runtime?.state === "ready" ? "Ollama" : "Model files"));
+  const line = useStore(sourcesLine);
   const picked = useStore((s) => pickedModel(s.models));
   const tag = useStore((s) => s.model ?? picked?.name);
   const cpu = useStore((s) => noGpu(s.gpu));
@@ -214,7 +224,7 @@ function Found() {
       st={
         <>
           <span className={`dot ${dot}`} />
-          {source} · {count} chat {count === 1 ? "model" : "models"}
+          {line}
         </>
       }
       title={words.title}

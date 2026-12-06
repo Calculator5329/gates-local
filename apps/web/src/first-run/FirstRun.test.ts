@@ -367,6 +367,14 @@ it("first run's Details says whether the need was measured or estimated, with th
   expect(at("estimate", 11)).toMatch(/GPU memory Estimated 8\.0\sGB of an 11\sGB GPU/);
 });
 
+const file = (name: string) => ({ name, digest: name, sizeBytes: 1, modifiedAt: "", capabilities: ["completion"], runtime: "llama-server" });
+it("the status line counts Ollama's chat models and the folder's model files apart", () => {
+  const both = { ...cpuOnly("fits"), gpu: { vendor: "nvidia" }, models: [...cpuOnly("fits").models, file("a-Q4_K_M.gguf"), file("b-Q8_0.gguf")] };
+  expect(text(both)).toContain("Ollama · 1 chat model · 2 model files");
+  const filesOnly = { ...both, models: both.models.slice(1) };
+  expect(text(filesOnly)).toContain("Model files · 2 chat models");
+});
+
 it("Ready to chat is the title, the status line and the card: no sentence under it, no blurb, no footer", () => {
   const state = {
     ...cpuOnly("fits"),

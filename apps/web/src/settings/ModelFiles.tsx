@@ -1,28 +1,48 @@
-import { useState } from "react";
-import { folderDialog, updateSettings } from "../lib/session/index.ts";
-import { NA, useStore } from "../lib/store/store.ts";
+import { useEffect, useState } from "react";
+import type { SettingsPatch } from "@gates-local/contracts";
+import { folderDialog, refreshModels, updateSettings } from "../lib/session/index.ts";
+import { NA, type State, getState, useStore } from "../lib/store/store.ts";
 import { Icon } from "../lib/ui/icons.tsx";
+import { useDocumentEvent } from "../lib/ui/kit/events.ts";
 import { Status } from "../lib/ui/settings-controls.tsx";
 import { Row, useAct } from "../lib/ui/settings-ui.tsx";
+
+const filesLine = (count: number) => `${count === 0 ? "No" : count} GGUF ${count === 1 ? "file" : "files"} found. They run with or without Ollama.`;
 
 // why: two paths let the app run a folder's model files with llama-server, beside Ollama
 export function ModelFiles() {
   const settings = useStore((s) => s.settings);
   const locked = useStore((s) => s.unavailable["settings.update"] === true);
   const set = useStore((s) => s.runtime?.modelFiles === true);
-  const count = useStore((s) => (s.models ?? []).filter((m) => m.runtime === "llama-server").length);
+  const models = useStore((s) => s.models);
+  const count = (models ?? []).filter((m) => m.runtime === "llama-server").length;
+  // why: the list the window held when a path was saved; the count is said once a later read lands
+  const [saved, setSaved] = useState<{ readonly models: State["models"] }>();
+  if (saved !== undefined && models !== saved.models) setSaved(undefined);
+  // oxlint-disable-next-line gates/effect-needs-reason -- files can be added to the folder while the app runs, so opening this row reads the models again
+  useEffect(() => { void refreshModels(); }, []);
+  useDocumentEvent("focus", () => void refreshModels(), { on: "window" });
   const current = settings === NA ? undefined : settings;
   if (current === undefined || locked) return null;
+  const save = async (patch: SettingsPatch): Promise<string | null> => {
+    const mark = { models: getState().models };
+    setSaved(mark);
+    const err = await updateSettings(patch);
+    if (err === null) await refreshModels();
+    setSaved((now) => (now === mark ? undefined : now));
+    return err;
+  };
+  const looking = models === undefined || saved !== undefined;
   return (
     <>
       <PathRow
         label="Model files"
-        status={set ? (count > 0 ? "ok" : "warn") : undefined}
-        desc={set ? `${count === 0 ? "No" : count} GGUF ${count === 1 ? "file" : "files"} found. They run with or without Ollama.` : "GGUF files in this folder show in the model picker."}
+        status={set ? (looking ? "run" : count > 0 ? "ok" : "warn") : undefined}
+        desc={set ? (looking ? "Looking for GGUF files…" : filesLine(count)) : "GGUF files in this folder show in the model picker."}
         testId="settings.runtime.model-files"
         placeholder="Folder of .gguf files"
         saved={current.modelFilesFolder}
-        save={(path) => updateSettings({ modelFilesFolder: path })}
+        save={(path) => save({ modelFilesFolder: path })}
         chooseTestId="settings.runtime.model-files-choose"
       />
       <PathRow
@@ -31,13 +51,13 @@ export function ModelFiles() {
         testId="settings.runtime.llama-server"
         placeholder="Path to llama-server"
         saved={current.llamaServerPath}
-        save={(path) => updateSettings({ llamaServerPath: path })}
+        save={(path) => save({ llamaServerPath: path })}
       />
     </>
   );
 }
 
-function PathRow(props: { label: string; status?: "ok" | "warn" | undefined; desc: string; testId: string; placeholder: string; saved: string | undefined; save: (path: string | null) => Promise<string | null>; chooseTestId?: string }) {
+function PathRow(props: { label: string; status?: "ok" | "warn" | "run" | undefined; desc: string; testId: string; placeholder: string; saved: string | undefined; save: (path: string | null) => Promise<string | null>; chooseTestId?: string }) {
   const [value, setValue] = useState<string | null>(null);
   const [err, run] = useAct();
   const dialog = props.chooseTestId === undefined ? undefined : folderDialog();

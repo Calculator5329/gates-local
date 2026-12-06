@@ -44,7 +44,8 @@ beforeEach(() => {
   calls.model.length = 0;
   doc.activeElement = null;
 });
-afterEach(() => { act(() => root.render(null)); });
+// why: the page remembers its tab across mounts, so each test starts back on All chats
+afterEach(async () => { await fire(byTestId("settings.instructions.scope-all"), "onClick").catch(() => undefined); act(() => root.render(null)); });
 
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 function all(pred: (el: FakeElement) => boolean, from: FakeNode = doc.body): FakeElement[] {
@@ -116,6 +117,29 @@ it("only Maximum reply length and Keep loaded carry a unit line, and no reply co
     "Maximum reply length": "Tokens", "Keep loaded": "Seconds after a reply",
   });
   expect(all((el) => el.getAttribute("data-tip") !== null, form)).toEqual([]);
+});
+
+it("the model menu names files as the picker does: a quantization only when two collide, and Q8_0 kept whole", async () => {
+  const files = ["m/gemma-4-E4B-it-Q8_0.gguf", "m/gemma-4-E4B-it-IQ2_XS.gguf", "m/x-imatrix-Q8_0-hardlinked.gguf"];
+  await mount({ models: files.map((name) => ({ name, capabilities: ["completion"], runtime: "llama-server" })) as never, model: files[0]! });
+  await fire(byTestId("settings.instructions.scope-model"), "onClick");
+  await fire(byTestId("settings.instructions.model"), "onClick");
+  expect(all((el) => el.getAttribute("role") === "option").map((el) => el.getAttribute("aria-label")).toSorted()).toEqual([
+    "gemma 4 E4B it · IQ2_XS", "gemma 4 E4B it · Q8_0", "x imatrix Q8_0 hardlinked",
+  ]);
+});
+
+it("Per model and the model picked in it stay chosen when the page is mounted again, as a resize does", async () => {
+  await mount();
+  await fire(byTestId("settings.instructions.scope-model"), "onClick");
+  await fire(byTestId("settings.instructions.model"), "onClick");
+  await fire(byTestId("settings.instructions.model-gamma-3b"), "onClick");
+  act(() => root.render(null));
+  await mount();
+  expect(byTestId("settings.instructions.scope-model")!.getAttribute("aria-pressed")).toBe("true");
+  expect(byTestId("settings.instructions.model")!.getAttribute("aria-label")).toMatch(/Gamma/i);
+  await fire(byTestId("settings.instructions.model"), "onClick");
+  await fire(byTestId("settings.instructions.model-beta-2b"), "onClick");
 });
 
 const focused = () => doc.activeElement;

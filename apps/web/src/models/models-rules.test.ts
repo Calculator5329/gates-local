@@ -181,6 +181,10 @@ describe("where a model's row sits for a visit", () => {
     expect(running).toEqual({ top: ["a"], typed: ["x"] });
     expect(place(running, { ...none, installed: ["a", "x"] })).toBe(running);
   });
+  it("gives a typed name's row up to the catalog once the catalog offers it, so it is listed once", () => {
+    const running = place(place(undefined, { ...none, installed: ["a"] }), { ...none, installed: ["a"], pending: ["x"] });
+    expect(place(running, { ...none, installed: ["a", "x"], offered: ["x"] })).toEqual({ top: ["a"], typed: [] });
+  });
   it("drops a removed model and a cancelled download, and adds one installed from outside the page at the top", () => {
     const open = place(undefined, { ...none, installed: ["a", "b"] });
     const typed = place(open, { ...none, installed: ["a", "b"], pending: ["x"] });

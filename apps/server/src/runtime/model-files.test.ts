@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, expect, it } from "vitest";
+import { afterAll, expect, it, onTestFinished } from "vitest";
 import { listModelFiles } from "./model-files.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "gl-model-files-"));
@@ -29,6 +29,24 @@ it("lists model files two levels deep, with projectors, split totals and forward
     ["vision/seer-IQ3_S.gguf", 20, "mmproj-seer-F16.gguf"],
   ]);
   expect(listed.every((m) => !Number.isNaN(Date.parse(m.modifiedAt)))).toBe(true);
+});
+
+it("follows links: a linked model file and a linked folder list like real ones, a broken link lists nothing", async () => {
+  // why: beside the shared folder, so the listing of it above stays the same in any order
+  const away = mkdtempSync(path.join(tmpdir(), "gl-model-links-"));
+  onTestFinished(() => rmSync(away, { recursive: true, force: true }));
+  mkdirSync(path.join(away, "elsewhere/shelf"), { recursive: true });
+  writeFileSync(path.join(away, "elsewhere/kept-Q4_K_M.gguf"), Buffer.alloc(12));
+  writeFileSync(path.join(away, "elsewhere/shelf/far-Q8_0.gguf"), Buffer.alloc(7));
+  const linked = path.join(away, "linked");
+  mkdirSync(linked);
+  symlinkSync(path.join(away, "elsewhere/kept-Q4_K_M.gguf"), path.join(linked, "kept-Q4_K_M.gguf"));
+  symlinkSync(path.join(away, "elsewhere/shelf"), path.join(linked, "shelf"));
+  symlinkSync(path.join(away, "elsewhere/gone.gguf"), path.join(linked, "gone.gguf"));
+  expect((await listModelFiles(linked)).map((m) => [m.name, m.sizeBytes])).toEqual([
+    ["kept-Q4_K_M.gguf", 12],
+    ["shelf/far-Q8_0.gguf", 7],
+  ]);
 });
 
 it("lists nothing for a folder that is not there", async () => {

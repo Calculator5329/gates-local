@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-06: a failed download says why, first run trusts the server, and model files get one name each
+
+- Models: with a models folder set and Ollama down, typing a name and pressing Download cleared the box and said nothing; the server had taken the download and then failed it. The name now comes back with the reason under it ("Ollama is not running, so nothing can be downloaded.").
+- First run: whether to show first run was decided by this browser's storage alone, so a new browser or a cleared one showed it on a server full of chats. A server that already has threads now opens straight to a new chat.
+- First run: the found screen counted every chat model as Ollama's. It now counts each source apart, as in "Ollama · 1 chat model · 2 model files".
+- Models: a model file's menu said "Copy Ollama name" and offered Remove with a dialog about Ollama. It now says "Copy name" and offers no Remove, since the file is yours and the app only reads it.
+- Settings › Runtime: the model files row said "No GGUF files found" before the folder had been read. It says "Looking for GGUF files…" until the read lands, and reads the folder again when the page opens and when you come back to the window.
+- Model files: a .gguf file or folder linked into the models folder was skipped. Links are followed now; a broken one lists nothing.
+- Names: two files that differ only in quantization had one name in Settings › Instructions and in Models. Both now use the picker's names, with " · IQ2_XS" added only when two collide, and a quantization inside a name stays "Q8_0" instead of becoming "Q8 0".
+- Models: a name downloaded through the box was listed twice once the catalog offered it. It is listed once, in the catalog's place.
+- Settings › Instructions: Per model and the model picked in it went back to All chats when a resize mounted the page again. The choice stays now.
+- Models: the "tok/s" and "Score" headings showed over columns that held only Measure buttons. They show once a model has been measured.
+- Tests: the no-Ollama browser journey types a download name with Ollama down and checks the reason shows and the name stays.
+
 ## 2026-12-06: a damaged saved message no longer locks its thread, and `~` paths work in Library and Apply
 
 - Threads: one damaged saved column in a message (a tool step list of the wrong shape, or one cut off mid-way) made the whole thread fail to open, export or delete, and it stayed in the sidebar for good. A damaged image card's column was worse: it broke the thread list itself. Now only that column is dropped: the message and the rest of the thread show, and Export and Delete work.

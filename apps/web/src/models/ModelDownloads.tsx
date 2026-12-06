@@ -8,6 +8,7 @@ import { MemoryMark } from "./MemoryMark.tsx";
 import { answers, rowOf } from "../fit/fit-table.ts";
 import { labelOf, nameOf, pullName, shortTag, sizeText, splitTail } from "./models-rules.ts";
 import { modelKey as downloadKey, pendingDownload } from "./pick.ts";
+import { measureOf } from "../measure/measures.ts";
 import { type ActionResult, cancelPull, estimateModel, pull } from "../lib/session/index.ts";
 import { PathText } from "../lib/ui/settings-controls.tsx";
 import { Grp, Row, useAct, useOutside, walk } from "../lib/ui/settings-ui.tsx";
@@ -222,9 +223,19 @@ export function CustomPull({ actions, numCtx }: { actions: DownloadActions; numC
     setTyped({ key, numCtx, estimate });
     return estimate;
   };
+  const [sent, setSent] = useState<string>();
+  // why: a download the server fails after taking it gives the name back, its reason under the box
+  if (sent !== undefined && actions.error(pullName(sent)) !== null) {
+    setSent(undefined);
+    if (name === "") setName(sent);
+  }
   const start = () => {
     setMenu(false);
-    void actions.start(tag).then(ok => { if (ok) setName(current => current === name ? "" : current); });
+    void actions.start(tag).then(ok => {
+      if (!ok) return;
+      setName(current => current === name ? "" : current);
+      setSent(name);
+    });
   };
   const download = async () => {
     if (tag === "") return;
@@ -342,10 +353,10 @@ export function Catalog({ hidden, live, head, others: sayOthers, filter, typed, 
   shownAbove: number;
 }) {
   const measureShown = useStore((s) => s.measures !== NA && s.unavailable["models.measure"] !== true);
-  const [attempts, setAttempts] = useState<Record<string, { error: ActionResult | undefined; pulls: State["pulls"]; installed: ReturnType<typeof installation>; start: boolean }>>({});
+  const [attempts, setAttempts] = useState<Record<string, { error: ActionResult | undefined; from: State["pulls"]; pulls: State["pulls"]; installed: ReturnType<typeof installation>; start: boolean }>>({});
   const run = async (name: string, action: Promise<ActionResult>, start = false) => {
     const key = downloadKey(name), snapshot = getState();
-    const attempt: (typeof attempts)[string] = { error: undefined, pulls: snapshot.pulls, installed: installation(snapshot, key), start };
+    const attempt: (typeof attempts)[string] = { error: undefined, from: snapshot.pulls, pulls: snapshot.pulls, installed: installation(snapshot, key), start };
     setAttempts(s => ({ ...s, [key]: attempt }));
     const error = await action;
     setAttempts(s => s[key] === attempt ? { ...s, [key]: { ...attempt, error, pulls: getState().pulls } } : s);
@@ -379,7 +390,10 @@ export function Catalog({ hidden, live, head, others: sayOthers, filter, typed, 
     },
     error: name => {
       const key = downloadKey(name), attempt = attempts[key];
-      return attempt && !retired(key, attempt) ? attempt.error ?? null : null;
+      if (!attempt || retired(key, attempt)) return null;
+      // why: the server can accept a download and fail it a moment later, saying why in a push
+      const failed = Object.entries(pulls).find(([n, p]) => downloadKey(n) === key && p.state === "error" && attempt.from[n] !== p)?.[1];
+      return attempt.error ?? failed?.message ?? null;
     },
   };
   const report = (c: CatalogEntry) => rowOf({ fitTable: table, models, numCtx }, c.name);
@@ -464,6 +478,8 @@ export function Catalog({ hidden, live, head, others: sayOthers, filter, typed, 
 }
 
 export function TableHeadRow({ measureShown }: { measureShown: boolean }) {
+  // why: until a model is measured those columns hold only Measure buttons, so no heading
+  const measured = useStore((s) => (s.models ?? []).some((m) => measureOf(s, m.name) !== undefined));
   return (
     <div className="mp-th" aria-hidden="true">
       <span className="mp-thn">Model</span>
@@ -471,8 +487,8 @@ export function TableHeadRow({ measureShown }: { measureShown: boolean }) {
       <span className="mp-fitc">On this computer</span>
       {measureShown ? (
         <>
-          <span className="mp-spd">tok/s</span>
-          <span className="mp-score">Score</span>
+          <span className="mp-spd">{measured ? "tok/s" : ""}</span>
+          <span className="mp-score">{measured ? "Score" : ""}</span>
         </>
       ) : null}
       <span />

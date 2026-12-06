@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { MODEL_CONTROL_BOUNDS, type ModelDefaults, type ModelSettings, type ModelSettingsPatch } from "@gates-local/contracts";
-import { describeModel } from "../lib/words/format.ts";
 import { handleKey } from "../lib/ui/handles.ts";
 import { Icon } from "../lib/ui/icons.tsx";
 import { call, updateModelSettings, updateSettings } from "../lib/session/index.ts";
@@ -10,7 +9,7 @@ import { closeTip } from "../lib/ui/ui.tsx";
 import { focusFirstOf } from "../lib/ui/kit/focus.ts";
 import { useLoad } from "../lib/ui/kit/async.ts";
 import { controlPatch, controlValues, editControl, type ControlDraft, type ControlKey } from "./instruction-draft.ts";
-import { isModelFile } from "../picker/picker-models.ts";
+import { isModelFile, pickerLabels } from "../picker/picker-models.ts";
 import { StartFlags } from "./StartFlags.tsx";
 
 function Status({ text, error = false }: { text: string; error?: boolean }) {
@@ -137,15 +136,23 @@ function ModelEditors({ model, name, saved, shared, locked }: { model: string; n
   </>;
 }
 
+// why: a resize can mount the page again; the tab and model chosen on it outlive that
+const chosen: { scope: "all" | "model"; picked: string | null } = { scope: "all", picked: null };
+
 export default function Instructions() {
   const settings = useStore(s => s.settings), models = useStore(s => s.models), catalog = useStore(s => s.catalog), chatModel = useStore(s => s.model);
   const unavailable = useStore(s => s.unavailable["settings.update"] || s.unavailable["settings.model.update"]);
-  const [scope, setScope] = useState<"all" | "model">("all");
-  const [picked, setPicked] = useState<string | null>(null);
+  const [scope, setScopeNow] = useState(chosen.scope);
+  const [picked, setPickedNow] = useState(chosen.picked);
+  const setScope = (next: typeof scope) => { chosen.scope = next; setScopeNow(next); };
+  const setPicked = (next: string | null) => { chosen.picked = next; setPickedNow(next); };
   const installed = (models ?? []).filter(m => m.capabilities.includes("completion"));
-  const model = installed.find(m => m.name === (picked ?? chatModel))?.name ?? installed[0]?.name;
+  // why: a remembered pick can be a model removed since; the chat's model comes next
+  const model = (installed.find(m => m.name === picked) ?? installed.find(m => m.name === chatModel) ?? installed[0])?.name;
   const current = settings === NA ? undefined : settings;
-  const name = model === undefined ? "" : describeModel(model, catalog === NA ? undefined : catalog).name;
+  // why: one name per model, the picker's, with its quantization only when two names collide
+  const labels = pickerLabels(installed.map(m => m.name), catalog === NA ? undefined : catalog);
+  const name = model === undefined ? "" : labels.get(model) ?? model;
   const locked = current === undefined || unavailable === true;
   return <div className="instructions">
     <Head title="Instructions" />
@@ -154,7 +161,7 @@ export default function Instructions() {
       <button type="button" className={`mp-tab${scope === "model" ? " on" : ""}`} data-testid="settings.instructions.scope-model" aria-pressed={scope === "model"} onClick={() => { setPicked(model ?? null); setScope("model"); }}>Per model</button>
     </div></div>
     {scope === "all" ? <PromptEditor value={current?.systemPrompt} inherited="" locked={locked} /> : <>
-      <Grp><Row label="Installed model"><ModelMenu value={model} onPick={setPicked} models={installed.map(m => ({ name: m.name, text: describeModel(m.name, catalog === NA ? undefined : catalog).name }))} /></Row></Grp>
+      <Grp><Row label="Installed model"><ModelMenu value={model} onPick={setPicked} models={installed.map(m => ({ name: m.name, text: labels.get(m.name) ?? m.name }))} /></Row></Grp>
       {model === undefined ? null : <ModelEditors key={model} model={model} name={name} saved={current?.modelSettings?.[model] ?? {}} shared={current?.systemPrompt} locked={locked} />}
     </>}
   </div>;

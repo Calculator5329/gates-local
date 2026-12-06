@@ -27,8 +27,11 @@ async function walk(dir: string, depth: number, into: string[]): Promise<void> {
   }
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory() && depth < MOST_DEPTH && !entry.name.startsWith(".")) await walk(full, depth + 1, into);
-    else if (entry.isFile() && isModelFileName(entry.name)) into.push(full);
+    // why: people link model files and folders in from another drive; the depth bound stops a loop
+    const kind = entry.isSymbolicLink() ? await stat(full).catch(() => undefined) : entry;
+    if (kind === undefined) continue;
+    if (kind.isDirectory() && depth < MOST_DEPTH && !entry.name.startsWith(".")) await walk(full, depth + 1, into);
+    else if (kind.isFile() && isModelFileName(entry.name)) into.push(full);
   }
 }
 

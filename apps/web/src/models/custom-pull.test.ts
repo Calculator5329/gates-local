@@ -84,6 +84,21 @@ it("Download after Enter uses the answer it has and asks nothing more", async ()
   expect(probe.start).toHaveBeenCalledExactlyOnceWith("gemma4:26b");
 });
 
+it("a download that fails after it was accepted puts the name back with the reason under it", async () => {
+  let reason: string | null = null;
+  const failing = { start: () => Promise.resolve(true), error: (tag: string) => (tag === "smollm2:135m" ? reason : null) };
+  const draw = () => { probe.cursor = 0; return nodes(CustomPull({ actions: failing, numCtx: 16384 })); };
+  (draw().find(n => n.type === "input")!.props["onChange"] as (e: unknown) => void)({ target: { value: "smollm2:135m" } });
+  (draw().find(n => typeof n.props["onStart"] === "function")!.props["onStart"] as () => void)();
+  await settle();
+  expect(draw().find(n => n.type === "input")!.props["value"]).toBe("");
+  reason = "Ollama is not running, so nothing can be downloaded.";
+  draw();
+  const after = draw();
+  expect(after.find(n => n.type === "input")!.props["value"]).toBe("smollm2:135m");
+  expect(after.find(n => n.props["err"] !== undefined)!.props["err"]).toBe(reason);
+});
+
 it.each([
   ["a name the library lacks", { found: "no" }],
   ["a model too big for this computer", { found: "yes", downloadBytes: 30 * GIB, fit: fit("refuse") }],

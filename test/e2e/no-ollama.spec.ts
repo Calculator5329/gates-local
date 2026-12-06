@@ -100,6 +100,12 @@ test.describe("from first run", () => {
     await page.locator("#modelBtn").click();
     await page.getByTestId("models.picker.download-models").click();
     await page.getByTestId("models.offered.download").first().click();
+    // Guards a QA finding, 2026-12-06: a typed download the server took and then failed cleared the name and said nothing.
+    const typedName = page.getByTestId("models.custom.name");
+    await typedName.fill("qwen3.5:4b");
+    await page.getByTestId("models.download.start").click();
+    await expect(page.locator(".srow .act-err").filter({ hasText: "Ollama is not running" })).toBeVisible();
+    await expect(typedName).toHaveValue("qwen3.5:4b");
     await page.keyboard.press("Escape");
     await expect(banner).toContainText("Another program is where Ollama should be");
     await page.mouse.move(2, 2);

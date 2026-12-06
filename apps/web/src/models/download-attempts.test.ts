@@ -97,6 +97,24 @@ for (const state of ["cancelled", "error", "queued"] as const) {
   });
 }
 
+for (const order of ["before", "after"] as const) {
+  it(`shows the reason the server pushes when an accepted download fails, pushed ${order} the answer`, async () => {
+    const said = "Ollama is not running, so nothing can be downloaded.";
+    const held = browser.server.hold("models.pull");
+    const started = actions().start(name);
+    const request = await held;
+    const failed = async () => { browser.server.push("models.pull", { name, state: "error", completedBytes: 0, message: said }); await tick(); };
+    if (order === "before") await failed();
+    request.respond({ name, state: "queued", completedBytes: 0 });
+    expect(await started).toBe(true);
+    if (order === "after") await failed();
+    expect(actions().error("QWEN3.5")).toBe(said);
+    browser.server.push("models.pull", { name, state: "downloading", completedBytes: 8, totalBytes: 16 });
+    await tick();
+    expect(actions().error(name)).toBeNull();
+  });
+}
+
 it("FR-08 keeps a refused pending retry after old progress, then clears it on a real successful retry", async () => {
   expect(await actions().start(name)).toBe(true);
   await cancel(name); await tick();
