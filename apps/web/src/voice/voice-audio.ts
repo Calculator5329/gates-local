@@ -60,6 +60,8 @@ export async function captureAudio(stream: MediaStream, overflow: () => void, si
 export function insertTranscript(draft: string, cursor: number, transcript: string) {
   const at = Math.max(0, Math.min(draft.length, cursor));
   const before = draft.slice(0, at), after = draft.slice(at);
-  const added = `${before && !/\s$/.test(before) ? " " : ""}${transcript}${after && !/^\s/.test(after) ? " " : ""}`;
+  // why: whisper starts each new line with a space
+  const text = transcript.split("\n").map((line) => line.trim()).join("\n").trim();
+  const added = `${before && !/\s$/.test(before) ? " " : ""}${text}${after && !/^\s/.test(after) ? " " : ""}`;
   return { draft: before + added + after, cursor: at + added.length };
 }

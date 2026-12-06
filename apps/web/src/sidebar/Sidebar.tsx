@@ -320,12 +320,15 @@ function ChatNav() {
             value={search}
             onChange={(e) => setState({ search: e.target.value })}
             onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                // why: an empty field has nothing to clear, so the same Escape goes on and closes the drawer.
-                if (search !== "") e.stopPropagation();
+              if (e.key !== "Escape") return;
+              if (search !== "") {
+                e.stopPropagation();
                 clearSearch();
-                e.currentTarget.blur();
+                return;
               }
+              // why: nothing to clear: Escape goes on to close the drawer, and the message box takes the keys
+              e.currentTarget.blur();
+              focusComposer();
             }}
           />
           {search === "" ? (
@@ -478,7 +481,7 @@ function PicturesButton() {
       testId="sidebar.foot.pictures"
       icon="image"
       label="Pictures"
-      tip="Pictures"
+      tip="Pictures · Ctrl Shift P"
       cls="pics-btn"
       {...(open ? { tone: "on" as const } : {})}
       pressed={open}

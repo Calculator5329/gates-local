@@ -93,6 +93,10 @@ function held<T>() {
   const promise = new Promise<T>((done) => { resolve = done; });
   return { promise, resolve };
 }
+/** Types an address into Speech server's field. */
+const typeAddress = (value: string) => (props(render(VoiceSettings), "whisper.cpp address") as unknown as { onChange(e: { target: { value: string } }): void }).onChange({ target: { value } });
+/** An address other than the connected one, so Connect shows beside Disconnect. */
+const OTHER = "http://127.0.0.1:18079";
 /** The microphone with no composer behind it. */
 const bare = () => render(() => Voice({ textarea: { current: null } }));
 async function settle() { for (let i = 0; i < 2; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0)); }
@@ -123,6 +127,21 @@ it("rendering the microphone leaves capture unloaded; the first press loads and 
   props(view, "Dictate").onClick();
   await vi.waitFor(() => expect(h.capture).toHaveBeenCalledTimes(1));
   expect(h.audioLoaded).toBe(true);
+});
+
+it("the microphone is not there until a speech server is connected", () => {
+  h.state.settings = { whisperUrl: undefined };
+  expect(() => props(bare(), "Dictate")).toThrow("Missing control");
+  h.state.settings = { whisperUrl: "http://127.0.0.1:18078" };
+  expect(() => props(bare(), "Dictate")).not.toThrow();
+});
+
+it("connected at the address in the field, Speech server offers only Disconnect; an edited address offers Connect too", () => {
+  expect(() => props(render(VoiceSettings), "Connect")).toThrow("Missing control");
+  props(render(VoiceSettings), "Disconnect");
+  typeAddress(OTHER);
+  props(render(VoiceSettings), "Connect");
+  props(render(VoiceSettings), "Disconnect");
 });
 
 it("the rest of a double-click on Stop does not start a dictation on the microphone that took its place; a later click does", async () => {
@@ -170,6 +189,7 @@ it("VC-02: an unusable composer retains the transcript as a plain line", async (
 it("VC-03: a shared Disconnect in another window invalidates this window's pending Connect", async () => {
   const health = held<{ ready: boolean }>();
   h.call.mockReturnValue(health.promise);
+  typeAddress(OTHER);
   props(render(VoiceSettings), "Connect").onClick();
   // The shared settings push arrives, without this instance's Disconnect handler.
   h.state.settings = { whisperUrl: undefined }; h.state.voiceConnectionVersion++;
@@ -190,6 +210,7 @@ it("VD-01: an older Disconnect finishing does not cancel the newest Connect", as
     // only starting a new action changes the intent version.
     return null;
   });
+  typeAddress(OTHER);
   props(render(VoiceSettings), "Connect").onClick();
   props(render(VoiceSettings), "Disconnect").onClick();
   props(render(VoiceSettings), "Connect").onClick();
@@ -197,8 +218,8 @@ it("VD-01: an older Disconnect finishing does not cancel the newest Connect", as
   saving.resolve(); await settle();
   render(VoiceSettings); // Deliver the older save's shared push before the new health check.
   first.resolve({ ready: true }); latest.resolve({ ready: true }); await settle();
-  expect(h.update).toHaveBeenNthCalledWith(2, { whisperUrl: "http://127.0.0.1:18078" }, { voiceActionStarted: true });
-  expect(h.state.settings.whisperUrl).toBe("http://127.0.0.1:18078");
+  expect(h.update).toHaveBeenNthCalledWith(2, { whisperUrl: OTHER }, { voiceActionStarted: true });
+  expect(h.state.settings.whisperUrl).toBe(OTHER);
 });
 afterEach(() => {
   h.effects.forEach((effect) => effect.cleanup?.());
@@ -228,6 +249,7 @@ it.each([[null, "queue-a"], ["queue-a", "queue-b"], ["queue-a", null]])("VO-01: 
 it("VO-03: Disconnect wins over a pending successful Connect", async () => {
   const health = held<{ ready: boolean }>();
   h.call.mockReturnValue(health.promise);
+  typeAddress(OTHER);
   const connecting = props(render(VoiceSettings), "Connect").onClick();
   await props(render(VoiceSettings), "Disconnect").onClick();
   health.resolve({ ready: true });

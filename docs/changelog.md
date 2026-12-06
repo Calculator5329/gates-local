@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-06: Settings says what is true about files, speech and Apply, and Escape in search keeps your place
+
+- Tools: Settings › Tools never said the model can make files, though each chat has had a workspace since 2026-12-05. A Write files row now says the model makes and edits files in the chat's own folder, and that they reach your computer when you save or apply them. Run commands says it runs in that folder.
+- Runtime: with no Ollama, the status said "Your model files still run" even when the model folder was empty. It now says that only while a model file is listed, and otherwise says the folder is empty.
+- Search: Escape in the thread search cleared the words and dropped focus, so the next search needed Ctrl K again. Escape now clears and keeps the field. With nothing left to clear, Escape moves you to the message box.
+- Voice: the microphone showed before any speech server was set up, and a press only opened Settings. It now appears once a server is connected, and its square stays empty until then, so nothing in the row moves. Connected at the address in the field, Speech server shows only Disconnect. Connect comes back when you edit the address.
+- Voice: a dictated line could start with a space, since whisper begins each new line with one. Each line is trimmed now.
+- Apply: with every file already the same, the dialog said "0 new · 0 changed · 4 already the same. Nothing in the folder is deleted." over a greyed-out "Apply 0 files" button. It now says "All 4 files are already the same." with a Done button. Its folder box says a `~/` path works too.
+- Sidebar: the Pictures tip names its shortcut, Ctrl Shift P. The update chevron's tip says "Update options" instead of "More".
+- Tests: a browser journey presses Escape twice in the thread search and types into the message box.
+
 ## 2026-12-06: a failed download says why, first run trusts the server, and model files get one name each
 
 - Models: with a models folder set and Ollama down, typing a name and pressing Download cleared the box and said nothing; the server had taken the download and then failed it. The name now comes back with the reason under it ("Ollama is not running, so nothing can be downloaded.").

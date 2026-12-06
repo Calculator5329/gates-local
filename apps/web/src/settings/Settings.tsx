@@ -78,6 +78,7 @@ function Runtime() {
   const runtime = useStore((s) => s.runtime);
   const confirm = useStore((s) => s.ownerConfirm);
   const settings = useStore((s) => s.settings);
+  const fileModels = useStore((s) => (s.models ?? []).some((m) => m.runtime === "llama-server"));
   const rt = rtOf({ conn, runtime });
   const info = rtInfo({ conn, runtime, settings });
   const port = portOf(runtime?.baseUrl);
@@ -99,7 +100,7 @@ function Runtime() {
             ? runtime?.noAppCopy === true
               ? (runtime.detail ?? info.tip)
               : runtime?.modelFiles === true
-                ? "No Ollama is installed. Your model files still run; downloads need Ollama."
+                ? fileModels ? "No Ollama is installed. Your model files still run; downloads need Ollama." : "No Ollama is installed, and the model folder is empty."
                 : "No Ollama is installed. Gates Local can install its own."
             : rt === "wrong"
               ? `Something other than Ollama answers on port ${port}.`
@@ -210,7 +211,7 @@ interface ToolState {
   readonly go?: () => void;
 }
 
-function ToolRow({ tool, name, desc, state }: { tool: LibraryTool; name: string; desc: string; state: ToolState }) {
+function ToolRow({ tool, name, desc, state }: { tool: LibraryTool | "write"; name: string; desc: string; state: ToolState }) {
   const cls = `srow tool${state.dim === true ? " dim" : ""}`;
   const inner = (
     <>
@@ -280,10 +281,11 @@ function Tools() {
         : locked ? <Status dot={on ? "ok" : "off"}>{on ? "On" : "Off"}</Status>
         : <button type="button" className="switch" role="switch" data-testid="settings.tools.enable" aria-checked={on} aria-label="Let the model use tools" data-tip="Use tools" onClick={() => void run(updateSettings({ tools: !on }))} />}>
         <ToolRow tool="read" name="Read files" desc="Reads the folders and files in your Library. It can't change them." state={libraryTool(on, sources, "read", "No folders or files")} />
+        <ToolRow tool="write" name="Write files" desc="Makes and edits files in this chat's own folder. They reach your computer when you save or apply them." state={on ? { word: "Ready", dot: "ok" } : quiet("Turned off")} />
         {windows ? (
           <ToolRow tool="query" name="Query databases" desc="Looks things up in a copy of the SQLite databases in your Library." state={libraryTool(on, sources, "query", "No databases")} />
         ) : (
-          <ToolRow tool="run" name="Run commands" desc="Runs Linux commands in a sandbox that sees your Library read-only, with no home folder and no network." state={runTool(on, sources, shell)} />
+          <ToolRow tool="run" name="Run commands" desc="Runs Linux commands in this chat's folder, in a sandbox that sees your Library read-only, with no home folder and no network." state={runTool(on, sources, shell)} />
         )}
         <div className={`srow tool${imageWhy === null ? "" : " dim"}`} data-tool="images">
           <span className="sl">

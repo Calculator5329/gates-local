@@ -200,7 +200,7 @@ export function UpdatesView(p: UpdatesViewProps) {
     : kind === "unreadable" && p.status.version.kind === "unreadable" ? `Could not read the version: ${p.status.version.detail}.`
     : <StateLine text={stateLine(check, p.checking, canControl, canUpdate)} err={err} calm={!troubled(check)} kept={keptDownload(check) ? stateLine(check, false, canControl, canUpdate) : null} />;
   const more = fold ? (
-    <button type="button" className="ibtn" data-testid="settings.updates.more" aria-expanded={open} aria-label="More" data-tip="More" onClick={() => setOpen(!open)}>
+    <button type="button" className="ibtn" data-testid="settings.updates.more" aria-expanded={open} aria-label="Update options" data-tip="Update options" onClick={() => setOpen(!open)}>
       <Icon id={open ? "down" : "right"} />
     </button>
   ) : undefined;

@@ -44,3 +44,12 @@ it("where the app has no Ollama of its own to install, Settings offers none: no 
   expect(html).not.toContain("can install its own");
   expect(html).toContain("Not available on this computer.");
 });
+
+it("with no Ollama, the status says model files still run only while a model file is listed", async () => {
+  const folderSet: RuntimeStatus = { state: "missing", owner: "none", baseUrl: "http://127.0.0.1:11434", modelFiles: true };
+  const file = { name: "gemma.gguf", digest: "d", sizeBytes: 1, modifiedAt: "2026-12-06T00:00:00Z", capabilities: ["completion" as const], runtime: "llama-server" as const };
+  const empty = await runtimePage(folderSet, { models: [] });
+  expect(empty).not.toContain("Your model files still run");
+  expect(empty).toContain("No Ollama is installed, and the model folder is empty.");
+  expect(await runtimePage(folderSet, { models: [file] })).toContain("No Ollama is installed. Your model files still run; downloads need Ollama.");
+});

@@ -159,7 +159,7 @@ export function Voice({ textarea, held = null, send }: { textarea: RefObject<HTM
     : phase === "listening" ? "Stop dictation · Ctrl Shift Space"
     : phase === "transcribing" ? "Transcribing · Esc"
     : phase === "asking" ? "Allow the microphone · Esc"
-    : unsupported !== null || !enabled ? "Dictate" : "Dictate · Ctrl Shift Space";
+    : unsupported !== null ? "Dictate" : "Dictate · Ctrl Shift Space";
   const name = talking ? (phase === "listening" ? "Talk, listening" : phase === "transcribing" ? "Talk, transcribing" : phase === "asking" ? "Talk, waiting for microphone permission" : "Talk")
     : phase === "listening" ? "Stop dictation" : phase === "transcribing" ? "Dictate, transcribing" : phase === "asking" ? "Dictate, waiting for microphone permission" : "Dictate";
   const click = (e?: { detail?: number }) => {
@@ -171,6 +171,8 @@ export function Voice({ textarea, held = null, send }: { textarea: RefObject<HTM
     void toggle();
   };
   if (held !== null) return null;
+  // why: no microphone until a speech server is connected; its room stays, as Stop takes this square
+  if (!enabled) return <span className="ctl sq voice" aria-hidden="true" style={{ visibility: "hidden" }} />;
   return <button type="button" className={`ctl sq voice ${phase}${talking ? " talk" : ""}`} data-testid="chat.composer.dictate" aria-label={name} aria-pressed={phase === "listening"} aria-busy={phase === "transcribing" || phase === "asking"} aria-disabled={unsupported !== null || phase === "transcribing" || phase === "asking"} data-tip={tip} data-elapsed={phase === "listening" ? seconds : undefined}
     onPointerDown={(e) => {
       e.preventDefault();

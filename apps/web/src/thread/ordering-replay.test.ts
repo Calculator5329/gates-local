@@ -4,9 +4,16 @@ import { OrderingWorld, SPEECH_URL, drain, runningIds } from "../../test/orderin
 import { draftView } from "../../test/draft-view.ts";
 import { drawTimes } from "./times.ts";
 
+// Connect shows only for an address other than the connected one, so the field holds a typed one.
+const speech = vi.hoisted(() => ({ typed: "http://speech-new.invalid", armed: true }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
-  useState: (initial: unknown) => [initial, () => {}],
+  // VoiceSettings' first state is its address field; its last, made by a function, ends the render
+  useState: (initial: unknown) => {
+    if (typeof initial === "function") speech.armed = true;
+    else if (speech.armed && initial === null) { speech.armed = false; return [speech.typed, () => {}]; }
+    return [initial, () => {}];
+  },
   useRef: (initial: unknown) => ({ current: initial }),
   useEffect: () => {},
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),

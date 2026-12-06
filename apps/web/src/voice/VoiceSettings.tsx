@@ -27,16 +27,19 @@ export function VoiceSettings() {
   if (settings === undefined) return <Grp title="Voice to text" busy>
     <Row label="Speech server" desc={<Skel w="22em" />}><Skel w="18em" /></Row>
   </Grp>;
+  const address = url ?? settings.whisperUrl ?? "http://127.0.0.1:8178";
+  // why: connected to the address in the field, Connect would do nothing new
+  const same = settings.whisperUrl !== undefined && address.trim() === settings.whisperUrl;
   const connect = async () => {
     const current = ++attempt.current;
     const version = begin();
     const valid = () => attempt.current === current && getState().voiceConnectionVersion === version;
     setBusy(version); fail(null);
     try {
-      const address = (url ?? settings.whisperUrl ?? "http://127.0.0.1:8178").trim();
-      await call("voice.check", { url: address });
+      const target = address.trim();
+      await call("voice.check", { url: target });
       if (!valid()) return;
-      const error = await updateSettings({ whisperUrl: address }, { voiceActionStarted: true });
+      const error = await updateSettings({ whisperUrl: target }, { voiceActionStarted: true });
       if (valid()) fail(error);
     } catch (e) { if (valid()) fail(e instanceof Error ? e.message : "Could not connect to whisper.cpp."); }
     finally { if (valid()) setBusy(null); }
@@ -51,8 +54,8 @@ export function VoiceSettings() {
   return <Grp title="Voice to text">
     <Row label="Speech server" desc={settings.whisperUrl ? "Connected" : locked ? `Off. ${COMPUTER_ONLY}` : undefined} err={err}>
       {locked ? null : <>
-        <input ref={endsAttempt} className="inp" data-testid="settings.voice.address" aria-label="whisper.cpp address" value={url ?? settings.whisperUrl ?? "http://127.0.0.1:8178"} onChange={(e) => setUrl(e.target.value)} spellCheck={false} />
-        <button type="button" className="btn outline" data-testid="settings.voice.connect" disabled={busy} onClick={() => void connect()}>{busy ? "Connecting…" : "Connect"}</button>
+        <input ref={endsAttempt} className="inp" data-testid="settings.voice.address" aria-label="whisper.cpp address" value={address} onChange={(e) => setUrl(e.target.value)} spellCheck={false} />
+        {same && !busy ? null : <button type="button" className="btn outline" data-testid="settings.voice.connect" disabled={busy} onClick={() => void connect()}>{busy ? "Connecting…" : "Connect"}</button>}
         {settings.whisperUrl ? <button type="button" className="btn ghost" data-testid="settings.voice.disconnect" onClick={() => void disconnect()}>Disconnect</button> : null}
       </>}
     </Row>

@@ -105,6 +105,15 @@ it("when the switch can be turned on, the row has no link", async () => {
   expect(await makeImagesRow(false, false)).not.toContain('class="link"');
 });
 
+it("Tools says the model writes files in the chat's own folder and runs commands there", async () => {
+  const { SettingsView } = await import("./Settings.tsx");
+  vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (X11; Linux x86_64)" });
+  setState({ ...initial, conn: { kind: "open" }, view: "settings", section: "tools", settings: settings(false), sources: [], imageStatus: { state: "ready", owner: "external" }, unavailable: {} });
+  const html = renderToStaticMarkup(createElement(SettingsView));
+  expect(html).toMatch(/<b>Write files<\/b><span class="d">Makes and edits files in this chat&#x27;s own folder\./);
+  expect(html).toMatch(/<b>Run commands<\/b><span class="d">Runs Linux commands in this chat&#x27;s folder/);
+});
+
 it("on the computer the row is the switch alone, with no word beside it", async () => {
   const row = await makeImagesRow(true, false);
   expect(row).toContain('role="switch"');

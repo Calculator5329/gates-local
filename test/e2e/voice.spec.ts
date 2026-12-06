@@ -26,6 +26,7 @@ async function connect(page: import("@playwright/test").Page) {
   await page.getByTestId("settings.voice.address").fill(whisper.url);
   await page.getByTestId("settings.voice.connect").click();
   await expect(page.getByTestId("settings.voice.disconnect")).toBeVisible();
+  await expect(page.getByTestId("settings.voice.connect"), "connected at this address: only Disconnect").toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator(".voice")).toBeVisible();
 }
@@ -46,8 +47,7 @@ async function expectIconOnly(page: import("@playwright/test").Page, state: stri
 // Guards the owner's ask for voice to text: dictation lands in the draft at the cursor, from an icon-only button that never moves.
 test("voice: local microphone transcript stays in the draft at the cursor; cancel and late answers are safe", async ({ page, open }) => {
   await open(); await waitReady(page);
-  await expect(page.getByRole("button", { name: "Dictate", exact: true })).toBeVisible();
-  await expectIconOnly(page, "not connected");
+  await expect(page.getByTestId("chat.composer.dictate"), "no microphone until a speech server is connected").toHaveCount(0);
   await connect(page);
   await expectIconOnly(page, "idle");
   const ta = page.locator("#ta");

@@ -123,7 +123,8 @@ test.describe("editing a queued message while a reply runs", () => {
 
     await fetch(`${FAKE_URL}/__fake/release`, { method: "POST", body: "{}" });
     await expect(stop).toHaveCount(0, { timeout: 15_000 });
-    await expect(page.locator(".composer .voice")).toBeVisible();
+    // with no speech server the microphone stays hidden, and its square keeps its room
+    await expect(page.getByTestId("chat.composer.dictate")).toHaveCount(0);
     expect(await edges(), "the reply ending moves no control in the row").toEqual(running);
   });
 

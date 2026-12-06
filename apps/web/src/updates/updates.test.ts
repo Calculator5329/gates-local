@@ -74,10 +74,10 @@ const rowsAbove = (html: string) => {
   const end = swatch === -1 ? html.length : html.lastIndexOf('class="srow"', swatch);
   return (html.slice(0, end).match(/class="(?:srow|upd-res)"/g) ?? []).length;
 };
-/** The tooltip rule: no label, row or value carries a tip; the one icon button is named "More". */
+/** The tooltip rule: no label, row or value carries a tip; the one icon button is named "Update options". */
 const untipped = (html: string) => {
   expect(html).not.toContain("aria-description");
-  expect([...html.matchAll(/data-tip="([^"]*)"/g)].map((m) => m[1])).toEqual(html.includes("settings.updates.more") ? ["More"] : []);
+  expect([...html.matchAll(/data-tip="([^"]*)"/g)].map((m) => m[1])).toEqual(html.includes("settings.updates.more") ? ["Update options"] : []);
 };
 
 describe("the Updates group", () => {
@@ -124,7 +124,7 @@ describe("the Updates group", () => {
     expect(html).toContain('aria-label="Check for updates automatically"');
     expect(html).toContain('aria-checked="true"');
     expect(text(html)).not.toContain("Get every change");
-    expect(html).toMatch(/data-testid="settings.updates.more" aria-expanded="false" aria-label="More"/);
+    expect(html).toMatch(/data-testid="settings.updates.more" aria-expanded="false" aria-label="Update options"/);
     untipped(html);
     // Open: the switch for every change, with the commit's date, which the closed card does not say.
     const open = view({ open: true });

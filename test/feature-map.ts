@@ -93,7 +93,7 @@ export const FEATURES: readonly Feature[] = [
     server: [],
     calls: [],
     pushes: [],
-    specs: ["sidebar-top.spec.ts"],
+    specs: ["sidebar-top.spec.ts", "qa-settings.spec.ts"],
     testIds: ["sidebar.search.input", "sidebar.search.clear"],
   },
   {
@@ -761,7 +761,7 @@ export const FEATURES: readonly Feature[] = [
     id: "advanced",
     name: "Advanced",
     group: "Settings",
-    what: "GPU memory and its Default context, the Data folder, and Reset settings.",
+    what: "GPU memory, Free other programs' memory, the Data folder (desktop app) and Reset settings.",
     where: "Settings › Advanced.",
     window: ["settings/Settings.tsx"],
     server: ["settings/handlers.ts", "fit/gpu-status.ts"],

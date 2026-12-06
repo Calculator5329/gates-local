@@ -5,9 +5,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { methodSamples } from "@gates-local/contracts/testing";
 import { type Browser, installBrowser, tick, until } from "../../test/harness.ts";
 
+// The address typed into the field: VoiceSettings' first useState. Connect shows while connected
+// only when the field holds another address.
+const typed = vi.hoisted(() => ({ address: "http://127.0.0.1:18077", next: false }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
-  useState: (initial: unknown) => [initial, () => {}],
+  useState: (initial: unknown) => {
+    if (!typed.next) return [initial, () => {}];
+    typed.next = false;
+    return [typed.address, () => {}];
+  },
   useRef: (initial: unknown) => ({ current: initial }),
   useEffect: () => {},
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
@@ -29,6 +36,7 @@ function connectButton(node: ReactNode): (() => unknown) | undefined {
 }
 
 function startConnect() {
+  typed.next = true;
   const click = connectButton(VoiceSettings());
   expect(click).toBeTypeOf("function"); click?.();
 }
@@ -80,7 +88,7 @@ it.each(["before", "after"].flatMap((order) => [true, false].map((tagged) => ({ 
   expect(b.server.calls("settings.update")).toHaveLength(order === "before" ? 0 : 1);
   const savedSettings = store.getState().settings;
   expect(savedSettings).toMatchObject(methodSamples["settings.get"].result);
-  expect(savedSettings === store.NA ? undefined : savedSettings?.whisperUrl).toBe(order === "before" ? undefined : settings.whisperUrl);
+  expect(savedSettings === store.NA ? undefined : savedSettings?.whisperUrl).toBe(order === "before" ? undefined : typed.address);
 });
 
 it.each([false, true].flatMap((speech) => [false, true].map((tagged) => ({ speech, tagged }))))("LB-01: a buffered second push cancels Connect only when speech changes again (speech=$speech, tagged=$tagged)", async ({ speech, tagged }) => {
@@ -103,7 +111,7 @@ it.each([false, true].flatMap((speech) => [false, true].map((tagged) => ({ speec
   health.respond(methodSamples["voice.check"].result); await tick();
   expect(b.server.calls("settings.update")).toHaveLength(speech ? 0 : 1);
   const saved = store.getState().settings;
-  expect(saved === store.NA ? undefined : saved?.whisperUrl).toBe(speech ? second.whisperUrl : settings.whisperUrl);
+  expect(saved === store.NA ? undefined : saved?.whisperUrl).toBe(speech ? second.whisperUrl : typed.address);
 });
 
 it("LB-01: a reconnect snapshot resets the received speech baseline", async () => {

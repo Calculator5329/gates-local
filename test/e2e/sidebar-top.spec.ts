@@ -190,7 +190,7 @@ test("New thread by click and by Ctrl N; search by click and Ctrl K, filtering, 
   await expect(sb.locator(".sb-row")).not.toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(input, "Esc clears the field").toHaveValue("");
-  await expect(input, "and leaves it").not.toBeFocused();
+  await expect(input, "and keeps it, for the next search").toBeFocused();
   await expect(sb.locator(".sb-row")).toHaveCount(all);
   expect(await row.boundingBox(), "the row keeps its box when search clears").toEqual(before);
 
@@ -271,11 +271,12 @@ test("the Search field is always there and never moves: rest, pointer, focus, ty
   await expect(sb.locator(".sb-row mark")).toHaveCount(0);
   expect(await field(page)).toEqual(rest);
 
-  // no match keeps its words; Esc clears and leaves the field
+  // no match keeps its words; Esc clears, and a second Esc leaves the field
   await page.keyboard.type("zzzz no such thread");
   await expect(sb.locator(".sb-empty")).toHaveText("No thread matches.");
   await page.keyboard.press("Escape");
   await expect(input).toHaveValue("");
+  await page.keyboard.press("Escape");
   await expect(input).not.toBeFocused();
   await expect(sb.locator(".sb-empty")).toHaveCount(0);
   expect(await field(page)).toEqual(rest);

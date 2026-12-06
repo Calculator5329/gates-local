@@ -80,12 +80,12 @@ function ApplyDialog({ threadId, stage, setStage, list, pick, onClose }: DialogP
   );
 }
 
-// why: the browser-only build has no folder dialog, so it takes a typed full path
+// why: the browser-only build has no folder dialog, so it takes a typed path
 function TypedFolder({ err, list }: { err: string | undefined; list: (target: string) => Promise<void> }) {
   const [typed, setTyped] = useState("");
   return (
     <form className="ap-pick" onSubmit={(e) => { e.preventDefault(); if (typed.trim() !== "") void list(typed.trim()); }}>
-      <label className="ap-label" htmlFor="ap-path">Folder to copy into, by its full path</label>
+      <label className="ap-label" htmlFor="ap-path">Folder to copy into, by its full path or from ~/</label>
       <div className="ap-row">
         <input id="ap-path" className="inp ap-in" data-testid="workspace.apply.path" autoFocus spellCheck={false} placeholder="/home/you/project" value={typed} onChange={(e) => setTyped(e.currentTarget.value)} />
         <button type="submit" className="btn outline" data-testid="workspace.apply.list" disabled={typed.trim() === ""}>List files</button>
@@ -99,12 +99,18 @@ function List({ stage, again, change, apply, onClose }: { stage: Extract<Stage, 
   const { plan, busy, err } = stage;
   const writes = plan.items.filter((i) => i.change !== "skipped");
   const skipped = plan.items.length - writes.length;
+  const added = writes.filter((i) => i.change === "new").length;
   const counts = [
-    `${writes.filter((i) => i.change === "new").length} new`,
-    `${writes.filter((i) => i.change === "changed").length} changed`,
+    ...(added > 0 ? [`${added} new`] : []),
+    ...(writes.length > added ? [`${writes.length - added} changed`] : []),
     ...(skipped > 0 ? [`${skipped} skipped`] : []),
     ...(plan.unchanged > 0 ? [`${plan.unchanged} already the same`] : []),
   ];
+  const sum = writes.length > 0 ? `${counts.join(" · ")}. Nothing in the folder is deleted.`
+    : skipped > 0 ? `${counts.join(" · ")}. Nothing to write.`
+    : plan.unchanged === 1 ? "The file is already the same."
+    : plan.unchanged > 1 ? `All ${plan.unchanged} files are already the same.`
+    : "Nothing to write.";
   const stale = err !== undefined && /changed since you looked/.test(err);
   return (
     <>
@@ -112,16 +118,20 @@ function List({ stage, again, change, apply, onClose }: { stage: Extract<Stage, 
         <PathText path={plan.target} />
         {folderDialog() === undefined ? null : <button type="button" className="btn ghost" data-testid="workspace.apply.change" disabled={busy} onClick={change}>Change folder</button>}
       </div>
-      <p className="ap-sum">{counts.join(" · ")}. Nothing in the folder is deleted.</p>
-      <ul className="ap-list" data-testid="workspace.apply.items">
-        {[...writes, ...plan.items.filter((i) => i.change === "skipped")].map((item) => <Row key={item.path} item={item} />)}
-      </ul>
+      <p className="ap-sum">{sum}</p>
+      {plan.items.length === 0 ? null : (
+        <ul className="ap-list" data-testid="workspace.apply.items">
+          {[...writes, ...plan.items.filter((i) => i.change === "skipped")].map((item) => <Row key={item.path} item={item} />)}
+        </ul>
+      )}
       {err === undefined ? null : <p className="ap-err" role="alert">{err}</p>}
       <div className="ap-act">
         {stale
           ? <button type="button" className="btn primary" data-testid="workspace.apply.again" onClick={again}>List again</button>
-          : <button type="button" className="btn primary" data-testid="workspace.apply.confirm" disabled={busy || writes.length === 0} onClick={apply}>{busy ? "Applying…" : `Apply ${files(writes.length)}`}</button>}
-        <button type="button" className="btn outline" data-testid="workspace.apply.cancel" disabled={busy} onClick={onClose}>Cancel</button>
+          : writes.length === 0
+            ? <DoneButton onClose={onClose} />
+            : <button type="button" className="btn primary" data-testid="workspace.apply.confirm" disabled={busy} onClick={apply}>{busy ? "Applying…" : `Apply ${files(writes.length)}`}</button>}
+        {writes.length === 0 && !stale ? null : <button type="button" className="btn outline" data-testid="workspace.apply.cancel" disabled={busy} onClick={onClose}>Cancel</button>}
       </div>
     </>
   );
@@ -166,8 +176,12 @@ function Done({ written, target, kept, onClose }: { written: number; target: str
         </ul>
       )}
       <div className="ap-act">
-        <button type="button" className="btn primary" data-testid="workspace.apply.close" autoFocus onClick={onClose}>Done</button>
+        <DoneButton onClose={onClose} />
       </div>
     </>
   );
 }
+
+const DoneButton = ({ onClose }: { onClose: () => void }) => (
+  <button type="button" className="btn primary" data-testid="workspace.apply.close" autoFocus onClick={onClose}>Done</button>
+);
