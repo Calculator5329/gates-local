@@ -9,6 +9,10 @@ import type { LibraryEntry } from "../types.ts";
 import { detachOutsideLinks, sizeWords, WORKSPACE_LIMITS, WORKSPACE_MOUNT, workspaceUsage, type WorkspaceLimits } from "../workspace.ts";
 import { isSeccompArch, lockFilter, type SeccompArch } from "./seccomp.ts";
 import { isOver, WorkspaceTally, type WorkspaceCount } from "./tally.ts";
+import { CATALOG, catalogText, INSTALL_WRAPPER, shelfArgs, shelfEnv, shelfNotes, WRAPPER_PATH, type ShelfMounts } from "./shelves.ts";
+
+export type { CatalogLine, ShelfLanguage, ShelfMounts } from "./shelves.ts";
+export { PY_ROOT, WHEELS } from "./shelves.ts";
 
 const BWRAP = "/usr/bin/bwrap";
 const SQLITE = "/usr/bin/sqlite3";
@@ -49,9 +53,17 @@ exec ${SQLITE} "\${args[@]}"
 const FIRST_PASSED_FD = 3;
 const SECCOMP_PROGRAM_FD = FIRST_PASSED_FD;
 const SQLITE_WRAPPER_FD = FIRST_PASSED_FD + 1;
+const INSTALL_WRAPPER_FD = FIRST_PASSED_FD + 2;
+const CATALOG_FD = FIRST_PASSED_FD + 3;
+const writtenFds = (arch: SeccompArch, shelves?: ShelfMounts) => [lockFilter(arch), Buffer.from(SQLITE_WRAPPER),
+  ...(shelves ? [Buffer.from(INSTALL_WRAPPER), Buffer.from(catalogText(shelves.catalog))] : [])];
 // why: a failure with no byte on the marker came from the setup, never from the command.
-const MARKER_FD = FIRST_PASSED_FD + 2;
-const writtenFds = (arch: SeccompArch) => [lockFilter(arch), Buffer.from(SQLITE_WRAPPER)];
+const markerFd = (shelves?: ShelfMounts) => FIRST_PASSED_FD + (shelves ? 4 : 2);
+const shelfBinds = (shelves: ShelfMounts) => [
+  "--perms", "0555", "--ro-bind-data", String(INSTALL_WRAPPER_FD), WRAPPER_PATH,
+  "--perms", "0444", "--ro-bind-data", String(CATALOG_FD), CATALOG,
+  ...shelfArgs(shelves, WRAPPER_PATH), ...shelfEnv(shelves),
+];
 const baseArgs = (chdir: string) => [
   "--die-with-parent", "--new-session", "--unshare-all", "--unshare-user", "--disable-userns", "--cap-drop", "ALL",
   "--seccomp", String(SECCOMP_PROGRAM_FD),
@@ -67,8 +79,8 @@ const baseArgs = (chdir: string) => [
 const FINAL_MOUNTS = ["--remount-ro", "/data", "--remount-ro", "/library", "--remount-ro", "/"];
 // external: bwrap mounts every --bind nosuid, and nodev unless it is a --dev-bind.
 const workspaceBind = (workspace: string) => ["--bind", workspace, WORKSPACE_MOUNT];
-const bwrapArgs = (sourceBinds: readonly string[], command: readonly string[], workspace?: string) => [
-  ...baseArgs(workspace === undefined ? "/library" : WORKSPACE_MOUNT), ...sourceBinds,
+const bwrapArgs = (sourceBinds: readonly string[], command: readonly string[], workspace?: string, shelves?: ShelfMounts) => [
+  ...baseArgs(workspace === undefined ? "/library" : WORKSPACE_MOUNT), ...shelves ? shelfBinds(shelves) : [], ...sourceBinds,
   ...(workspace === undefined ? [] : workspaceBind(workspace)), ...FINAL_MOUNTS, "--", ...command,
 ];
 
@@ -102,8 +114,8 @@ function spawnScoped(command: string, args: readonly string[], fds: readonly Buf
 
 // why: `ulimit -f` sets the hard limit too, so the command cannot raise it again.
 const fileLimit = (kib: number | undefined) => kib === undefined ? "" : `ulimit -f ${kib}; `;
-const launch = (command: string, fileKiB?: number) => ["/usr/bin/bash", "--noprofile", "--norc", "-c",
-  `${fileLimit(fileKiB)}printf . >&${MARKER_FD}; exec ${MARKER_FD}>&-; exec /usr/bin/bash --noprofile --norc -c "$1"`, "gates-shell", command];
+const launch = (command: string, marker: number, fileKiB?: number) => ["/usr/bin/bash", "--noprofile", "--norc", "-c",
+  `${fileLimit(fileKiB)}printf . >&${marker}; exec ${marker}>&-; exec /usr/bin/bash --noprofile --norc -c "$1"`, "gates-shell", command];
 // external: Linux sends SIGXFSZ (25) past RLIMIT_FSIZE, which bash reports as exit 128 + 25.
 const EXIT_FILE_TOO_LARGE = 153;
 
@@ -264,6 +276,7 @@ export interface SandboxInput {
   outputCap?: number;
   workspace?: string;
   workspaceLimits?: WorkspaceLimits;
+  shelves?: ShelfMounts;
   beforeLaunch?: () => void;
   launcher?: string;
 }
@@ -325,7 +338,9 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
   const limits = input.workspaceLimits ?? WORKSPACE_LIMITS;
   const roomKiB = workspace === undefined ? undefined : await prepareWorkspace(workspace, limits);
   input.signal?.throwIfAborted();
-  const args = bwrapArgs(binds, launch(input.command, roomKiB), workspace);
+  const { shelves } = input;
+  const marker = markerFd(shelves);
+  const args = bwrapArgs(binds, launch(input.command, marker, roomKiB), workspace, shelves);
   const unit = `gates-shell-${randomUUID()}`;
   // why: counted and watched before launch, so the command's first write is already heard.
   let onTallyOver: (() => void) | undefined;
@@ -333,12 +348,12 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
   tally?.recount();
   try { input.beforeLaunch?.(); } catch (e) { tally?.close(); throw e; }
   return new Promise((resolve, reject) => {
-    const child = spawnScoped(input.launcher ?? systemdRun(),[...cappedScopeArgs(unit), bwrap(), ...args], writtenFds(probe.arch), 1);
+    const child = spawnScoped(input.launcher ?? systemdRun(),[...cappedScopeArgs(unit), bwrap(), ...args], writtenFds(probe.arch, shelves), 1);
     let started = false;
     // why: read once the command has started, when systemd-run has moved itself into the scope.
     let scope: string | undefined;
-    const marker = (child.stdio as readonly unknown[])[MARKER_FD] as Readable;
-    marker.on("data", () => { started = true; scope ??= scopeOf(child.pid, unit); }).on("error", () => undefined);
+    const markerPipe = (child.stdio as readonly unknown[])[marker] as Readable;
+    markerPipe.on("data", () => { started = true; scope ??= scopeOf(child.pid, unit); }).on("error", () => undefined);
     const chunks: Buffer[] = [];
     let bytes = 0;
     let failure: Error | undefined;
@@ -388,7 +403,12 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
       void drainScope(scope).then(() => settle(code, signal));
     });
     const settle = (code: number | null, signal: NodeJS.Signals | null) => {
-      const output = Buffer.concat(chunks).toString("utf8");
+      let output = Buffer.concat(chunks).toString("utf8");
+      if (shelves && started) {
+        const notes = shelfNotes(output, shelves.catalog);
+        if (notes.asks.length > 0) shelves.asked?.(notes.asks);
+        output += notes.note;
+      }
       if (failure === overCapped) reject(new Error(outputCapped(cap, output, workspace !== undefined)));
       else if (failure) reject(failure);
       else if (!started && (code !== 0 || signal)) reject(setupFailure(input.sources, output, workspace));

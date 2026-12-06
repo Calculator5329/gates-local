@@ -760,6 +760,31 @@ div.think.fold:hover{color:var(--muted-foreground);background:none}
 @keyframes skel{50%{opacity:.5}}
 @media (prefers-reduced-motion:reduce){.skel{animation:none}}
 .import-action{width:104px;min-width:104px;height:36px;flex:none}
+/* Settings › Packages: a disk bar over one grid, a shelf per row and a language per column. */
+.pk-disk{padding:14px 16px 2px}
+.pk-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;font-size:14px}
+.pk-mut{color:var(--muted-foreground)}
+.pk-num{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted-foreground);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pk-bad{color:var(--red-fg)}
+.pk-bar{margin:10px 0 12px}
+.pk-dot{width:8px;height:8px;flex:none}
+.pk-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);border-top:1px solid var(--border)}
+.pk-grid>div{padding:10px 16px;min-width:0}
+.pk-grid>div:not(.pk-h){border-top:1px solid var(--border)}
+.pk-h{font-size:13px;color:var(--muted-foreground)}
+.pk-c{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 8px;border-left:1px solid var(--border)}
+.pk-c .act-err{flex-basis:100%;margin:0}
+.pk-s{display:flex;flex-direction:column;justify-content:center;gap:2px;font-size:14px}
+.pk-s small{font-size:12px;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-why{grid-column:1/-1;font-size:13px;color:var(--red-fg);text-wrap:pretty}
+.pk-grid>.pk-why{border-top:0;padding-top:0}
+.pk-retry{height:28px;padding:0 10px}
+.pk-prog{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--track)}
+.pk-prog i{display:block;height:100%;background:var(--muted-foreground);transition:width .3s ease-out}
+.pk-note{font-size:13px;margin-top:8px}
+.pk-num.pk-in{white-space:normal}
+/* A phone puts every cell's size above its switch, so no one row wraps alone. */
+@media (max-width:480px){.pk-grid{grid-template-columns:minmax(0,.9fr) minmax(0,1fr) minmax(0,1fr)}.pk-grid>div{padding:10px 8px}.pk-disk{padding:12px 8px 2px}.pk-s small{display:none}.pk-grid>.pk-c:not(.pk-h){flex-direction:column;align-items:flex-start;justify-content:center}}
 /* The description line carries a started job's progress or result, drawn over the description so the row keeps its height; only an error may take a second line. */
 .sl .import-line{display:grid}
 .import-line>*{grid-area:1/1;min-width:0}

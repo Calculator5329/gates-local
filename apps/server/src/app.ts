@@ -152,6 +152,8 @@ export function createApp(deps: AppDeps, rules?: Rules): App {
   const { sources: library, libraryImports } = deps;
   const offSources = library?.onChange(sources => push("sources.changed", sources, [library.stamp(sources)]));
   const offImports = libraryImports?.onChange(value => push("sources.imports", value, [libraryImports.stamp(value)]));
+  const { packages } = deps;
+  const offPackages = packages?.onChange(value => push("packages.changed", value, [packages.stamp(value)]));
 
   const reserve = (threadId: string, model: string, taken: Taken): { turn: Turn; end: () => void } => {
     let end!: () => void;
@@ -237,7 +239,9 @@ export function createApp(deps: AppDeps, rules?: Rules): App {
       offChatList();
       offSources?.();
       offImports?.();
+      offPackages?.();
       deps.libraryImports?.close();
+      deps.packages?.close();
       measure?.close();
       const pending = [...turns.values()];
       for (const t of pending) t.halt(new AppError("cancelled", "Gates Local is closing. The reply written so far was saved."));

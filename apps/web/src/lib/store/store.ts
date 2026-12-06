@@ -20,6 +20,7 @@ import type {
   ModelLoad,
   ModelSpeed,
   ModelMeasure,
+  PackagesStatus,
   MeasureChat,
   MeasureRun,
   MeasureTurn,
@@ -48,7 +49,7 @@ export type Conn =
 
 export type View = "thread" | "new" | "settings" | "pictures" | "firstrun";
 export const overChat = (view: View): boolean => view === "settings" || view === "pictures";
-export type Section = "general" | "models" | "instructions" | "library" | "tools" | "images" | "runtime" | "advanced" | "shortcuts";
+export type Section = "general" | "models" | "instructions" | "library" | "tools" | "packages" | "images" | "runtime" | "advanced" | "shortcuts";
 
 export interface LiveTurn {
   readonly threadId: string;
@@ -180,6 +181,7 @@ export interface State {
   readonly dataFolder: string | null | undefined;
   readonly imageStatus: Maybe<ImageStatus>;
   readonly shellStatus: Maybe<ShellStatus>;
+  readonly packages: Maybe<PackagesStatus>;
   readonly imagePresets: Maybe<ImagePresets>;
   readonly imageDownload: ImageDownload | undefined;
   readonly imageSetup: ImageSetup | undefined;
@@ -260,6 +262,7 @@ const initial: State = {
   dataFolder: undefined,
   imageStatus: undefined,
   shellStatus: undefined,
+  packages: undefined,
   imagePresets: undefined,
   imageDownload: undefined,
   imageSetup: undefined,

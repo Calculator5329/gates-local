@@ -1,5 +1,40 @@
 # Decisions
 
+## 2026-12-06 · Package shelves for the shell tool
+
+**Decided:**
+
+- The shell tool's sandbox stays without a network. Packages come from shelves the app keeps on
+  disk: themed sets of Python and npm packages (Starter, Data, Documents, Web and apps, Tools),
+  each switched on per language in Settings › Packages. Every shelf starts off, Starter included.
+  There is no per-package approval: a package on no switched-on shelf is not available.
+- The app brings its own Python 3.13 and Node 24 and uses them once a shelf of that language is
+  on. Versions and sha256 checksums are pinned per app release in one list per platform in the
+  repo, written by a script. There is no "check for newer".
+- Only the app downloads, from the official indexes, when the owner switches a shelf on. Each
+  file's size and checksum are checked before anything is unpacked; only prebuilt packages are
+  listed and no install script ever runs. Shelves are mounted read-only.
+- Inside the sandbox `pip install` and `npm install` answer from the switched-on shelves. A
+  package on a switched-off shelf gets a message naming that shelf; one on no shelf gets a plain
+  "not on any shelf". `pnpm`, `yarn`, `uv` and `conda` get the same plain message. npm does not
+  install anything: the shelf's packages are already importable from every chat folder, so it
+  says so and succeeds. That needs no writable layer, so any bubblewrap the shell tool already
+  runs with works.
+- With no shelf of a language on, the machine's own `python3` and `node` stay in the sandbox as
+  before; `pip` and `npm` still answer from the shelves, so nothing installs from the machine.
+- Switching a shelf off takes it out of the next command and frees its disk at once; a package
+  another switched-on shelf also uses stays. Switching off during a download cancels it. A failed
+  download keeps the files already checked, and Retry fetches only the rest. A download cut by
+  closing the app shows as failed with Retry.
+- The disk bar counts a package two switched-on shelves share once.
+- Python bytecode is compiled once, at install, inside the same sandbox, because a read-only
+  shelf cannot keep it and every command would otherwise recompile numpy and pandas.
+- The packages a model asks for and does not get are counted (name and times) in a local file
+  only. Nothing shows the count yet.
+- Linux x86-64 only for now, since the shell tool is Linux only. The list is one file per
+  platform and the store keeps one folder per platform, so Windows adds a list and its own
+  runtimes, not a new layout.
+
 ## 2026-12-06 · Ollama's state stays in Settings while a folder model chats
 
 **Decided:**

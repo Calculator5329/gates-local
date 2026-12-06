@@ -56,6 +56,7 @@ import { seedDesign, seedFiles, seedLong, seedReadme, seedUsage, seedWorkFold } 
 import { type ServeStandIn, startServeStandIn } from "./serve-standin.ts";
 import { e2eServerEntry } from "./server-entry.ts";
 import { prepareLibraryFixture } from "./library-fixture.ts";
+import { startFakePackages } from "../fake-packages.ts";
 
 // Resolve before starting even the fakes: a missing fixture stops setup outright.
 const SERVER_ENTRY = e2eServerEntry(ROOT);
@@ -118,6 +119,7 @@ function stopChild(child: ChildProcess | null, signal: "SIGTERM" | "SIGKILL" = "
 }
 
 const fake = await start("fake", ["test/fake-ollama/main.ts", "--port", String(FAKE_PORT), "--gpu-state", gpuState], process.env, /fake ollama on /);
+const packageHost = await startFakePackages(runDir);
 
 let server: ChildProcess | null = null;
 let controlledRuntime: Awaited<ReturnType<typeof allocateRuntimePorts>> | undefined;
@@ -228,6 +230,9 @@ function serverEnv(): NodeJS.ProcessEnv {
     // Image model downloads come from the test's fake ComfyUI (it serves the files too), never
     // Hugging Face; with no fake, from a port nothing listens on.
     GATES_LOCAL_IMAGE_DOWNLOAD_ORIGIN: downloadOrigin,
+    // Settings › Packages downloads a small list from a throttled fake, never PyPI or npm.
+    GATES_LOCAL_PACKAGES_ORIGIN: packageHost.origin,
+    GATES_LOCAL_PACKAGES_LIST: packageHost.list,
     // A reset's comfyUrl (the fake's) is saved in Settings and wins over this.
     GATES_LOCAL_COMFY_URL: NO_COMFY,
     // The app's own ComfyUI, installed from the test's fake (fake-comfy.ts engine()), never the pinned release.
@@ -324,6 +329,7 @@ const control = createServer((req, res) => {
         const fakeEngine = typeof engine === "object" && engine !== null && typeof (engine as { address?: unknown }).address === "string" ? engine as { address: string } : undefined;
         sandbox = sandboxState === "off" ? "off" : "ready";
         writeFileSync(meminfo, MEMINFO_FIXTURE);
+        packageHost.reset();
         await stopChild(server);
         server = null;
         await controlledRuntime?.close();
@@ -373,7 +379,7 @@ control.listen(CONTROL_PORT, "127.0.0.1", () => log(`control on ${CONTROL_PORT};
 
 const shutdown = () => {
   control.close();
-  void Promise.all([stopChild(server), stopChild(fake), standIn?.close(), controlledRuntime?.close()]).then(() => process.exit(0));
+  void Promise.all([stopChild(server), stopChild(fake), standIn?.close(), controlledRuntime?.close(), packageHost.close()]).then(() => process.exit(0));
 };
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);

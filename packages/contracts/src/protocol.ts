@@ -63,6 +63,7 @@ import {
   UpdateCommitRequest,
 } from "./shapes.ts";
 import { ApplyAsk, ApplyConfirm, ApplyDone, ApplyPlan } from "./workspace.ts";
+import { PackageCellRef, PackageLanguage, PackagesStatus } from "./packages.ts";
 
 export const PROTOCOL_VERSION = 2;
 
@@ -163,6 +164,7 @@ const IMAGE_PRESETS: SyncRow = { domain: "images", scope: "image-presets" };
 const IMAGE_DOWNLOAD: SyncRow = { domain: "images", scope: "image-download" };
 const IMAGE_SETUP: SyncRow = { domain: "images", scope: "image-setup" };
 const IMAGE_JOBS: SyncRow = { domain: "images", scope: "image-jobs" };
+const PACKAGES: SyncRow = { domain: "settings", scope: "packages" };
 const THREADS: SyncRow = { domain: "threads", scope: "threads" };
 const CHAT: SyncRow = { domain: "threads", scope: "threads", member: "thread" };
 
@@ -283,6 +285,10 @@ export const methods = {
   "sources.cancelImport": { params: SourceRef, result: S.Struct({ cancelled: S.Boolean }), phone: "deny" },
   "image.status": { params: NoParams, result: ImageStatus, phone: "allow", sync: IMAGE_STATUS },
   "tools.shell": { params: NoParams, result: ShellStatus, phone: "allow" },
+  "packages.status": { params: NoParams, result: PackagesStatus, phone: "allow", sync: PACKAGES },
+  // why: a switch starts or drops a download of up to a gigabyte, which stays at the computer
+  "packages.set": { params: S.Struct({ shelf: S.String, language: PackageLanguage, on: S.Boolean }), result: PackagesStatus, phone: "deny", sync: PACKAGES },
+  "packages.retry": { params: PackageCellRef, result: PackagesStatus, phone: "deny", sync: PACKAGES },
   "image.presets": { params: NoParams, result: ImagePresets, phone: "allow", sync: IMAGE_PRESETS_READ },
   "image.generate": {
     params: S.Struct({
@@ -333,6 +339,7 @@ export const pushes = {
   "models.measureTurn": { payload: MeasureTurnChange, sync: MEASURES },
   "sources.changed": { payload: S.Array(Source), sync: SOURCES },
   "sources.imports": { payload: SourceImports, sync: SOURCE_IMPORTS },
+  "packages.changed": { payload: PackagesStatus, sync: PACKAGES },
   "image.status": { payload: ImageStatus, sync: IMAGE_STATUS },
   "image.presets": { payload: ImagePresets, sync: IMAGE_PRESETS },
   "image.event": { payload: ImageEvent, sync: IMAGE_JOBS },

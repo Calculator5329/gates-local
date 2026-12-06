@@ -2,6 +2,7 @@
 import { ORDERED_DOMAINS, type SyncChange, scopesOf } from "./sync.ts";
 import { CHAT_MODELS, suggestedList } from "./chat-models.ts";
 import type { ImageFitAnswer, ImageFitInput } from "./image-fit.ts";
+import type { PackagesStatus } from "./packages.ts";
 import { type Channel, type MethodName, type Params, type Payload, type ResultOf, pushSync } from "./protocol.ts";
 import type {
   FitTable,
@@ -20,7 +21,16 @@ import type {
   UpdateStatus,
 } from "./shapes.ts";
 
-const thread: Thread = { id: "t1", title: "First", createdAt: 1_762_500_000_000, updatedAt: 1_762_500_001_000 };
+const packagesStatus: PackagesStatus = {
+  available: true, python: "3.13", node: "24", runtimeBytes: 0, diskBytes: 0, allBytes: 1_560_000_000,
+  shelves: [{ id: "starter", label: "Starter", python: ["numpy", "pandas"], node: ["typescript", "zod"] }],
+  cells: [
+    { shelf: "starter", language: "python", state: "off", bytes: 182_000_000, share: 0 },
+    { shelf: "starter", language: "node", state: "failed", bytes: 64_000_000, share: 0, message: "The download could not connect. Check your connection and retry." },
+  ],
+};
+
+const thread: Thread ={ id: "t1", title: "First", createdAt: 1_762_500_000_000, updatedAt: 1_762_500_001_000 };
 
 const userMessage: Message = {
   id: "m1",
@@ -278,6 +288,9 @@ export const methodSamples: { readonly [M in MethodName]: { readonly params: Par
   "sources.cancelImport": { params: { id: "i1" }, result: { cancelled: true } },
   "image.status": { params: {}, result: imageReady },
   "tools.shell": { params: {}, result: { state: "ready" } },
+  "packages.status": { params: {}, result: packagesStatus },
+  "packages.set": { params: { shelf: "starter", language: "python", on: true }, result: { ...packagesStatus, cells: [{ ...packagesStatus.cells[0]!, state: "downloading", done: 0, total: 61_000_000 }, ...packagesStatus.cells.slice(1)] } },
+  "packages.retry": { params: { shelf: "starter", language: "node" }, result: packagesStatus },
   "image.presets": {
     params: {},
     result: {
@@ -403,6 +416,7 @@ export const pushSamples: { readonly [C in Channel]: readonly Payload<C>[] } = {
   "models.measureTurn": [{ model: "qwen3.5:9b", at: measured.at, index: 0, turn: measureTurn }],
   "sources.changed": [[source], []],
   "sources.imports": [{ samples: [], jobs: [] }],
+  "packages.changed": [packagesStatus, { ...packagesStatus, available: false, reason: "Packages are not available on Windows yet." }],
   "image.status": [imageReady, { state: "off", owner: "none" }],
   "image.presets": [methodSamples["image.presets"].result, methodSamples["image.start"].result],
   "image.event": [

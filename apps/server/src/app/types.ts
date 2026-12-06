@@ -10,6 +10,7 @@ import type { ModelCatalog } from "../runtime/models.ts";
 import type { RuntimeSwitch } from "../runtime/switch.ts";
 import type { SettingsReader } from "../settings/store.ts";
 import type { LibraryImports } from "../sources/imports.ts";
+import type { Packages } from "../packages/index.ts";
 import type { Sources } from "../sources/index.ts";
 import type { ThreadStore } from "../threads/store.ts";
 import type { UpdateModule } from "../update/module.ts";
@@ -54,6 +55,7 @@ export interface AppDeps {
   readonly settings?: Pick<SettingsReader, "get">;
   readonly sources?: Sources;
   readonly libraryImports?: LibraryImports;
+  readonly packages?: Packages;
   readonly toolsEnabled?: () => boolean;
   readonly shellStatus?: () => Promise<ShellStatus>;
   readonly newId?: () => string;

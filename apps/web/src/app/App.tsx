@@ -137,6 +137,8 @@ function listValue(s: State, id: Section): string {
       return settings === undefined ? "" : settings.tools ? "On" : "Off";
     case "images":
       return settings === undefined ? "" : settings.imageGen ? "On" : "Off";
+    case "packages":
+      return s.packages === NA || s.packages === undefined || !s.packages.available ? "" : `${s.packages.cells.filter((c) => c.state === "on").length} on`;
     case "library":
       return Array.isArray(s.sources) ? `${s.sources.length} ${s.sources.length === 1 ? "source" : "sources"}` : "";
     default:

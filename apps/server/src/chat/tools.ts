@@ -2,6 +2,7 @@ import { createTools, runLoop, toolBlock, type LibraryEntry, type ModelEvent, ty
 import { streamTurn, turnRuntime, type StreamTurnInput } from "./stream.ts";
 import type { ChatEvent as PlainChatEvent } from "./types.ts";
 import type { ShellStatus } from "@gates-local/contracts";
+import type { ShelfMounts } from "@gates-local/harness/sandbox";
 import { contextWords, estimateTokens, fitRound, fitToWindow } from "./window.ts";
 import { ChatWireError, type ModelRuntime } from "../runtime/engine.ts";
 import { sendSpan } from "./send-times.ts";
@@ -21,6 +22,7 @@ export interface ToolTurnInput extends StreamTurnInput {
   // why: the reply's runner waits on its idle() before the reply counts as ended
   toolQueue?: ToolQueue;
   execute?: (call: ToolCall, signal: AbortSignal) => Promise<ToolResult>;
+  shelves?: () => ShelfMounts | undefined;
 }
 
 export async function* streamToolTurn(input: ToolTurnInput): AsyncGenerator<ChatEvent> {
@@ -40,7 +42,7 @@ export async function* streamToolTurn(input: ToolTurnInput): AsyncGenerator<Chat
     const tools = createTools({
       sources: input.sources, platform: input.platform, queueImage: input.queueImage, image: input.image === true,
       ...(shellOff ? { shell: false } : {}), ...(input.read === false ? { read: false } : {}), ...(workspace ? { workspace } : {}),
-      ...(input.toolQueue ? { toolQueue: input.toolQueue } : {}),
+      ...(input.toolQueue ? { toolQueue: input.toolQueue } : {}), ...(input.shelves ? { shelves: input.shelves } : {}),
     });
     const sqlite = (id: string) => windows ? `: use sql with source "${id}"` : shellOff ? ": can't be read, Run commands is off on this machine" : ` at /data/${id}.db`;
     const listed = input.sources.map(s =>`${s.id}: ${s.label} (${s.kind})${s.kind === "sqlite" ? sqlite(s.id) : ` at /library/${s.id}`}`).join("\n");

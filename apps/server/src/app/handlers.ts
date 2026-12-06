@@ -108,6 +108,7 @@ export function createHandlers({
     ...(deps.image ? { "image.generate": (params: Params<"image.generate">) => queueImage(deps.image!, params) } : {}),
     ...(deps.sources ? createSourcesHandlers({ sources: deps.sources }) : {}),
     ...deps.libraryImports?.handlers,
+    ...deps.packages?.handlers,
     ...(deps.update ? createUpdateHandlers(deps.update) : {}),
     ...(deps.dataDir ? createWorkspaceHandlers({ dataDir: deps.dataDir, busy: threadId => byThread.has(threadId) || deleting.has(threadId), leases }) : {}),
     ...measure?.handlers,

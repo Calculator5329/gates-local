@@ -26,6 +26,7 @@ export const SECTIONS: readonly (readonly [Section, string, IconId])[] = [
   ["instructions", "Instructions", "pencil"],
   ["library", "Library", "folder"],
   ["tools", "Tools", "wrench"],
+  ["packages", "Packages", "box"],
   ["images", "Image generation", "image"],
   ["runtime", "Runtime", "server"],
   ["advanced", "Advanced", "sliders"],

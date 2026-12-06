@@ -5,7 +5,7 @@ export const SyncDomain = S.Literals(["settings", "models", "threads", "sources"
 export type SyncDomain = typeof SyncDomain.Type;
 
 const FIXED_SCOPES = ["settings", "runtime", "models", "catalog", "threads", "gpu", "fit-inputs", "sources", "source-imports", "image-status", "update",
-  "suggested", "fit-table", "pulls", "loads", "memory", "speeds", "measures", "image-presets", "image-download", "image-setup", "image-jobs"] as const;
+  "suggested", "fit-table", "pulls", "loads", "memory", "speeds", "measures", "image-presets", "image-download", "image-setup", "image-jobs", "packages"] as const;
 export type FixedScope = typeof FIXED_SCOPES[number];
 /** A family's members: one chat (`thread:<id>`). */
 export type MemberScope = `thread:${string}`;

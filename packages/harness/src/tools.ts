@@ -2,7 +2,7 @@ import { constants, existsSync } from "node:fs";
 import { open, opendir, stat } from "node:fs/promises";
 import path from "node:path";
 import { canonicalPath, containsPath, EITHER_SEPARATOR, isWindowsParent, leavesByText, samePath, shownFsError, sourceUnavailable, type Realpath } from "./paths.ts";
-import { runSandbox, SHELL_TIME_LIMITS } from "./sandbox/index.ts";
+import { runSandbox, SHELL_TIME_LIMITS, type ShelfMounts } from "./sandbox/index.ts";
 import { editWorkspaceFile, sizeWords, WORKSPACE_LIMITS, writeWorkspaceFile, type WorkspaceLimits, type WorkspaceTarget } from "./workspace.ts";
 import { runSnapshotQuery } from "./sql.ts";
 import { MAX_IMAGES_PER_TURN, toolDefinitions } from "./prompt.ts";
@@ -24,6 +24,8 @@ import type { LibraryEntry, ToolCall, ToolResult } from "./types.ts";
  * keep a queue of their own.
  * `realpath` and `fs` are for tests to inject (a realpath, and the read tool's filesystem
  * calls to race them); the app uses the native realpath from paths.ts and node:fs/promises.
+ * `shelves`: the package shelves switched on now. The description lists them as the tools are
+ * made; each shell call reads them again, so a shelf switched off mid-reply is gone from it.
  */
 export interface ToolsDeps {
   sources: readonly LibraryEntry[];
@@ -38,6 +40,7 @@ export interface ToolsDeps {
   realpath?: Realpath;
   fs?: Partial<LibraryFs>;
   sqlTimeoutMs?: number;
+  shelves?: () => ShelfMounts | undefined;
 }
 export interface LibraryFs { stat: typeof stat; opendir: typeof opendir; open: typeof open; }
 const text = (input: Record<string, unknown>, key: string) => {
@@ -69,8 +72,9 @@ export function createTools(deps: ToolsDeps) {
   const queue = deps.toolQueue ?? createToolQueue();
   // why: a call queued behind one that was cancelled never starts.
   const inTurn = <T>(signal: AbortSignal, work: () => Promise<T>) => queue.run(() => { signal.throwIfAborted(); return work(); });
+  const shelves = platform === "win32" ? undefined : deps.shelves?.()?.shelves;
   return {
-    definitions: toolDefinitions(platform, { image: queueImage !== undefined, workspace: workspace !== undefined, ...(deps.shell === false ? { shell: false } : {}), ...(deps.read === false ? { read: false } : {}) }),
+    definitions: toolDefinitions(platform, { image: queueImage !== undefined, workspace: workspace !== undefined, ...(deps.shell === false ? { shell: false } : {}), ...(deps.read === false ? { read: false } : {}), ...(shelves ? { shelves } : {}) }),
     async execute(call: ToolCall, signal: AbortSignal): Promise<ToolResult> {
       signal.throwIfAborted();
       switch (call.name) {
@@ -91,7 +95,7 @@ export function createTools(deps: ToolsDeps) {
           const command = text(call.input, "command");
           const timeoutMs = integer(call.input, "timeoutMs", SHELL_TIME_LIMITS.defaultMs, SHELL_TIME_LIMITS.maxMs);
           const output = await inTurn(signal, () => runSandbox({
-            command, sources: deps.sources, signal, timeoutMs,
+            command, sources: deps.sources, signal, timeoutMs, shelves: deps.shelves?.(),
             ...(workspace ? { workspace: workspace.root, workspaceLimits: workspace.limits } : {}),
           }));
           return { output, summary: workspace ? "Ran a command" : "Searched your library" };

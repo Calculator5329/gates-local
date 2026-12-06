@@ -8,6 +8,7 @@ import { noImageEngine } from "../image/image-choice.ts";
 import { handleKey } from "../lib/ui/handles.ts";
 import { Icon, type IconId } from "../lib/ui/icons.tsx";
 import LibraryImports from "./LibraryImports.tsx";
+import Packages from "./Packages.tsx";
 import { ModelsPage } from "../models/Models.tsx";
 import { addSource, canOpenFolder, checkImageStatus, folderDialog, openDataFolder, openSettings, recheckRuntime, refreshSource, removeSource, resetSettings, saveImageFolder, startImageSetup, updateSettings } from "../lib/session/index.ts";
 import { NA, setState, useStore } from "../lib/store/store.ts";
@@ -901,6 +902,8 @@ export function SettingsView() {
       return <Library />;
     case "tools":
       return <Tools />;
+    case "packages":
+      return <Packages />;
     case "images":
       return <Images />;
     case "runtime":

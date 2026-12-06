@@ -587,4 +587,11 @@ describe("shell description", () => {
     expect(shellDescription(["python3", "node"])).toContain("there is no network, and pip, apt and npm cannot fetch packages. Available: python3, node,");
     expect(shellDescription([])).not.toContain("Available");
   });
+  it("with shelves on, lists what is ready to import and drops the machine's python3 from the rest", () => {
+    const shelves = [{ label: "Starter", python: ["pandas", "numpy"], node: ["zod"] }, { label: "Charts", python: ["numpy", "matplotlib"], node: [] }];
+    const text = toolDefinitions("linux", { programs: ["python3", "node", "sqlite3"], shelves }).find(d => d.function.name === "shell")!.function.description;
+    expect(text).toContain("(Starter, Charts): Python: pandas, numpy, matplotlib. Node (TypeScript runs with tsx): zod.");
+    expect(text).toContain("Also available: sqlite3.");
+    expect(text).not.toContain("cannot fetch packages");
+  });
 });

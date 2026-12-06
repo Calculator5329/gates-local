@@ -177,7 +177,7 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
         } } : {}),
       };
       for (let attempt = 1; ; attempt++) {
-        const events = useTools ? streamToolTurn({ ...input, sources, image, ...(shell ? { shell } : {}), ...(wantsTools && deps.dataDir ? { dataDir: deps.dataDir, toolQueue } : {}), ...(imageChoice ? { queueImage: queueImageFor(threadId, controller.signal, imageChoice) } : {}) }) : streamTurn(input);
+        const events = useTools ? streamToolTurn({ ...input, sources, image, ...(shell ? { shell } : {}), ...(wantsTools && deps.dataDir ? { dataDir: deps.dataDir, toolQueue } : {}), ...(deps.packages ? { shelves: deps.packages.mounts } : {}), ...(imageChoice ? { queueImage: queueImageFor(threadId, controller.signal, imageChoice) } : {}) }) : streamTurn(input);
         const iterator = events[Symbol.asyncIterator]();
         let dropped = false;
         let failed: TurnFailure | undefined;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-06: the shell tool can use pandas, matplotlib and zod without a network
+
+- Shell tool: a model with tools on had no way to get a package. `pip install pandas` failed, the sandbox has no network, and the machine's Python had whatever the machine had. Settings › Packages now has themed shelves (Starter, Data, Documents, Web and apps, Tools), each switched on per language. A switched-on shelf is downloaded once by the app from PyPI and npm, every file checked against a checksum pinned in the repo, and mounted read-only into the sandbox with the app's own Python 3.13 and Node 24. Inside, `pip install` and `npm install` answer from the shelves; a package on a switched-off shelf names the shelf to switch on.
+- Settings › Packages: one grid of shelves by language over a disk bar. A cell shows its size, its progress while downloading, or why it failed with Retry. Switching a cell off during a download cancels it, and switching off frees its disk.
+- The shell tool's description lists the shelves that are on and their packages, and says a package not listed cannot be installed.
+- Tests: tampered archives, install scripts, writes to a shelf, the throwaway layer, the network with shelves on and a switched-off shelf were each watched failing first. One browser journey switches shelves on against a throttled fake host, cancels a download, retries a failed one and switches them off, at 1440 and on a 360 phone.
+
 ## 2026-12-06: the two live work-fold journeys run again
 
 - Tests: the two browser journeys that watch the work chip while tool calls run had been red since the repeat-failure stop landed. The test model read the same missing path in every round, so on the third failed read the app did what it should and ended the reply with "failed the same way 3 times", before the journeys saw the calls they wait for. The test model now reads a different path each round (`~/docs`, `~/docs/2`, ...), so the journeys again drive ten and three calls through the chip. The stop itself is unchanged.

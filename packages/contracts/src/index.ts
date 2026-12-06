@@ -10,4 +10,5 @@ export * from "./model-files.ts";
 export * from "./pages.ts";
 export * from "./chat-files.ts";
 export * from "./workspace.ts";
+export * from "./packages.ts";
 export const CONTRACTS_VERSION = 1;

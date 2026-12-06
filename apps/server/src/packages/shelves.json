@@ -1,0 +1,35 @@
+{
+  "shelves": [
+    {
+      "id": "starter",
+      "label": "Starter",
+      "python": ["numpy", "pandas", "matplotlib", "pillow", "pyyaml"],
+      "node": ["typescript", "tsx", "zod", "lodash", "date-fns", "@types/node"]
+    },
+    {
+      "id": "data",
+      "label": "Data",
+      "python": ["scipy", "scikit-learn", "statsmodels", "polars", "duckdb", "pyarrow", "seaborn", "sympy", "networkx", "plotly"],
+      "node": ["d3", "@observablehq/plot", "papaparse", "mathjs", "simple-statistics"]
+    },
+    {
+      "id": "documents",
+      "label": "Documents",
+      "python": ["openpyxl", "xlsxwriter", "python-docx", "python-pptx", "pypdf", "pdfplumber", "reportlab", "lxml", "beautifulsoup4", "markdown", "jinja2"],
+      "node": ["exceljs", "docx", "pdf-lib", "pdfkit", "marked", "cheerio", "handlebars"]
+    },
+    {
+      "id": "web",
+      "label": "Web and apps",
+      "python": ["pydantic", "fastapi", "uvicorn", "flask", "sqlalchemy", "httpx", "pytest"],
+      "node": ["react", "react-dom", "vite", "@vitejs/plugin-react", "tailwindcss", "three"]
+    },
+    {
+      "id": "tools",
+      "label": "Tools",
+      "python": [],
+      "pythonIn": "web",
+      "node": ["vitest", "prettier", "eslint"]
+    }
+  ]
+}

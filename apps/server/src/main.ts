@@ -17,6 +17,8 @@ import { createModelServices, type ModelServices } from "./runtime/services.ts";
 import { createSources } from "./sources/index.ts";
 import { createImportActivity, withImportAdmission } from "./sources/activity.ts";
 import { createLibraryImports, type ImportsDeps } from "./sources/imports.ts";
+import { createPackages, type Packages } from "./packages/index.ts";
+import { sandboxCompile } from "./packages/compile.ts";
 import { DatabaseSync } from "node:sqlite";
 import { openThreadStore, type ThreadStore } from "./threads/store.ts";
 import { copyBeforeMigration } from "./threads/copies.ts";
@@ -229,6 +231,14 @@ export async function main(options: { imports?: Omit<ImportsDeps, "sources"> } =
   const imports = createImportActivity(admission);
   const sources = withImportAdmission(createSources({ dataDir, log: (line) => log(`sources ${line}`) }), imports);
   const libraryImports = createLibraryImports({ ...options.imports, sources, activity: imports });
+  const packagesOrigin = process.env["GATES_LOCAL_PACKAGES_ORIGIN"];
+  let packages: Packages;
+  try {
+    packages = createPackages({
+      dir: path.join(dataDir, "packages"), compile: sandboxCompile, log: (line) => log(line),
+      ...(packagesOrigin ? { fetch: fetchFrom(packagesOrigin) } : {}),
+    });
+  } catch (e) { store.close(); die((e as Error).message); }
   const activity = () => interruptedWork({
     imports: [...imports.activity(), ...libraryImports.activity()],
     turns: app.activeTurns(),
@@ -298,6 +308,7 @@ export async function main(options: { imports?: Omit<ImportsDeps, "sources"> } =
     admit: admission.admit,
     dataDir,
     libraryImports,
+    packages,
     update,
     image,
     imageSetup,

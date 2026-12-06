@@ -6,6 +6,8 @@ import {
   type ImageSetupProgress,
   type ModelMeasure,
   type OtherHolder,
+  type PackageCellRef,
+  type PackagesStatus,
   type Payload,
   type SyncMetadata,
   type SyncRow,
@@ -69,6 +71,7 @@ function rowOf(row: SyncRow | undefined): SyncRow {
 const LIBRARY = rowOf(methodSync("sources.list"));
 const IMPORTS = rowOf(methodSync("sources.imports"));
 const UPDATE = rowOf(methodSync("update.status"));
+const PACKAGES = rowOf(methodSync("packages.status"));
 const newer = (row: SyncRow, sync: SyncMetadata | undefined) => ordering.accept(row, sync);
 const onArrival = (row: SyncRow, apply: () => void) => (sync: SyncMetadata | undefined) => { if (ordering.accept(row, sync)) apply(); };
 function batched(row: SyncRow) {
@@ -149,6 +152,7 @@ async function hydrate(c: Client): Promise<void> {
   numbered("sources.changed", (sources) => applyServerEvent({ sources }));
   numbered("sources.imports", (sourceImports) => applyServerEvent({ sourceImports }));
   numbered("update.changed", updatesSession.receiveUpdate);
+  numbered("packages.changed", (packages) => applyServerEvent({ packages }));
   numbered("runtime.changed", modelsSession.runtimeChanged);
   numbered("models.changed", modelsSession.modelsChanged);
   numbered("models.suggested", (suggested) => { applyServerEvent({ suggested }); void modelsSession.refreshCatalog(); });
@@ -263,6 +267,8 @@ async function hydrateWith(
 
   void probe("fit.table", {}, { onResult: (fitTable, sync) => { if (newer(FIT_TABLE, sync)) applyServerEvent({ fitTable }); } });
   checkShell();
+  void probe("packages.status", {}, { onResult: (packages, sync) => { if (newer(PACKAGES, sync)) applyServerEvent({ packages }); } })
+    .then((packages) => { if (packages === NA) applyServerEvent({ packages }); });
   // why: ComfyUI can stall, so the image reads wait on nothing and nothing waits on them
   probeImageStatus();
   void probe("image.presets", {}, { onResult: (imagePresets, sync) => applyServerEvent(() => {
@@ -344,6 +350,16 @@ export function checkShell(): void {
   void probe("tools.shell", {}).then((shellStatus) => {
     if (shellStatus !== undefined) applyServerEvent({ shellStatus });
   });
+}
+
+const takePackages = { onResult: (packages: PackagesStatus, sync: SyncMetadata | undefined) => { if (newer(PACKAGES, sync)) applyServerEvent({ packages }); } };
+export async function switchShelf(cell: PackageCellRef, on: boolean): Promise<ActionResult> {
+  const r = await act("packages.set", { ...cell, on }, on ? "switch the shelf on" : "switch the shelf off", undefined, takePackages);
+  return r.ok ? null : r.message;
+}
+export async function retryShelf(cell: PackageCellRef): Promise<ActionResult> {
+  const r = await act("packages.retry", cell, "retry the download", undefined, takePackages);
+  return r.ok ? null : r.message;
 }
 
 export async function checkImageStatus(): Promise<ActionResult> {
