@@ -73,6 +73,7 @@ export interface AppDeps {
 export interface App {
   readonly handlers: AppHandlers;
   activeTurns(): number;
+  workspaceBusy(threadId: string): boolean;
   windowGone(window: number): void;
   started(id: string): { readonly turnId: string; readonly admission: Promise<Message>; readonly ended: Promise<void> } | undefined;
   readonly fitTable: Pick<FitTableSource, "changed" | "load">;

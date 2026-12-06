@@ -14,6 +14,7 @@ export type AppErrorCode =
   | "thread-not-found"
   | "message-not-found"
   | "image-input"
+  | "workspace"
   | "shutting-down";
 
 export class AppError extends Error {

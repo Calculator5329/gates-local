@@ -151,6 +151,48 @@ export function createTextView(): TextView {
   };
 }
 
+/**
+ * The text fields a text-mode model may leave out of a call's JSON and give instead as fenced
+ * blocks right after the call, in this order. A long file inside a JSON string breaks on the
+ * first quote or newline a small model forgets to escape; a fence holds any text as it is.
+ */
+export const BODY_FIELDS: Readonly<Record<string, readonly string[]>> = { write: ["content"], edit: ["old", "new"] };
+
+// why: CommonMark's fence: three or more backticks or tildes, an info word, then the body's lines.
+const BODY_OPEN = /^(`{3,}|~{3,})[^\n`]*\r?\n/;
+
+// why: CommonMark closes a fence at a run of its character at least as long as the opening.
+function fencedBody(text: string, from: number): { body: string; end: number } | "open" | undefined {
+  const start = from + (/^\s*/.exec(text.slice(from))?.[0].length ?? 0);
+  const open = BODY_OPEN.exec(text.slice(start));
+  if (!open) return undefined;
+  const run = open[1]!;
+  const bodyStart = start + open[0].length;
+  const rest = text.slice(bodyStart);
+  const close = new RegExp(`(^|\\n)[ \\t]*${literal(run[0]!)}{${run.length},}[ \\t]*(?=\\r?\\n|$)`).exec(rest);
+  if (!close) return "open";
+  return { body: rest.slice(0, close.index + close[1]!.length), end: bodyStart + close.index + close[0].length };
+}
+
+function takeBodies(call: unknown, text: string, end: number): { call: unknown; end: number } | { error: string } {
+  if (!isObject(call) || typeof call.name !== "string") return { call, end };
+  const fields = BODY_FIELDS[repairName(call.name)];
+  const key = "arguments" in call ? "arguments" : "parameters" in call ? "parameters" : "arguments";
+  const raw = call[key] ?? {};
+  const args = typeof raw === "string" ? parseObject(raw) : raw;
+  if (!fields || !isObject(args)) return { call, end };
+  const filled: Record<string, unknown> = { ...args };
+  let at = end;
+  for (const field of fields.filter(f => args[f] === undefined)) {
+    const body = fencedBody(text, at);
+    if (body === "open") return { error: `The ${field} block after the ${call.name} call never closed` };
+    if (!body) break;
+    filled[field] = body.body;
+    at = body.end;
+  }
+  return at === end ? { call, end } : { call: { ...call, [key]: filled }, end: at };
+}
+
 /** Parse complete blocks only, after removing closed and unfinished thoughts. */
 export function parseTextCalls(text: string): { calls: unknown[]; errors: string[]; content: string; items: ({ call: unknown } | { error: string })[] } {
   const visible = outsideThinking(text);
@@ -158,28 +200,44 @@ export function parseTextCalls(text: string): { calls: unknown[]; errors: string
   const errors: string[] = [];
   const items: ({ call: unknown } | { error: string })[] = [];
   const invalid = (message: string) => { errors.push(message); items.push({ error: message }); };
-  const content = visible.replace(CALL_BLOCK, (block: string, json: string) => {
-    if (!block.toLowerCase().endsWith(CALL_CLOSE)) invalid("Unfinished tool call");
+  const take = (call: unknown, end: number) => {
+    const taken = takeBodies(call, visible, end);
+    if ("error" in taken) { invalid(taken.error); return visible.length; }
+    calls.push(taken.call); items.push({ call: taken.call });
+    return taken.end;
+  };
+  let content = "";
+  let last = 0;
+  const blocks = new RegExp(CALL_BLOCK.source, CALL_BLOCK.flags);
+  for (let block = blocks.exec(visible); block; block = blocks.exec(visible)) {
+    content += visible.slice(last, block.index);
+    last = block.index + block[0].length;
+    if (!block[0].toLowerCase().endsWith(CALL_CLOSE)) invalid("Unfinished tool call");
     else {
-      try { const call: unknown = JSON.parse(json.trim()); calls.push(call); items.push({ call }); }
-      catch { invalid("Tool call must contain a JSON object with name and arguments"); }
+      let call: unknown;
+      try { call = JSON.parse(block[1]!.trim()); } catch { invalid("Tool call must contain a JSON object with name and arguments"); continue; }
+      last = take(call, last);
     }
-    return "";
-  });
+    blocks.lastIndex = last;
+  }
+  content += visible.slice(last);
   if (items.length > 0) return { calls, errors, items, content: content.trim() };
   // external: Gemma-style models write their call in a fence instead of the tags.
   const fences = [...content.matchAll(CALL_FENCE)];
   if (fences.length !== 1) return { calls, errors, items, content: content.trim() };
-  const [fence, body] = fences[0]!;
+  const fence = fences[0]!;
   let value: unknown;
-  try { value = JSON.parse(body!.trim()); }
+  try { value = JSON.parse(fence[1]!.trim()); }
   catch {
     invalid("Fenced tool call must contain a JSON object with name and arguments");
-    return { calls, errors, items, content: content.replace(fence, "").trim() };
+    return { calls, errors, items, content: content.replace(fence[0], "").trim() };
   }
   if (!isCallShape(value)) return { calls, errors, items, content: content.trim() };
-  calls.push(value); items.push({ call: value });
-  return { calls, errors, items, content: content.replace(fence, "").trim() };
+  const after = fence.index + fence[0].length;
+  const taken = takeBodies(value, content, after);
+  if ("error" in taken) { invalid(taken.error); return { calls, errors, items, content: content.slice(0, fence.index).trim() }; }
+  calls.push(taken.call); items.push({ call: taken.call });
+  return { calls, errors, items, content: (content.slice(0, fence.index) + content.slice(taken.end)).trim() };
 }
 
 type LooseShape = readonly [nameKey: string, argumentsKey: string];

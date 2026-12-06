@@ -6,6 +6,7 @@ import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { canonicalPathSync } from "../paths.ts";
 import type { LibraryEntry } from "../types.ts";
+import { detachOutsideLinks, sizeWords, WORKSPACE_LIMITS, WORKSPACE_MOUNT, workspaceUsage, type WorkspaceLimits } from "../workspace.ts";
 import { isSeccompArch, lockFilter, type SeccompArch } from "./seccomp.ts";
 
 const BWRAP = "/usr/bin/bwrap";
@@ -50,7 +51,7 @@ const SQLITE_WRAPPER_FD = FIRST_PASSED_FD + 1;
 // why: a failure with no byte on the marker came from the setup, never from the command.
 const MARKER_FD = FIRST_PASSED_FD + 2;
 const writtenFds = (arch: SeccompArch) => [lockFilter(arch), Buffer.from(SQLITE_WRAPPER)];
-const baseArgs = () => [
+const baseArgs = (chdir: string) => [
   "--die-with-parent", "--new-session", "--unshare-all", "--unshare-user", "--disable-userns", "--cap-drop", "ALL",
   "--seccomp", String(SECCOMP_PROGRAM_FD),
   ...tmpfs("/"), "--ro-bind", "/usr", "/usr",
@@ -59,12 +60,25 @@ const baseArgs = () => [
   "--perms", "0555", "--ro-bind-data", String(SQLITE_WRAPPER_FD), "/opt/gates/bin/sqlite3",
   "--proc", "/proc", "--dev", "/dev", ...tmpfs("/tmp"), ...tmpfs("/data"), ...tmpfs("/library"),
   "--clearenv", "--setenv", "PATH", "/opt/gates/bin:/usr/bin", "--setenv", "HOME", "/home/absent", "--setenv", "LC_ALL", "C",
-  "--chdir", "/library",
+  "--chdir", chdir,
 ];
-// why: after the source binds, so the remounts cover them; / last leaves only /tmp writable.
+// why: after the source binds so the remounts cover them; /tmp and /workspace stay writable.
 const FINAL_MOUNTS = ["--remount-ro", "/data", "--remount-ro", "/library", "--remount-ro", "/"];
-const bwrapArgs = (sourceBinds: readonly string[], command: readonly string[]) =>
-  [...baseArgs(), ...sourceBinds, ...FINAL_MOUNTS, "--", ...command];
+// external: bwrap mounts every --bind nosuid, and nodev unless it is a --dev-bind.
+const workspaceBind = (workspace: string) => ["--bind", workspace, WORKSPACE_MOUNT];
+const bwrapArgs = (sourceBinds: readonly string[], command: readonly string[], workspace?: string) => [
+  ...baseArgs(workspace === undefined ? "/library" : WORKSPACE_MOUNT), ...sourceBinds,
+  ...(workspace === undefined ? [] : workspaceBind(workspace)), ...FINAL_MOUNTS, "--", ...command,
+];
+
+/**
+ * A shell call's time limit when the model names none, and the most it may name. A script that
+ * installs nothing (there is no network) and runs on a workspace of at most 512 MB fits in two
+ * minutes; that leaves room for two more calls inside the turn's five-minute tool budget.
+ */
+export const SHELL_TIME_LIMITS = { defaultMs: 30_000, maxMs: 120_000 } as const;
+/** How often a running shell call's workspace is measured against its cap. */
+export const WORKSPACE_WATCH_MS = 200;
 
 /** `word` is the few words Settings › Tools shows in place of Ready; `reason` the sentence a turn or log gives. */
 export type SandboxProbe = { available: true; arch: SeccompArch; sqlite: boolean } | { available: false; word: string; reason: string; detail?: string };
@@ -85,8 +99,12 @@ function spawnScoped(command: string, args: readonly string[], fds: readonly Buf
   return child;
 }
 
-const launch = (command: string) => ["/usr/bin/bash", "--noprofile", "--norc", "-c",
-  `printf . >&${MARKER_FD}; exec ${MARKER_FD}>&-; exec /usr/bin/bash --noprofile --norc -c "$1"`, "gates-shell", command];
+// why: `ulimit -f` sets the hard limit too, so the command cannot raise it again.
+const fileLimit = (kib: number | undefined) => kib === undefined ? "" : `ulimit -f ${kib}; `;
+const launch = (command: string, fileKiB?: number) => ["/usr/bin/bash", "--noprofile", "--norc", "-c",
+  `${fileLimit(fileKiB)}printf . >&${MARKER_FD}; exec ${MARKER_FD}>&-; exec /usr/bin/bash --noprofile --norc -c "$1"`, "gates-shell", command];
+// external: Linux sends SIGXFSZ (25) past RLIMIT_FSIZE, which bash reports as exit 128 + 25.
+const EXIT_FILE_TOO_LARGE = 153;
 
 const virtualPath = (source: LibraryEntry) => source.kind === "sqlite" ? `/data/${source.id}.db` : `/library/${source.id}`;
 const hostPathToBind = (source: LibraryEntry) => source.kind === "sqlite" ? requiredSnapshot(source) : source.path;
@@ -121,13 +139,13 @@ const hostPaths = (source: LibraryEntry) => {
   return [source.path, snapshot, snapshotsFolder, dataDir];
 };
 
-function setupFailure(sources: readonly LibraryEntry[], raw: string): Error {
+function setupFailure(sources: readonly LibraryEntry[], raw: string, workspace?: string): Error {
   const gone = checkSources(sources);
   if (gone) return gone;
   const named = sources.filter(source => hostPaths(source).some(host => raw.includes(host)));
   const involved = (named.length > 0 ? named : sources).map(virtualPath);
   // why: systemd-run's or bwrap's own text is kept only when it holds no host path.
-  const leaks = [...sources.flatMap(hostPaths), homedir(), process.cwd()].some(host => host && raw.includes(host));
+  const leaks = [...sources.flatMap(hostPaths), workspace, homedir(), process.cwd()].some(host => host && raw.includes(host));
   const text = raw.trim();
   return new Error(`The shell sandbox could not start${involved.length > 0 ? ` while setting up ${involved.join(", ")}` : ""}${!leaks && text ? `: ${text}` : "."}`);
 }
@@ -227,6 +245,14 @@ function killScope(pid: number | undefined, unit: string): void {
  * `beforeLaunch` and `launcher` are for tests only: the first runs after the source check and
  * the probe, just before launch, to race them deterministically; the second stands in for
  * systemd-run, to force a setup failure.
+ *
+ * `workspace`: the chat's workspace folder (canonical, existing), bound read-write at
+ * /workspace as the working directory. The shell may then write files no larger than the room
+ * left under `workspaceLimits` (WORKSPACE_LIMITS when absent), and is stopped if the workspace
+ * passes the cap, or cannot be measured, while it runs. The cap is kept by measuring every
+ * WORKSPACE_WATCH_MS, so a fast writer can pass it by what it writes in that time (decisions.md
+ * gives the measured overshoot). Without it the working directory is /library and nothing but
+ * /tmp is writable. The call settles only once its scope holds no process.
  */
 export interface SandboxInput {
   command: string;
@@ -234,9 +260,51 @@ export interface SandboxInput {
   signal?: AbortSignal;
   timeoutMs?: number;
   outputCap?: number;
+  workspace?: string;
+  workspaceLimits?: WorkspaceLimits;
   beforeLaunch?: () => void;
   launcher?: string;
 }
+
+const overCap = (limits: WorkspaceLimits) =>
+  `the workspace passed its cap of ${sizeWords(limits.bytes)} or ${limits.entries} files and folders. Remove files before writing more.`;
+// why: a walk that fails cannot show the cap was kept, so the call fails instead of passing.
+const UNMEASURED = "the workspace could not be measured, so its cap could not be kept. Folders made unreadable are opened again before the next call.";
+
+// why: a hard link leaving the workspace is detached first, so shell appends cannot reach outside.
+async function prepareWorkspace(workspace: string, limits: WorkspaceLimits): Promise<number> {
+  let canonical: string;
+  try { canonical = canonicalPathSync(workspace); } catch { throw new Error(`${WORKSPACE_MOUNT}: could not be opened`); }
+  if (canonical !== workspace) throw new Error(`${WORKSPACE_MOUNT}: the workspace folder moved; it is not used until the app sets it again.`);
+  const measure = (repair: boolean) => workspaceUsage(workspace, undefined, { repair }).catch(() => { throw new Error(`${WORKSPACE_MOUNT}: could not be measured; the shell did not run.`); });
+  let usage = await measure(true);
+  if (usage.linkedOut.length > 0) {
+    await detachOutsideLinks(workspace, usage);
+    usage = await measure(false);
+    if (usage.linkedOut.length > 0) throw new Error(`${WORKSPACE_MOUNT}: a file still has a hard link outside the workspace; the shell did not run.`);
+  }
+  return Math.max(0, Math.floor((limits.bytes - usage.bytes) / 1024));
+}
+
+const SCOPE_DRAIN_MS = 5000;
+// why: a call never counts as ended while a straggler left in its scope could still write
+async function drainScope(cgroup: string | undefined): Promise<void> {
+  if (cgroup === undefined) return;
+  const dir = `/sys/fs/cgroup${cgroup}`;
+  try { writeFileSync(`${dir}/cgroup.kill`, "1"); } catch { return; }
+  for (const deadline = Date.now() + SCOPE_DRAIN_MS; Date.now() < deadline;) {
+    let events: string;
+    try { events = readFileSync(`${dir}/cgroup.events`, "utf8"); } catch { return; }
+    if (/^populated 0$/m.test(events)) return;
+    // why: cgroup.events has no blocking read here; a short poll sees the last exit
+    await new Promise(wake => setTimeout(wake, 10));
+  }
+}
+
+const scopeOf = (pid: number | undefined, unit: string): string | undefined => {
+  if (pid === undefined) return undefined;
+  try { return cgroupOfScope(readFileSync(`/proc/${pid}/cgroup`, "utf8"), unit); } catch { return undefined; }
+};
 
 export async function runSandbox(input: SandboxInput): Promise<string> {
   input.signal?.throwIfAborted();
@@ -246,40 +314,71 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
   const binds = input.sources.flatMap(source => ["--ro-bind", hostPathToBind(source), virtualPath(source)]);
   const probe = await probeSandbox();
   if (!probe.available) throw new Error(probe.reason);
+  const { workspace } = input;
+  const limits = input.workspaceLimits ?? WORKSPACE_LIMITS;
+  const roomKiB = workspace === undefined ? undefined : await prepareWorkspace(workspace, limits);
   input.signal?.throwIfAborted();
-  const args = bwrapArgs(binds, launch(input.command));
+  const args = bwrapArgs(binds, launch(input.command, roomKiB), workspace);
   const unit = `gates-shell-${randomUUID()}`;
   input.beforeLaunch?.();
   return new Promise((resolve, reject) => {
     const child = spawnScoped(input.launcher ?? systemdRun(),[...cappedScopeArgs(unit), bwrap(), ...args], writtenFds(probe.arch), 1);
     let started = false;
+    // why: read once the command has started, when systemd-run has moved itself into the scope.
+    let scope: string | undefined;
     const marker = (child.stdio as readonly unknown[])[MARKER_FD] as Readable;
-    marker.on("data", () => { started = true; }).on("error", () => undefined);
+    marker.on("data", () => { started = true; scope ??= scopeOf(child.pid, unit); }).on("error", () => undefined);
     const chunks: Buffer[] = [];
     let bytes = 0;
     let failure: Error | undefined;
+    let running = true;
     const stop = (error: Error) => { failure ??= error; killScope(child.pid, unit); };
-    const timer = setTimeout(() => stop(new Error("Shell exceeded its time limit")), Math.min(30000, Math.max(1, input.timeoutMs ?? 10000)));
+    const limitMs = Math.min(SHELL_TIME_LIMITS.maxMs, Math.max(1, input.timeoutMs ?? SHELL_TIME_LIMITS.defaultMs));
+    const timer = setTimeout(() => stop(new Error("Shell exceeded its time limit")), limitMs);
     const abort = () => stop(new Error("Shell cancelled"));
     input.signal?.addEventListener("abort", abort, { once: true });
     if (input.signal?.aborted) abort();
+    // why: ulimit caps one file at the room left; many files at once are caught by this watch.
+    const ended = () => !running;
+    const watch = async (folder: string) => {
+      for (;;) {
+        await new Promise(wake => setTimeout(wake, WORKSPACE_WATCH_MS));
+        if (ended()) return;
+        let now;
+        try { now = await workspaceUsage(folder, limits); } catch {
+          if (!ended()) stop(new Error(`Shell was stopped: ${UNMEASURED}`));
+          return;
+        }
+        if (ended()) return;
+        if (now.over) { stop(new Error(`Shell was stopped: ${overCap(limits)}`)); return; }
+      }
+    };
+    if (workspace !== undefined) void watch(workspace);
     const data = (chunk: Buffer) => {
       bytes += chunk.length;
       if (bytes > (input.outputCap ?? 100000)) stop(new Error("Shell exceeded its output limit"));
       else chunks.push(chunk);
     };
     child.stdout!.on("data", data); child.stderr!.on("data", data);
-    const cleanup = () => { clearTimeout(timer); input.signal?.removeEventListener("abort", abort); };
-    child.on("error", e => { cleanup(); reject(setupFailure(input.sources, e.message)); });
+    const cleanup = () => { running = false; clearTimeout(timer); input.signal?.removeEventListener("abort", abort); };
+    child.on("error", e => { cleanup(); reject(setupFailure(input.sources, e.message, workspace)); });
     child.on("close", (code, signal) => {
       cleanup();
+      void drainScope(scope).then(() => settle(code, signal));
+    });
+    const settle = (code: number | null, signal: NodeJS.Signals | null) => {
       const output = Buffer.concat(chunks).toString("utf8");
       if (failure) reject(failure);
-      else if (!started && (code !== 0 || signal)) reject(setupFailure(input.sources, output));
+      else if (!started && (code !== 0 || signal)) reject(setupFailure(input.sources, output, workspace));
       else if (signal || code === 137) reject(new Error(`Shell was killed${signal ? ` (${signal})` : ""}; it may have gone over its 512 MB memory cap: ${output}`));
+      else if (code === EXIT_FILE_TOO_LARGE && roomKiB !== undefined) reject(new Error(`Shell exited ${code}: a file reached the ${sizeWords(roomKiB * 1024)} the workspace had left under its ${sizeWords(limits.bytes)} cap: ${output}`));
       else if (code !== 0) reject(new Error(`Shell exited ${code}: ${output}`));
-      else resolve(output);
-    });
+      else if (workspace === undefined) resolve(output);
+      // why: files written faster than the watch looks are caught here, and the next call gets no room.
+      else void workspaceUsage(workspace, limits).then(
+        now => now.over ? reject(new Error(`Shell finished, but ${overCap(limits)}\n${output}`)) : resolve(output),
+        () => reject(new Error(`Shell finished, but ${UNMEASURED}\n${output}`)));
+    };
   });
 }
 

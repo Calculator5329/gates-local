@@ -528,3 +528,49 @@ describe("text mode: the answer is shown as it comes while it cannot be a call",
     }
   });
 });
+
+const tag = (name: string, args: Record<string, unknown>) => `<tool_call>${JSON.stringify({ name, arguments: args })}</tool_call>`;
+describe("write and edit bodies in fenced blocks after a text-mode call", () => {
+  it("write takes one block and edit takes two, old then new, each line kept with its newline", () => {
+    const reply = `Saving.\n${tag("write", { path: "a.md" })}\n\`\`\`markdown\n# Plan\n\n- one\n\`\`\`\n${tag("edit", { path: "a.md" })}\n\`\`\`\n- one\n\`\`\`\n~~~\n- two\n~~~\nDone.`;
+    const parsed = parseTextCalls(reply);
+    expect(parsed.calls).toEqual([
+      { name: "write", arguments: { path: "a.md", content: "# Plan\n\n- one\n" } },
+      { name: "edit", arguments: { path: "a.md", old: "- one\n", new: "- two\n" } },
+    ]);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.content).toBe("Saving.\n\n\nDone.");
+  });
+  it("a longer fence holds text with ``` in it, and an empty block is an empty file", () => {
+    const readme = "Run:\n```sh\nmake\n```\n";
+    const parsed = parseTextCalls(`${tag("write", { path: "README.md" })}\n\`\`\`\`\n${readme}\`\`\`\`\n${tag("write", { path: "empty.txt" })}\n\`\`\`\n\`\`\``);
+    expect(parsed.calls).toEqual([
+      { name: "write", arguments: { path: "README.md", content: readme } },
+      { name: "write", arguments: { path: "empty.txt", content: "" } },
+    ]);
+  });
+  it("keeps CRLF line ends as written", () => {
+    expect(parseTextCalls(`${tag("write", { path: "w.bat" })}\r\n\`\`\`\r\necho a\r\n\`\`\`\r\n`).calls)
+      .toEqual([{ name: "write", arguments: { path: "w.bat", content: "echo a\r\n" } }]);
+  });
+  it("content given in the JSON wins, and the block after it stays in the reply", () => {
+    const parsed = parseTextCalls(`${tag("write", { path: "a.txt", content: "from json" })}\n\`\`\`\nnot taken\n\`\`\``);
+    expect(parsed.calls).toEqual([{ name: "write", arguments: { path: "a.txt", content: "from json" } }]);
+    expect(parsed.content).toContain("not taken");
+  });
+  it("a block that never closes is an error, not a file cut short", () => {
+    const parsed = parseTextCalls(`${tag("write", { path: "a.txt" })}\n\`\`\`\nhalf a fi`);
+    expect(parsed.calls).toEqual([]);
+    expect(parsed.errors).toEqual(["The content block after the write call never closed"]);
+  });
+  it("a call written in a json fence takes its body from the block after it", () => {
+    const parsed = parseTextCalls(`\`\`\`json\n{"name":"write","arguments":{"path":"n.txt"}}\n\`\`\`\n\`\`\`\nhello\n\`\`\`\nSaved.`);
+    expect(parsed.calls).toEqual([{ name: "write", arguments: { path: "n.txt", content: "hello\n" } }]);
+    expect(parsed.content).toBe("Saved.");
+  });
+  it("other tools take no block, so a fence after a read stays in the reply", () => {
+    const parsed = parseTextCalls(`${tag("read", { path: "/library/a" })}\n\`\`\`\nquoted\n\`\`\``);
+    expect(parsed.calls).toEqual([{ name: "read", arguments: { path: "/library/a" } }]);
+    expect(parsed.content).toContain("quoted");
+  });
+});

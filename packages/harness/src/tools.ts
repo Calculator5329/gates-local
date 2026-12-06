@@ -1,8 +1,9 @@
 import { constants, existsSync } from "node:fs";
 import { open, opendir, stat } from "node:fs/promises";
 import path from "node:path";
-import { canonicalPath, containsPath, samePath, sourceUnavailable, type Realpath } from "./paths.ts";
-import { runSandbox } from "./sandbox/index.ts";
+import { canonicalPath, containsPath, EITHER_SEPARATOR, isWindowsParent, leavesByText, samePath, shownFsError, sourceUnavailable, type Realpath } from "./paths.ts";
+import { runSandbox, SHELL_TIME_LIMITS } from "./sandbox/index.ts";
+import { editWorkspaceFile, WORKSPACE_LIMITS, writeWorkspaceFile, type WorkspaceLimits, type WorkspaceTarget } from "./workspace.ts";
 import { runSnapshotQuery } from "./sql.ts";
 import { MAX_IMAGES_PER_TURN, toolDefinitions } from "./prompt.ts";
 import type { LibraryEntry, ToolCall, ToolResult } from "./types.ts";
@@ -15,6 +16,12 @@ import type { LibraryEntry, ToolCall, ToolResult } from "./types.ts";
  * with this and `queueImage`.
  * `shell: false`: the sandbox probe failed on this machine, so the shell tool is neither
  * offered nor run. `read: false`: the same for read; only Measure's shell-only comparison sets it.
+ * `workspace`: the chat's workspace folder, existing and canonical. With it, write and edit are
+ * offered (on every platform, in-process) and the shell runs there; `workspaceLimits` stands
+ * in for WORKSPACE_LIMITS in tests.
+ * `toolQueue`: write, edit and shell calls run through it one at a time. The reply's runner
+ * passes its own and waits on `idle()` before the reply counts as ended; without one the tools
+ * keep a queue of their own.
  * `realpath` and `fs` are for tests to inject (a realpath, and the read tool's filesystem
  * calls to race them); the app uses the native realpath from paths.ts and node:fs/promises.
  */
@@ -25,6 +32,9 @@ export interface ToolsDeps {
   image?: boolean;
   shell?: boolean;
   read?: boolean;
+  workspace?: string;
+  workspaceLimits?: WorkspaceLimits;
+  toolQueue?: ToolQueue;
   realpath?: Realpath;
   fs?: Partial<LibraryFs>;
   sqlTimeoutMs?: number;
@@ -50,19 +60,41 @@ export function createTools(deps: ToolsDeps) {
   const platform = deps.platform ?? process.platform;
   const queueImage = deps.image === true ? deps.queueImage : undefined;
   let imagesQueuedThisTurn = 0;
+  const workspace: WorkspaceTarget | undefined = deps.workspace === undefined ? undefined
+    : { root: deps.workspace, platform, limits: deps.workspaceLimits ?? WORKSPACE_LIMITS };
+  const files = (): WorkspaceTarget => {
+    if (!workspace) throw new TypeError("This chat has no workspace; write and edit are off");
+    return workspace;
+  };
+  const queue = deps.toolQueue ?? createToolQueue();
+  // why: a call queued behind one that was cancelled never starts.
+  const inTurn = <T>(signal: AbortSignal, work: () => Promise<T>) => queue.run(() => { signal.throwIfAborted(); return work(); });
   return {
-    definitions: toolDefinitions(platform, { image: queueImage !== undefined, ...(deps.shell === false ? { shell: false } : {}), ...(deps.read === false ? { read: false } : {}) }),
+    definitions: toolDefinitions(platform, { image: queueImage !== undefined, workspace: workspace !== undefined, ...(deps.shell === false ? { shell: false } : {}), ...(deps.read === false ? { read: false } : {}) }),
     async execute(call: ToolCall, signal: AbortSignal): Promise<ToolResult> {
       signal.throwIfAborted();
       switch (call.name) {
         case "read":
           if (deps.read === false) throw new TypeError("read is not offered here; use shell");
           return readLibrary(deps.sources, call.input, signal, deps.realpath ?? canonicalPath, platform, { stat, opendir, open, ...deps.fs });
+        case "write": {
+          const ws = files();
+          return inTurn(signal, () => writeWorkspaceFile(ws, call.input));
+        }
+        case "edit": {
+          const ws = files();
+          return inTurn(signal, () => editWorkspaceFile(ws, call.input));
+        }
         case "shell": {
           if (platform === "win32") throw new TypeError("Shell is unavailable on Windows; use sql or read");
           if (deps.shell === false) throw new TypeError("Run commands is off on this machine; use read");
-          const output = await runSandbox({ command: text(call.input, "command"), sources: deps.sources, signal, timeoutMs: integer(call.input, "timeoutMs", 10000, 30000) });
-          return { output, summary: "Searched your library" };
+          const command = text(call.input, "command");
+          const timeoutMs = integer(call.input, "timeoutMs", SHELL_TIME_LIMITS.defaultMs, SHELL_TIME_LIMITS.maxMs);
+          const output = await inTurn(signal, () => runSandbox({
+            command, sources: deps.sources, signal, timeoutMs,
+            ...(workspace ? { workspace: workspace.root, workspaceLimits: workspace.limits } : {}),
+          }));
+          return { output, summary: workspace ? "Ran a command" : "Searched your library" };
         }
         case "sql": {
           if (platform !== "win32") throw new TypeError("Use shell and sqlite3 on Linux");
@@ -101,15 +133,31 @@ export function createTools(deps: ToolsDeps) {
   };
 }
 
-// external: Windows drops trailing dots and spaces from a name, so ".. " is a parent there.
-const PARENT_ON_WINDOWS = /^\.\.[. ]*$/;
-const PARENT_ELSEWHERE = /^\.\.$/;
-const EITHER_SEPARATOR = /[\\/]/;
-function leavesByText(relative: string, platform: NodeJS.Platform): boolean {
-  // why: the parser follows the computer; on Linux "C:notes.txt" is a file the person may have.
-  if ((platform === "win32" ? path.win32 : path.posix).parse(relative).root !== "") return true;
-  const parent = platform === "win32" ? PARENT_ON_WINDOWS : PARENT_ELSEWHERE;
-  return relative.split(EITHER_SEPARATOR).some(part => parent.test(part));
+/**
+ * Runs workspace calls one at a time. The loop stops waiting for a call it cancelled, so the
+ * queue, not the loop, is what keeps the next call (and the reply's end, through `idle`) behind
+ * one that is still stopping.
+ */
+export interface ToolQueue {
+  run<T>(work: () => Promise<T>): Promise<T>;
+  idle(): Promise<void>;
+  // why: callers await idle only while pending, so a reply with no workspace call ends at once
+  pending(): boolean;
+}
+
+export function createToolQueue(): ToolQueue {
+  let tail: Promise<void> = Promise.resolve();
+  let inFlight = 0;
+  return {
+    run<T>(work: () => Promise<T>): Promise<T> {
+      inFlight++;
+      const next = tail.then(work);
+      tail = next.then(() => { inFlight--; }, () => { inFlight--; });
+      return next;
+    },
+    idle: () => tail,
+    pending: () => inFlight > 0,
+  };
 }
 
 // why: a small model told only the convention repeats its call, so name the path when one fits
@@ -123,7 +171,7 @@ function outsideLibrary(requested: string, sources: readonly LibraryEntry[], pla
   if (at >= 0) {
     const [only, ...more] = fitsPart(parts[at] ?? "");
     const rest = parts.slice(at + 1);
-    if (only && more.length === 0 && !rest.some(p => PARENT_ON_WINDOWS.test(p)) && (only.kind === "folder" || rest.length === 0))
+    if (only && more.length === 0 && !rest.some(isWindowsParent) && (only.kind === "folder" || rest.length === 0))
       fix = ["/library", only.id, ...rest].join("/");
   } else {
     const [only, ...more] = kept.filter(s => s.kind === "file" && name(s) === parts.at(-1));
@@ -147,7 +195,7 @@ async function readLibrary(sources: readonly LibraryEntry[], input: Record<strin
     if (!source) throw outsideLibrary(requested, sources, platform);
     const relative = virtual[2] ?? "";
     // external: Windows reaches out to a UNC path's host the moment the disk is asked about it.
-    const refused = libraryFsError(`/library/${source.id}${relative === "" ? "" : `/${relative}`}`, { code: "ENOENT" });
+    const refused = shownFsError(`/library/${source.id}${relative === "" ? "" : `/${relative}`}`, { code: "ENOENT" });
     if (leavesByText(relative, platform) || (source.kind === "file" && relative !== "")) throw refused;
     candidate = path.resolve(source.path, relative);
     if (source.kind === "file" ? !samePath(source.path, candidate, platform) : !contains(source.path, candidate)) throw refused;
@@ -161,7 +209,7 @@ async function readLibrary(sources: readonly LibraryEntry[], input: Record<strin
   const relative = path.relative(source.path, candidate).split(path.sep).join("/");
   const shown = `/library/${source.id}${relative === "" ? "" : `/${relative}`}`;
   // external: Node's own error message carries the host path.
-  const fsCall = <T>(pending: Promise<T>): Promise<T> => pending.catch((e: unknown) => { throw libraryFsError(shown, e); });
+  const fsCall = <T>(pending: Promise<T>): Promise<T> => pending.catch((e: unknown) => { throw shownFsError(shown, e); });
   const canonical = await fsCall(realpath(candidate));
   if (source.kind === "file" ? !samePath(canonical, root, platform) : !contains(root, canonical)) throw new Error("Symlink leaves your Library source");
   signal.throwIfAborted();
@@ -195,15 +243,6 @@ async function readLibrary(sources: readonly LibraryEntry[], input: Record<strin
     const output = buffer.subarray(0, bytesRead).toString("utf8");
     return { output: output + (offset + bytesRead < info.size ? "\n[file capped; use offset to continue]" : ""), summary: `Read ${source.label}` };
   } finally { await fsCall(file.close()); }
-}
-
-const FS_WORDS: Readonly<Record<string, string>> = {
-  ENOENT: "no such file", EACCES: "permission denied", EPERM: "permission denied",
-  ENOTDIR: "not a folder", EISDIR: "is a folder", ELOOP: "symlink not followed",
-};
-function libraryFsError(virtualPath: string, error: unknown): Error {
-  const code = (error as NodeJS.ErrnoException | undefined)?.code;
-  return new Error(`${virtualPath}: ${(code !== undefined && FS_WORDS[code]) || "could not be read"}`);
 }
 
 const QUOTED_OR_COMMENT = /'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\//g;

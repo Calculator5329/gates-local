@@ -10,6 +10,9 @@ import { turnSettings } from "../settings/turn.ts";
 import { createSourcesHandlers } from "../sources/handlers.ts";
 import { chatRead, listRead, threadChanged } from "../threads/sync.ts";
 import { createUpdateHandlers } from "../update/module.ts";
+import { archiveWorkspace } from "../workspace/dir.ts";
+import { createWorkspaceHandlers } from "../workspace/handlers.ts";
+import { createWorkspaceLeases, untilFree } from "../workspace/lease.ts";
 import type { HandlerContext } from "../ws/server.ts";
 import type { Admission } from "./admit.ts";
 import type { DrawTurn, ThreadImages } from "./drawing.ts";
@@ -56,8 +59,12 @@ export function createHandlers({
     await turn.ended;
   };
 
+  const leases = createWorkspaceLeases();
+
   const begin = (params: StartParams, taken: Taken): Promise<StartAnswer> => withSendTimes(async () => {
     const { threadId, content, model, numCtx, messageId, retryOf, images = [], files: attaching = [], tools, think, draw, drawCount, stopOthers, stopTurns, askFirst } = params;
+    // why: no await sits between this and reserve(), so no Apply can start in between
+    await untilFree(leases, threadId);
     if (closing()) throw new AppError("shutting-down", "the server is stopping; no new turns");
     deps.admit?.();
     // why: the delete has already listed what it takes back, so new work would outlive it
@@ -102,6 +109,7 @@ export function createHandlers({
     ...(deps.sources ? createSourcesHandlers({ sources: deps.sources }) : {}),
     ...deps.libraryImports?.handlers,
     ...(deps.update ? createUpdateHandlers(deps.update) : {}),
+    ...(deps.dataDir ? createWorkspaceHandlers({ dataDir: deps.dataDir, busy: threadId => byThread.has(threadId) || deleting.has(threadId), leases }) : {}),
     ...measure?.handlers,
     "tools.shell": async () => deps.shellStatus ? await deps.shellStatus() : { state: "off" as const, word: "Not checked" },
     "threads.list": (_params, ctx) => listRead(store, ctx),
@@ -143,6 +151,8 @@ export function createHandlers({
       try {
         await cancelThreadTurn(threadId, true);
         await cancelThreadImages(threadId);
+        // why: `deleting` refuses new Applies; one already copying ends before the archive
+        await untilFree(leases, threadId);
         await imageReady;
         const messages = store.getThread(threadId).messages;
         const files = messages.flatMap(message => message.images ?? []);
@@ -151,6 +161,7 @@ export function createHandlers({
         replies.dropThread(threadId);
         await imageFiles?.collect(files).catch((error: unknown) => log(`image cleanup after thread deletion failed: ${String(error)}`));
         await attachedFiles?.collect(attached).catch((error: unknown) => log(`attached-file cleanup after thread deletion failed: ${String(error)}`));
+        if (deps.dataDir) await archiveWorkspace(deps.dataDir, threadId).catch((error: unknown) => log(`workspace archive after thread deletion failed: ${String(error)}`));
       } finally {
         if (marked) deleting.delete(threadId);
       }

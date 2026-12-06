@@ -1,5 +1,66 @@
 # Decisions
 
+## 2026-12-05 · A chat's model writes and runs code in a workspace of its own
+
+**Decided:**
+
+- Each chat has a workspace folder in the app's data folder (`workspaces/<chat id>`), made
+  the first time a tool turn runs and kept between messages. Deleting the chat moves it to
+  `archive/workspaces`; nothing is deleted.
+- The model gets `write` and `edit` there on every system, and on Linux the shell runs with
+  the workspace as its working folder, bound read-write with no set-uid and no device files.
+  Everything else in the sandbox stays as it was: `/usr` and the Library read-only, no
+  network. A script that needs a package from the internet fails; the model is told the
+  sandbox has no network.
+- The workspace holds at most 512 MiB and 10,000 entries. A write or edit past either is
+  refused. The shell gets a per-file size limit of the room left, a watcher that stops the
+  run when the total passes the cap, and a check after it. Before each run every workspace
+  name of a file that also has a hard link outside gets its own copy; if any name is still
+  linked out the shell does not run. A bind mount has no quota of its own, and a
+  size-limited tmpfs or a loop file would have needed root or lost the files between
+  messages.
+- The shell's cap is kept by polling, every 200 ms, so it is a soft cap: a fast writer gets
+  past it by what it writes in that time. Measured on the development PC (NVMe, 64 MiB cap,
+  three runs each): one writer making 1 MiB files ended 89 to 244 MiB over, four writers
+  735 to 929 MiB over, sparse files 581 to 606 MiB over. Once over, the call fails and the
+  next one gets no room. If the watch cannot measure the workspace (a folder made
+  unreadable, say), it stops the run and the call says so; the next call opens such folders
+  again before it measures.
+- A shell call runs for 30 seconds unless the model asks for more, up to 120 seconds, so a
+  script that builds or tests something can finish; the whole tool part of a reply is still
+  five minutes. The run has 512 MB of memory and 64 processes, so a fork bomb stops itself.
+- Files leave the workspace two ways only, both the person's own action: Save on one file,
+  and Apply on the whole workspace. Neither is a tool the model can call, and Apply is
+  refused from the phone and while the chat's reply is running.
+- Races are closed by taking turns, not by file handles (Node has no `openat`). Preview and
+  Save answer busy while the chat's reply runs. A reply's `write`, `edit` and `shell` calls
+  run one at a time, and the reply counts as ended only once its shell's last process has
+  gone. Apply holds the chat's workspace from its first read to its last write: a message
+  sent meanwhile starts after it, and deleting the chat waits for it before archiving.
+  What is left is another program of the person's own changing the picked folder during
+  Apply, in the moment between Apply's last check of a file and its write; writing through
+  directory handles is the next step if that ever matters.
+- Apply copies into a folder the person picks after a list of what is new, changed (with a
+  diff for text) and skipped. It writes only what the list showed: if the workspace or the
+  folder changed since, it asks the person to look again. Just before each write it checks
+  the folder's file again (size, time and contents); one changed since, or one that
+  appeared where the list said new, is left as it is and named on the done screen. It never
+  deletes a file and never writes through a link anywhere in the picked folder.
+- Apply reads at most 512 MB of any file, on either side, and only regular files: a larger
+  file or anything else is skipped and listed. Files are compared by a streamed digest and
+  only text up to 256 KB is read whole for a diff.
+- Hidden files and folders (a name starting with a dot, such as `.git` or `.env`) are not
+  applied and are listed as skipped, since some of them run code in the folder they land in.
+- A new file is written without the run permission even if the model made it executable.
+  A changed file keeps the permissions it already had. The list marks a file as written
+  without the run permission only when the model's file has it and the file Apply leaves
+  will not.
+- Links in the workspace are never applied. One pointing outside the workspace is listed as
+  refused, one pointing inside as skipped. Only regular files are copied, so a hard link is
+  copied as the file's own bytes.
+- In the browser-only dev build, where there is no folder dialog, Apply takes a typed full
+  path.
+
 ## 2026-12-05 · Model files run on one llama-server per model, started by the app
 
 **Decided:**

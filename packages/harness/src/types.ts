@@ -6,10 +6,18 @@ export interface LibraryEntry {
   snapshotPath?: string;
 }
 export interface ToolCall { name: string; input: Record<string, unknown>; }
-export interface ToolResult { output: string; summary: string; }
+/** A file in the chat's workspace: `path` relative to it with forward slashes, `bytes` its size. */
+export interface FileRef {
+  path: string;
+  bytes: number;
+  kind: "html" | "markdown" | "text" | "code" | "image" | "pdf" | "other";
+}
+/** `file`: the workspace file a successful write or edit left; the loop puts it on the step. */
+export interface ToolResult { output: string; summary: string; file?: FileRef; }
 /**
  * `stopped`, with state "error": the turn's cancel cut the call short, it did not fail.
  * `links` is server-owned provenance, taken from the tool's successful output only.
+ * `file` is set on a done write or edit step.
  */
 export interface ToolStep {
   callId: string;
@@ -20,6 +28,7 @@ export interface ToolStep {
   detail?: string;
   durationMs?: number;
   links?: readonly string[];
+  file?: FileRef;
 }
 export interface ModelMessage {
   role: "user" | "assistant" | "system" | "tool";

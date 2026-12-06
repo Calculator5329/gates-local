@@ -49,7 +49,7 @@ describe("text tool calls", () => {
     expect(repairCall({ name: "bash", arguments: '{"command":"ls","timeoutMs":"20"}' })).toMatchObject({ name: "shell", input: { timeoutMs: 20 } });
   });
   it("keeps the tool block under the 1000-token budget at an estimated 3 chars/token", () => {
-    for (const platform of ["linux", "win32"] as const) expect(Math.ceil(toolBlock(toolDefinitions(platform, { image: true })).length / 3)).toBeLessThan(1000);
+    for (const platform of ["linux", "win32"] as const) expect(Math.ceil(toolBlock(toolDefinitions(platform, { image: true, workspace: true })).length / 3)).toBeLessThan(1000);
   });
 });
 

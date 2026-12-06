@@ -54,7 +54,7 @@ test.describe("with no working sandbox on this machine", () => {
     const reply = page.locator(".turn.a").last();
     await expect(reply).toContainText("Run commands is off on this machine (needs a systemd user session), so databases in your Library can't be read");
     const body = (await chatBodies()).at(-1)!;
-    expect(body.tools?.map(t => t.function.name)).toEqual(["read"]);
+    expect(body.tools?.map(t => t.function.name)).toEqual(["read", "write", "edit"]);
     expect(body.messages[0]!.content).toContain("Run commands is off on this machine");
   });
 });
@@ -70,6 +70,6 @@ test("with a working sandbox, Run commands is Ready and the model gets the shell
   await row.locator(".db-open").click();
   await row.locator(".db-q").first().click();
   await expect(page.locator(".turn.a").last()).toBeVisible();
-  await expect.poll(async () => (await chatBodies()).at(-1)?.tools?.map(t => t.function.name)).toEqual(["read", "shell"]);
+  await expect.poll(async () => (await chatBodies()).at(-1)?.tools?.map(t => t.function.name)).toEqual(["read", "write", "edit", "shell"]);
   await expect(page.locator(".turn.a").last()).not.toContainText("Run commands is off");
 });

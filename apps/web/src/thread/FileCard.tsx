@@ -122,7 +122,7 @@ function useText(url: string): { text: string; cut: number } | "failed" | undefi
 }
 
 function Unreadable() {
-  return <p className="fp-none">This file could not be opened. It may have been moved or removed.</p>;
+  return <p className="fp-none">This file could not be opened. The reply may still be writing it, or it was moved or removed.</p>;
 }
 
 function TextPreview({ url, markdown }: { url: string; markdown: boolean }) {

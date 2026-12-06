@@ -223,6 +223,15 @@ export const methodSamples: { readonly [M in MethodName]: { readonly params: Par
   "files.attach": { params: { name: "notes.txt", type: "text/plain", data: "aGVsbG8=" }, result: { path: "files/att-0f8b5c1e-3a2d-4c7e-9b1a-2d3e4f5a6b7c", name: "notes.txt", size: 5, type: "text/plain" } },
   "files.keep": { params: { paths: ["files/att-0f8b5c1e-3a2d-4c7e-9b1a-2d3e4f5a6b7c"] }, result: { missing: [] } },
   "files.release": { params: { paths: ["files/att-0f8b5c1e-3a2d-4c7e-9b1a-2d3e4f5a6b7c"] }, result: {} },
+  "workspace.plan": {
+    params: { threadId: "t1", target: "/srv/site" },
+    result: { target: "/srv/site", unchanged: 1, token: "ab12", items: [
+      { path: "index.html", change: "changed", bytes: 12, kind: "html", diff: "@@ -1,1 +1,1 @@\n-<p>hi</p>\n+<p>hello</p>" },
+      { path: "run.sh", change: "new", bytes: 8, kind: "code", runDropped: true },
+      { path: ".env", change: "skipped", why: "hidden; not applied", bytes: 0, kind: "other" },
+    ] },
+  },
+  "workspace.apply": { params: { threadId: "t1", target: "/srv/site", token: "ab12" }, result: { written: 2, target: "/srv/site", kept: [] } },
   "turns.blocking": { params: { model: "qwen3:14b", numCtx: 16384 }, result: [{ threadId: "t1", title: "First", model: "qwen3.5:9b" }] },
   "settings.get": { params: {}, result: settings },
   "settings.update": { params: { thinking: false, defaultModel: null }, result: { ...settings, thinking: false } },

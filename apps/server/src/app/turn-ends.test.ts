@@ -1,7 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Channel, Reply, ReplyChange, ShellStatus } from "@gates-local/contracts";
+import { probeSandbox } from "@gates-local/harness/sandbox";
+import { workspaceDir } from "../workspace/dir.ts";
 import { afterEach, expect, it, vi } from "vitest";
 import { createApp, type AppDeps } from "../app.ts";
 import { sendStarted } from "../chat/send-started.ts";
@@ -161,7 +163,7 @@ it("a reply another model's load pushes out of the GPU is kept as stopped by tha
   expect(r.latest(x.id)).toMatchObject({ stage: "stopped", by: { who: "preempted", neededBy: OTHER } });
 });
 
-it("on Windows a turn with tools on and an empty Library is a plain turn: no shell is asked for or offered", async () => {
+it("on Windows a turn with tools on and an empty Library offers write and edit in the chat's workspace, never the shell", async () => {
   const shellStatus = vi.fn(async (): Promise<ShellStatus> => ({ state: "ready" }));
   const r = rig({ deps: { toolsEnabled: () => true, shellStatus } });
   pretendPlatform("win32");
@@ -170,7 +172,10 @@ it("on Windows a turn with tools on and an empty Library is a plain turn: no she
   expect(r.terminal(x.turnId)).toMatchObject([{ type: "done" }]);
   expect(shellStatus).not.toHaveBeenCalled();
   expect(r.chats).toHaveLength(1);
-  expect(r.chats[0]?.tools).toBeUndefined();
+  const offered = JSON.stringify(r.chats[0]);
+  expect(offered).toContain("write");
+  expect(offered).toContain("edit");
+  expect(offered).not.toContain('"shell"');
 });
 
 it("a turn whose installed prompt cannot be read ends as failed and sends no chat request", async () => {
@@ -265,4 +270,60 @@ it("a reply that fails after one of its tool calls ran is not run again, so the 
   expect(r.terminal(x.turnId)).toMatchObject([{ type: "error", partial: { tools: [{ name: "read", state: "done" }] } }]);
   expect(r.chats).toHaveLength(2);
   expect(r.logs.filter((line) => line.includes(RETRIED))).toEqual([]);
+});
+
+const sandbox = process.platform === "linux" ? await probeSandbox() : undefined;
+const shellCall = (command: string) => ndjson([{ model: MODEL, message: { role: "assistant", content: "", tool_calls: [{ function: { name: "shell", arguments: { command } } }] }, done: true, done_reason: "stop" }]);
+
+it.skipIf(!sandbox?.available)("deleting a chat while its shell runs waits until the shell's last process has ended", async () => {
+  const r = rig({ deps: { toolsEnabled: () => true, shellStatus: async () => ({ state: "ready" }) }, chat: (n) => (n === 1 ? shellCall("sleep 30") : answered()) });
+  // why: a stand-in launcher whose straggler outlives the kill by a second makes the wait visible; the
+  // straggler says it started only once setsid has taken it out of the launcher's process group.
+  const started = path.join(r.dir, "straggler-started");
+  const ended = path.join(r.dir, "straggler-ended");
+  const launcher = path.join(r.dir, "launcher.sh");
+  writeFileSync(launcher, `#!/bin/sh\nsetsid sh -c 'echo started > "$1"; sleep 1; echo ended > "$0"' "${ended}" "${started}" &\nexec sleep 30\n`, { mode: 0o755 });
+  vi.stubEnv("GATES_LOCAL_SYSTEMD_RUN", launcher);
+  cleanups.push(() => { vi.unstubAllEnvs(); });
+  await r.send("run it", MODEL, { tools: true });
+  await until(() => existsSync(started), "the shell's start");
+  await r.h["threads.delete"]({ threadId: r.thread.id }, { clientId: 1 });
+  expect(existsSync(ended)).toBe(true);
+});
+
+/** A chat workspace holding `count` small files, and an empty folder to apply them into. */
+function applyRig(count: number) {
+  const r = rig({ deps: { toolsEnabled: () => true } });
+  const ws = workspaceDir(r.dir, r.thread.id);
+  mkdirSync(ws, { recursive: true });
+  for (let i = 0; i < count; i++) writeFileSync(path.join(ws, `f${i}.txt`), `file ${i}\n`);
+  const target = mkdtempSync(path.join(os.homedir(), ".cache", "gates-local-tests", "apply-target-"));
+  cleanups.push(() => rmSync(target, { recursive: true, force: true }));
+  const ctx = { clientId: 1 };
+  const plan = () => r.h["workspace.plan"]({ threadId: r.thread.id, target }, ctx);
+  const apply = (token: string) => r.h["workspace.apply"]({ threadId: r.thread.id, target, token }, ctx);
+  return { r, target, plan, apply };
+}
+
+it("a message sent while Apply copies the chat's files starts after Apply ends", async () => {
+  const a = applyRig(300);
+  const { token } = await a.plan();
+  let chatsWhenApplied = -1;
+  const applying = Promise.resolve(a.apply(token)).then((done) => { chatsWhenApplied = a.r.chats.length; return done; });
+  const x = await a.r.send();
+  await a.r.ended(x.turnId);
+  expect((await applying).written).toBe(300);
+  expect(chatsWhenApplied).toBe(0);
+  expect(a.r.terminal(x.turnId)).toMatchObject([{ type: "done" }]);
+});
+
+it("deleting a chat while Apply copies its files waits for Apply, then archives the workspace", async () => {
+  const a = applyRig(300);
+  const { token } = await a.plan();
+  const applying = a.apply(token);
+  const deleting = a.r.h["threads.delete"]({ threadId: a.r.thread.id }, { clientId: 1 });
+  expect((await applying).written).toBe(300);
+  await deleting;
+  expect(readdirSync(a.target)).toHaveLength(300);
+  expect(existsSync(workspaceDir(a.r.dir, a.r.thread.id))).toBe(false);
 });

@@ -220,6 +220,7 @@ export function createApp(deps: AppDeps, rules?: Rules): App {
     },
     thumbnail: async (jobId) => (deps.dataDir && imageFiles ? readThumbnail(deps.dataDir, jobId, imageFiles.queue) : undefined),
     activeTurns: () => turns.size,
+    workspaceBusy: (threadId) => byThread.has(threadId) || deleting.has(threadId),
     windowGone(window) {
       replies.windowGone(window);
       pump();

@@ -24,6 +24,7 @@
 [e2e] › attach-files.spec.ts › Attach a file opens the chooser; an image becomes a chip and a document attaches by its name
 [e2e] › attach-files.spec.ts › a dropped text file is read by the model by its name, survives a reload, and goes with its thread
 [e2e] › files.spec.ts › a PDF reaches the model as its text; a reply's files preview and save; small HTML draws in the reply
+[e2e] › apply.spec.ts › Apply lists new and changed files with a diff, then writes them into a typed folder
 
 # Threads
 [e2e] › sidebar-top.spec.ts › New thread by click and by Ctrl N; search by click and Ctrl K, filtering, Escape, the row holding still

@@ -9,16 +9,22 @@ export type ToolDefinition = ReturnType<typeof def>;
  * `image` is offered only when the turn asked for it and image generation is wired; `shell` (Linux)
  * only when its sandbox probe passed on this machine (`shell: false` leaves it out). `read: false`
  * leaves read out too, for Measure's shell-only comparison; the app always offers read.
+ * `workspace`: the chat has a workspace folder, so write and edit are offered and the shell runs there.
  */
-export function toolDefinitions(platform: NodeJS.Platform = process.platform, options: { image?: boolean; shell?: boolean; read?: boolean } = {}): ToolDefinition[] {
+export function toolDefinitions(platform: NodeJS.Platform = process.platform, options: { image?: boolean; shell?: boolean; read?: boolean; workspace?: boolean } = {}): ToolDefinition[] {
   const string = { type: "string" };
   const number = { type: "integer", minimum: 1 };
+  const where = options.workspace ? " in the chat's workspace, /workspace, kept between messages," : "";
   return [
     ...(options.read === false ? [] : [def("read", "List a Library folder or read a file. Use /library/<source id>/<relative path>.", { path: string, limit: number, offset: { type: "integer", minimum: 0 } }, ["path"])]),
+    ...(options.workspace ? [
+      def("write", "Make or replace a file in the chat's workspace. path is relative to it.", { path: string, content: string }, ["path", "content"]),
+      def("edit", "In a workspace file, replace the one place old appears with new.", { path: string, old: string, new: string }, ["path", "old", "new"]),
+    ] : []),
     ...(platform === "win32"
       ? [def("sql", "Read rows from a SQLite snapshot. source is the SQLite source id from the Library list. No writes or PRAGMA statements.", { source: string, query: string, limit: number }, ["source", "query"])]
       : options.shell === false ? []
-      : [def("shell", "Run a Linux shell command with no home, network or file locks. SQLite snapshots: sqlite3 /data/<source id>.db, with a dot command in quotes (sqlite3 /data/<source id>.db \".schema elements\"); files: /library/<source id>.", { command: string, timeoutMs: number }, ["command"])]),
+      : [def("shell", `Run a Linux shell command${where} with no home, network or file locks. SQLite snapshots: sqlite3 /data/<source id>.db, with a dot command in quotes (sqlite3 /data/<source id>.db ".schema elements"); files: /library/<source id>.`, { command: string, timeoutMs: number }, ["command"])]),
     ...(options.image ? [def("image", `Queue images, one per prompt: write a separate, distinct prompt for each picture asked for. They are made in order after your reply ends and appear in this chat on their own. At most ${MAX_IMAGES_PER_TURN} per message.`, { prompts: { type: "array", items: string, minItems: 1 } }, ["prompts"])] : []),
   ];
 }
@@ -27,5 +33,9 @@ export function toolDefinitions(platform: NodeJS.Platform = process.platform, op
 export function toolBlock(definitions: readonly ToolDefinition[] = toolDefinitions()): string {
   // why: the example names a tool the model was given; without read it is the shell.
   const example = definitions.some(d => d.function.name === "read") ? '{"name":"read","arguments":{"path":"/library/id"}}' : '{"name":"shell","arguments":{"command":"ls /library/id"}}';
-  return `Use tools only when needed. Call with <tool_call>${example}</tool_call>. Wait for the result before answering. Never put calls in thinking.\n${JSON.stringify(definitions)}`;
+  const files = definitions.some(d => d.function.name === "write") ? `\n${FILE_BODY_HINT}` : "";
+  return `Use tools only when needed. Call with <tool_call>${example}</tool_call>. Wait for the result before answering. Never put calls in thinking.${files}\n${JSON.stringify(definitions)}`;
 }
+
+/** How a text-mode model gives write and edit their text: fenced blocks after the call (parseTextCalls reads them). */
+export const FILE_BODY_HINT = 'For write and edit, leave the text out of the JSON and put it in fenced blocks right after the call: <tool_call>{"name":"write","arguments":{"path":"a.py"}}</tool_call> then ``` on its own line, the file, and ``` again. edit takes two blocks: old, then new. Use a longer fence if the text holds ```.';

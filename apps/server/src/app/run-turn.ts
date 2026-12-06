@@ -1,5 +1,5 @@
 import type { Message, TurnEnded, WordsPart } from "@gates-local/contracts";
-import type { LibraryEntry } from "@gates-local/harness";
+import { createToolQueue, type LibraryEntry } from "@gates-local/harness";
 import { PAGE_RULE } from "../chat/pages.ts";
 import { sendTimesLine } from "../chat/send-times.ts";
 import { streamTurn, type UsageFigures } from "../chat/stream.ts";
@@ -35,6 +35,8 @@ export interface TurnRunnerDeps extends Pick<AppContext, "deps" | "store" | "log
 export function createTurnRunner({ deps, store, log, push, said, pushReply, draftEveryMs, replies, pushSpeeds, queueImageFor }: TurnRunnerDeps): RunTurn {
   const runTurn = async (turn: Turn, end: () => void, baseUrl: string, model: string, numCtx: number, messages: TurnMessage[], load?: TurnLoad, options: TurnOptions = {}) => {
     const { turnId, threadId, controller } = turn;
+    // why: a reply ends only once its last workspace call, shell included, has stopped
+    const toolQueue = createToolQueue();
     let counted = false;
     const question = () => replies.question(turnId);
     const emit = (event: Exclude<TurnEvent, TurnEnd | { type: "reply" | "start" }>) => {
@@ -140,7 +142,7 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
       const image = imageChoice !== undefined;
       const shell = wantsTools && deps.shellStatus && process.platform !== "win32" ? await untilHalted(deps.shellStatus()) : undefined;
       if (shell === HALTED || turn.halted) { finish(haltedEnd(turn.halted!)); return; }
-      const useTools = (wantsTools && (sources.length > 0 || shell?.state === "ready")) || image;
+      const useTools = (wantsTools && (sources.length > 0 || shell?.state === "ready" || deps.dataDir !== undefined)) || image;
       // external: Ollama refuses think: true for a model that cannot think
       const think = await untilHalted(thinkFlag(baseUrl, model, options.think ?? deps.think, controller.signal));
       if (think === HALTED || turn.halted) {
@@ -175,7 +177,7 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
         } } : {}),
       };
       for (let attempt = 1; ; attempt++) {
-        const events = useTools ? streamToolTurn({ ...input, sources, image, ...(shell ? { shell } : {}), ...(imageChoice ? { queueImage: queueImageFor(threadId, controller.signal, imageChoice) } : {}) }) : streamTurn(input);
+        const events = useTools ? streamToolTurn({ ...input, sources, image, ...(shell ? { shell } : {}), ...(wantsTools && deps.dataDir ? { dataDir: deps.dataDir, toolQueue } : {}), ...(imageChoice ? { queueImage: queueImageFor(threadId, controller.signal, imageChoice) } : {}) }) : streamTurn(input);
         const iterator = events[Symbol.asyncIterator]();
         let dropped = false;
         let failed: TurnFailure | undefined;
@@ -241,6 +243,7 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
       }
     } finally {
       load?.end();
+      if (toolQueue.pending()) await toolQueue.idle();
       end();
     }
   };

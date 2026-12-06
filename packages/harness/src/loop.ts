@@ -308,7 +308,7 @@ async function* turn(input: LoopInput, toolPhase: AbortSignal): AsyncGenerator<L
           badCalls = 0;
           output = trimOutput(result.output);
           const links = urlsFromText(output);
-          step = { callId, name: item.name, state: "done", summary: result.summary, durationMs: Date.now() - started, links };
+          step = { callId, name: item.name, state: "done", summary: result.summary, durationMs: Date.now() - started, links, ...(result.file ? { file: result.file } : {}) };
         } catch (e) {
           if (input.signal.aborted) {
             const cancelled: ToolStep = { ...running, state: "error", stopped: true, durationMs: Date.now() - started };
@@ -350,5 +350,7 @@ function runningSummary(name: string): string {
   if (name === "read") return "Reading your library";
   if (name === "image") return "Queueing an image";
   if (name === "sql") return "Reading database rows";
-  return "Searching your library";
+  if (name === "write") return "Writing a file";
+  if (name === "edit") return "Editing a file";
+  return "Running a command";
 }

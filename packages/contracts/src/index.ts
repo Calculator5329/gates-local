@@ -8,4 +8,5 @@ export * from "./fit-words.ts";
 export * from "./chat-models.ts";
 export * from "./pages.ts";
 export * from "./chat-files.ts";
+export * from "./workspace.ts";
 export const CONTRACTS_VERSION = 1;

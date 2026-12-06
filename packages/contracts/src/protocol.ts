@@ -62,6 +62,7 @@ import {
   UpdateCommitResult,
   UpdateCommitRequest,
 } from "./shapes.ts";
+import { ApplyAsk, ApplyConfirm, ApplyDone, ApplyPlan } from "./workspace.ts";
 
 export const PROTOCOL_VERSION = 2;
 
@@ -200,6 +201,8 @@ export const methods = {
     result: NoParams,
     phone: "allow",
   },
+  "workspace.plan": { params: ApplyAsk, result: ApplyPlan, phone: "deny" },
+  "workspace.apply": { params: ApplyConfirm, result: ApplyDone, phone: "deny" },
   "models.list": { params: NoParams, result: ModelList, phone: "allow", sync: MODEL_LIST },
   "models.refresh": { params: NoParams, result: ModelList, phone: "allow", sync: MODEL_LIST },
   "runtime.status": { params: NoParams, result: RuntimeStatus, phone: "allow", sync: RUNTIME },

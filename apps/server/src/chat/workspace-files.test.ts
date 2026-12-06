@@ -1,8 +1,9 @@
 import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { openWorkspaceFile, servedType, workspaceDir } from "./workspace-files.ts";
+import { openWorkspaceFile, servedType, serveWorkspaceFile, workspaceDir } from "./workspace-files.ts";
 
 async function workspace() {
   const dataDir = await mkdtemp(path.join(tmpdir(), "gl-workspace-"));
@@ -40,6 +41,23 @@ describe("workspace files", () => {
     const { dataDir, dir } = await workspace();
     await symlink(dir, workspaceDir(dataDir, "thread-2"));
     expect(await read(dataDir, "thread-2", "out/report.md")).toBeUndefined();
+  });
+
+  it("answers busy, reading nothing, while the chat's reply runs", async () => {
+    const { dataDir } = await workspace();
+    const status = async (busy: boolean) => {
+      const answer = { status: 0, headersSent: false };
+      const res = {
+        get headersSent() { return answer.headersSent; },
+        writeHead(code: number) { answer.status = code; answer.headersSent = true; return res; },
+        end() { return res; },
+      };
+      const req = { method: "GET", url: "/files/workspaces/thread-1/out/report.md", headers: {} };
+      await serveWorkspaceFile(req as unknown as IncomingMessage, res as unknown as ServerResponse, dataDir, (threadId) => busy && threadId === "thread-1");
+      return answer.status;
+    };
+    expect(await status(true)).toBe(409);
+    expect(await status(false)).toBe(200);
   });
 
   it("serves HTML and SVG as plain text, so they never run as a page", () => {

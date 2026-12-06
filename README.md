@@ -50,6 +50,9 @@ or [on Windows](#run-from-source-on-windows).
   Refresh. A file or folder is read as it is now, so later changes are
   visible. On Linux the shell tool runs in a bubblewrap sandbox with no
   network.
+- Each chat has its own workspace folder where the model writes, edits and
+  (on Linux) runs files, up to 512 MiB. Files leave it only when you save one
+  or apply them to a folder you pick, after a list of what is new and changed.
 - Optional image generation through ComfyUI. It is off until you turn it
   on.
 - Dark and light themes. A new install starts dark, and Settings › General

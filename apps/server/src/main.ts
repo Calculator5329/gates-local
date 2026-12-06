@@ -355,6 +355,7 @@ export async function main(options: { imports?: Omit<ImportsDeps, "sources"> } =
       onClientCount: (n) => services.gpu.clientsChanged(n),
       onWindowGone: (window) => app.windowGone(window),
       dataDir,
+      workspaceBusy: (threadId) => app.workspaceBusy(threadId),
       log: (line) => log(`ws ${line}`),
       ...(phone === null ? {} : { phone }),
     });

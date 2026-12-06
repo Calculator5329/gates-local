@@ -4,9 +4,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { FileRef, fileKindOf } from "@gates-local/contracts";
 import * as S from "effect/Schema";
+import { workspaceDir } from "../workspace/dir.ts";
 
-// why: the tools lane exports the same path from apps/server/src/workspace/; this copy goes then
-export const workspaceDir = (dataDir: string, threadId: string): string => path.join(dataDir, "workspaces", threadId);
+export { workspaceDir };
 
 export const WORKSPACE_FILE_MAX_BYTES = 50 * 1024 * 1024;
 const THREAD_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -44,12 +44,14 @@ export async function openWorkspaceFile(dataDir: string, threadId: string, relat
 }
 
 // why: the sandbox CSP keeps a browser from ever running these bytes as a page on our origin
-export async function serveWorkspaceFile(req: IncomingMessage, res: ServerResponse, dataDir: string): Promise<void> {
+export async function serveWorkspaceFile(req: IncomingMessage, res: ServerResponse, dataDir: string, busy?: (threadId: string) => boolean): Promise<void> {
   const match = ROUTE.exec(new URL(req.url ?? "/", "http://loopback").pathname);
   const gone = () => { if (!res.headersSent) res.writeHead(404, { "Content-Length": 0, "Cache-Control": "no-store" }).end(); };
   if (req.method !== "GET" || match === null) return gone();
   let threadId: string, relative: string;
   try { [threadId, relative] = [decodeURIComponent(match[1] ?? ""), match[2]!.split("/").map(decodeURIComponent).join("/")]; } catch { return gone(); }
+  // why: Preview and Save never read a file the chat's running reply may be writing
+  if (busy?.(threadId) === true) { res.writeHead(409, { "Content-Length": 0, "Cache-Control": "no-store" }).end(); return; }
   const handle = await openWorkspaceFile(dataDir, threadId, relative).catch(() => undefined);
   if (handle === undefined) return gone();
   try {

@@ -9,7 +9,8 @@ user with a 16 GB GPU first. Electron supervises a local Node server that
 finds and starts Ollama, runs GGUF files from a chosen folder on its own
 llama-server, lists models from both and manages context up to 64k
 where measured fit allows, never past what a model takes. Local tools read the docs library and
-the databases the owner explicitly adds. Image generation uses the local
+the databases the owner explicitly adds, and write and run code only in a folder that belongs to
+the chat; files leave it only when the owner saves or applies them. Image generation uses the local
 ComfyUI setup when enabled. Built-in benchmarks choose model and profile
 defaults from real runs on this machine. Memory is gated: "remember" saves a
 note; model and dream changes wait as diffs.
