@@ -1,4 +1,3 @@
-import { downloadBlob } from "../lib/ui/kit/async.ts";
 
 export const PAGE_SANDBOX = "allow-scripts";
 
@@ -50,9 +49,6 @@ export function pageFileName(title: string): string {
   return `${base === "" ? "page" : base}.html`;
 }
 
-export function savePage(code: string, title: string): void {
-  downloadBlob(new Blob([code], { type: "text/html" }), pageFileName(title));
-}
 
 export function openPageWindow(code: string, title: string, server: PageServer): boolean {
   const w = window.open("", "_blank");

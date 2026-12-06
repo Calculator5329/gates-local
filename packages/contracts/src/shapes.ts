@@ -1,4 +1,5 @@
 import * as S from "effect/Schema";
+import { FileRef } from "./chat-files.ts";
 
 const Millis = S.Finite;
 const Count = S.Int.check(S.isGreaterThanOrEqualTo(0));
@@ -60,6 +61,7 @@ export const ToolStep = S.Struct({
   detail: S.optional(S.String),
   durationMs: S.optional(S.Finite),
   links: S.optional(S.Array(S.String)),
+  file: S.optional(FileRef),
 });
 export type ToolStep = typeof ToolStep.Type;
 

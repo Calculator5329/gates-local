@@ -18,6 +18,8 @@ interface DesktopBridge {
   openModelsFolder?(): Promise<string | null>;
   pickFolder?(start?: string): Promise<string | null>;
   showUpdate?(version: string): Promise<string | null>;
+  saveFile?(file: { name: string; bytes: Uint8Array }): Promise<boolean>;
+  savePdf?(page: { name: string; url: string }): Promise<boolean>;
 }
 
 declare global {
@@ -81,6 +83,18 @@ export const folderDialog = (): ((start?: string) => Promise<string | null>) | u
 };
 
 export const canOpenFolder = (): boolean => window.gatesLocal?.modelsFolder !== undefined && window.gatesLocal.openModelsFolder !== undefined;
+
+// why: the desktop app saves through its own save dialog; a browser has no dialog to call
+export const fileSaver = (): ((file: { name: string; bytes: Uint8Array }) => Promise<boolean>) | undefined => {
+  const save = typeof window === "undefined" ? undefined : window.gatesLocal?.saveFile;
+  return save === undefined ? undefined : (file) => save(file);
+};
+
+// decision: docs/decisions.md "Files in and out of a chat": Save as PDF is a desktop button only
+export const pdfSaver = (): ((page: { name: string; url: string }) => Promise<boolean>) | undefined => {
+  const save = typeof window === "undefined" ? undefined : window.gatesLocal?.savePdf;
+  return save === undefined ? undefined : (page) => save(page);
+};
 
 export const canShowUpdate = (): boolean => typeof window.gatesLocal?.showUpdate === "function";
 

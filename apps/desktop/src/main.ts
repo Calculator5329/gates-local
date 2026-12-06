@@ -5,6 +5,9 @@ import { randomUUID } from "node:crypto";
 import { editMenu } from "./context-menu.ts";
 import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { printPage } from "./print-page.ts";
+import { saveFileInput, savePdfInput } from "./save-files.ts";
 import path from "node:path";
 import { IPC, describeCrash, toBridgeState, type BridgeState, type UpdateAndRestartResult } from "./bridge.ts";
 import { CLIENT_ORIGIN, CLIENT_SCHEME, clientResponse, originOf, sameClient } from "./client-protocol.ts";
@@ -314,6 +317,25 @@ function run(start: StartApp = {}): void {
     if (!fromOurWindow(event) || win === null) throw new Error("refused");
     const picked = await dialog.showOpenDialog(win, { properties: ["openDirectory", "createDirectory"], ...typeof from === "string" && from !== "" ? { defaultPath: from } : {} });
     return picked.canceled ? null : picked.filePaths[0] ?? null;
+  });
+  ipcMain.handle(IPC.saveFile, async (event, input: unknown): Promise<boolean> => {
+    const file = saveFileInput(input);
+    if (!fromOurWindow(event) || win === null || file === undefined) throw new Error("refused");
+    // external: Linux's file chooser asks before replacing a file only with this property
+    const to = await dialog.showSaveDialog(win, { defaultPath: file.name, properties: ["showOverwriteConfirmation", "createDirectory"] });
+    if (to.canceled || to.filePath === undefined || to.filePath === "") return false;
+    await writeFile(to.filePath, file.bytes);
+    return true;
+  });
+  ipcMain.handle(IPC.savePdf, async (event, input: unknown): Promise<boolean> => {
+    const page = savePdfInput(input, supervisor.state.status === "ready" ? supervisor.state.port : undefined);
+    if (!fromOurWindow(event) || win === null || page === undefined) throw new Error("refused");
+    // why: the page address lives 60 s and is used once, so it is printed before the dialog waits
+    const pdf = await printPage(page.url);
+    const to = await dialog.showSaveDialog(win, { defaultPath: page.name, filters: [{ name: "PDF", extensions: ["pdf"] }], properties: ["showOverwriteConfirmation", "createDirectory"] });
+    if (to.canceled || to.filePath === undefined || to.filePath === "") return false;
+    await writeFile(to.filePath, pdf);
+    return true;
   });
   ipcMain.handle(IPC.openDataFolder, async (event): Promise<string | null> => {
     if (!fromOurWindow(event)) throw new Error("refused");

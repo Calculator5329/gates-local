@@ -27,6 +27,7 @@ import { useDraft } from "../lib/store/drafts.ts";
 import { syncWindowTitle } from "./titlebar.ts";
 import { keepSheetFocus } from "./sheet-focus.ts";
 import { useCovering } from "../pages/cover.ts";
+import { ApplyButton } from "../workspace/Apply.tsx";
 import { PHONE, POP_EL, SheetHead, Tip, TurnSkel, anchorOf, closePop, isPhone, isTouch, menuKeys, place, tabStops, useMedia } from "../lib/ui/ui.tsx";
 import { downloadBlob, withTimeout } from "../lib/ui/kit/async.ts";
 import { CommitJobs } from "../lib/ui/kit/focus.ts";
@@ -207,6 +208,7 @@ function Header({ isNew }: { isNew: boolean }) {
       ) : (
         <h2 className={isNew ? "muted" : undefined}>{isNew ? "New thread" : title}</h2>
       )}
+      {isNew || threadId === null ? null : <ApplyButton threadId={threadId} />}
       <button type="button" className="ibtn hb nb" data-testid="chat.header.new-thread" aria-label="New thread" disabled={isNew && emptyDraft && measure === null} onClick={goNew}>
         <Icon id="pen" cls="s18" />
       </button>

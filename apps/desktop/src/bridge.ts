@@ -16,6 +16,8 @@ export const IPC = {
   showUpdate: "gates-local:show-update",
   state: "gates-local:state",
   titleBar: "gates-local:title-bar",
+  saveFile: "gates-local:save-file",
+  savePdf: "gates-local:save-pdf",
 } as const;
 
 export const BRIDGE_KEY = "gatesLocal";
@@ -66,6 +68,9 @@ export interface GatesLocalBridge {
   openModelsFolder(): Promise<string | null>;
   pickFolder(start?: string): Promise<string | null>;
   showUpdate(version: string): Promise<string | null>;
+  // why: true once written, false when the person cancels the save dialog
+  saveFile(file: { name: string; bytes: Uint8Array }): Promise<boolean>;
+  savePdf(page: { name: string; url: string }): Promise<boolean>;
 }
 
 export function serverUrl(port: number, token: string): string {

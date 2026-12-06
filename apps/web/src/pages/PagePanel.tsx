@@ -3,7 +3,8 @@ import { Icon, type IconId } from "../lib/ui/icons.tsx";
 import { useStore } from "../lib/store/store.ts";
 import { useMedia } from "../lib/ui/ui.tsx";
 import { COVER, setCovering } from "./cover.ts";
-import { PAGE_MAX, PAGE_SANDBOX, openPageWindow, pageAddress, pageBytes, pageMb, savePage } from "./page-doc.ts";
+import { PAGE_MAX, PAGE_SANDBOX, openPageWindow, pageAddress, pageBytes, pageMb } from "./page-doc.ts";
+import { savePage } from "./save.ts";
 import { closePanel, follow, showVersion, shownOf, usePages, useView } from "./pages.ts";
 import { useSandboxOff } from "./sandbox.ts";
 import { useLoad } from "../lib/ui/kit/async.ts";
@@ -68,7 +69,7 @@ export function PagePanel({ threadId }: { threadId: string }) {
         <span className="pg-sep" />
         <HeadButton icon="code" tip="Code" testid="pages.panel.code" pressed={source} disabled={big || held || failed !== undefined} onClick={() => setCode(!code)} />
         <HeadButton cls="pg-wide" icon="external" tip="Open in window" testid="pages.panel.open-window" disabled={big || held || sandboxOff === undefined} onClick={() => openPageWindow(shown.code, shown.title, { origin, token })} />
-        <HeadButton icon="download" tip="Save file" testid="pages.panel.save" onClick={() => savePage(shown.code, shown.title)} />
+        <HeadButton icon="download" tip="Save file" testid="pages.panel.save" onClick={() => void savePage(shown.code, shown.title)} />
         <HeadButton icon="x" tip="Close" testid="pages.panel.close" onClick={() => closePanel(threadId)} />
       </div>
       {held ? (

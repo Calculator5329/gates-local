@@ -6,3 +6,6 @@ allowBuilds:
   # Squirrel is an unused electron-builder backend; AppImage/NSIS do not need its install script.
   electron-winstaller: false
   esbuild: true
+# pdf.js draws pages with this only in Node; the server reads a PDF's text and needs no canvas.
+ignoredOptionalDependencies:
+  - "@napi-rs/canvas"

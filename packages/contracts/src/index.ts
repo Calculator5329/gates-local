@@ -7,4 +7,5 @@ export * from "./image-fit.ts";
 export * from "./fit-words.ts";
 export * from "./chat-models.ts";
 export * from "./pages.ts";
+export * from "./chat-files.ts";
 export const CONTRACTS_VERSION = 1;

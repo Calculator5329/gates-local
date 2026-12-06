@@ -10,6 +10,7 @@ import { useCopy } from "../lib/ui/copy.ts";
 import { noGpu, replyMeta, replyWait, turnTime } from "../lib/words/format.ts";
 import { Icon } from "../lib/ui/icons.tsx";
 import { Markdown } from "./markdown.tsx";
+import { FileCard } from "./FileCard.tsx";
 import { imageTurnLinks } from "./image-links.ts";
 import { presetName, sizeLabel } from "../image/image-choice.ts";
 import { reveal } from "./reveal.ts";
@@ -375,6 +376,23 @@ function ImageOut({ path, origin, token }: { path: string } & Files) {
   return <img className="img-out" src={src} alt="Generated image" loading="lazy" onError={() => setMissing(true)} />;
 }
 
+// why: a live reply has no saved message yet, so its files take the open thread's id
+function MadeFiles({ steps, threadId, origin, token }: { steps: readonly ToolStep[]; threadId: string | undefined } & Files) {
+  const open = useStore((s) => s.threadId);
+  const id = threadId ?? open;
+  if (id === null) return null;
+  const seen = new Set<string>();
+  return (
+    <div className="fc-row">
+      {steps.map((t) => {
+        if (t.file === undefined || seen.has(t.file.path)) return null;
+        seen.add(t.file.path);
+        return <FileCard key={t.file.path} file={t.file} threadId={id} origin={origin} token={token} />;
+      })}
+    </div>
+  );
+}
+
 interface Accepted { readonly from: string; readonly to: string }
 
 export function chainEnd(first: ImageEvent, thread: readonly Message[], accepted?: Accepted): ImageEvent {
@@ -588,6 +606,7 @@ function Reply({ msg, live, text, paced, thinking, tools, rounds, secs, allowedL
   const knownStop = note?.kind === "said";
   const notes = useMemo(() => tools.filter((t) => t.name === "note"), [tools]);
   const calls = useMemo(() => (notes.length === 0 ? tools : tools.filter((t) => t.name !== "note")), [tools, notes]);
+  const made = useMemo(() => tools.filter((t) => t.file !== undefined && t.state === "done"), [tools]);
   const foldTimed = calls.length === 0 && text === "" && thinking !== "";
   const stopSecs = end?.kind === "stopped" ? end.secs : note?.kind === "stopped" ? note.secs : undefined;
   const stop = stopSecs !== undefined ? (foldTimed ? null : stopSecs) : interrupted && note === undefined ? null : undefined;
@@ -605,6 +624,7 @@ function Reply({ msg, live, text, paced, thinking, tools, rounds, secs, allowedL
       {notes.map((t) => <ToolRow key={t.callId} step={t} stopped={end !== undefined || interrupted} />)}
       {msg?.imageJob ? <ImageCard msg={msg} thread={thread} origin={origin} token={token} /> : shown !== "" ? <Markdown text={shown} live={streaming || pending} allowedLinks={allowedLinks} /> : null}
       {(msg?.imageJob ? [] : msg?.images ?? []).map((p) => <ImageOut key={p} path={p} origin={origin} token={token} />)}
+      {made.length > 0 ? <MadeFiles steps={made} threadId={msg?.threadId} origin={origin} token={token} /> : null}
       {end?.kind === "error" ? (
         <FailLine words={SAYS_WHY.has(end.code) ? end.message : failWords(end.code, true)}
           why={end.message} retryable />

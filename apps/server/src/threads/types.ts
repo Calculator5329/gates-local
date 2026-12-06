@@ -1,4 +1,4 @@
-import type { AttachedFile, ImageChoice, ImageCount, ImageEvent, ReplyTimes } from "@gates-local/contracts";
+import type { AttachedFile, FileRef, ImageChoice, ImageCount, ImageEvent, ReplyTimes } from "@gates-local/contracts";
 
 export type Role = "user" | "assistant" | "system";
 
@@ -31,6 +31,7 @@ export interface ToolStepRecord {
   detail?: string;
   durationMs?: number;
   links?: readonly string[];
+  file?: FileRef;
 }
 
 export const TOOL_STATES: readonly ToolStepRecord["state"][] = ["running", "done", "error"];

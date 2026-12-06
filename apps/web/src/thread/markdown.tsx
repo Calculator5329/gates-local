@@ -4,6 +4,7 @@ import { observeBox } from "../lib/ui/kit/events.ts";
 import { isPageDoc, linkKey, mayBePage } from "@gates-local/contracts";
 import { Icon } from "../lib/ui/icons.tsx";
 import { PageChip, WritingChip } from "../pages/PageChip.tsx";
+import { INLINE_MAX, InlineHtml, InlineWriting } from "../pages/InlineHtml.tsx";
 
 type Block =
   | { t: "p"; text: string }
@@ -266,7 +267,8 @@ const MarkdownBlock = memo(function MarkdownBlock({ b, partial, allowedLinks }: 
     case "code":
       if (b.lang.toLowerCase() === "html") {
         if (b.closed && isPageDoc(b.text)) return <PageChip code={b.text} />;
-        if (!b.closed && partial && mayBePage(b.text)) return <WritingChip code={b.text} />;
+        if (!b.closed && partial) return mayBePage(b.text) ? <WritingChip code={b.text} /> : <InlineWriting />;
+        if (b.closed && b.text.trim() !== "" && b.text.length <= INLINE_MAX) return <InlineHtml code={b.text} source={<CodeBlock lang={b.lang} code={b.text} />} />;
       }
       return <CodeBlock lang={b.lang} code={b.text} />;
     case "quote":

@@ -7,6 +7,10 @@
 //   seedReadme neutral demo threads for the README screenshots
 //              (test/e2e/readme-shots.spec.ts)
 //   seedUsage  seven days of three models' usage (test/e2e/usage.spec.ts)
+//   seedFiles  a reply whose write steps made two files (test/e2e/files.spec.ts)
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { workspaceDir } from "../../apps/server/src/chat/workspace-files.ts";
 import { openThreadStore } from "../../apps/server/src/threads/store.ts";
 import type { NewMessage } from "../../apps/server/src/threads/types.ts";
 import { openUsageStore } from "../../apps/server/src/usage/store.ts";
@@ -284,6 +288,46 @@ export function seedWorkFold(dbPath: string, now: number): string {
     { role: "assistant", content: "Start with **The Number of the Beast**.", thinking: "Pick the best-known album.", model, stats: { promptTokens: 1300, completionTokens: 9, durationMs: 500 }, at: now - 2 * MIN + 2000 },
   ];
   return writeThreads(dbPath, now, [], "Top musician in the music database", turns);
+}
+
+/** The markdown file the files seed's reply wrote (files.spec.ts). */
+export const MADE_REPORT = "# Trip budget\n\n- Train: 84\n- Rooms: 310\n\n**Total: 394**\n";
+/** The page the files seed's reply wrote. */
+export const MADE_CHART = "<!doctype html><html><head><title>Costs</title></head><body><h1>Costs by day</h1><p>Day one costs the most.</p></body></html>";
+/** A small HTML fragment in the reply's text, drawn inline. */
+export const INLINE_FRAGMENT = '<div style="padding:12px;border:1px solid var(--border);color:var(--foreground)"><b>394</b> in total, <i>train and rooms</i></div>';
+
+/** A done write step that made a file, as the tools record it. */
+const made = (file: string, content: string, kind: "markdown" | "html", callId: string) => ({
+  callId, name: "write", state: "done" as const, summary: `Wrote ${file}`, durationMs: 6,
+  detail: stepDetail("write", { path: file, content }, `Wrote ${Buffer.byteLength(content)} bytes to ${file}`),
+  file: { path: file, bytes: Buffer.byteLength(content), kind },
+});
+
+/**
+ * A reply whose two write steps made files (files.spec.ts): a markdown
+ * report and an HTML page, written into the thread's workspace folder the
+ * way the tools leave them, with a small HTML fragment in the reply's text.
+ */
+export function seedFiles(dbPath: string, now: number): string {
+  const model = "test-writer:3b";
+  const turns: Turn[] = [
+    { role: "user", content: "Write up the trip budget and a page with the daily costs.", at: now - 3 * MIN },
+    {
+      role: "assistant",
+      content: ["The report and the page are below.", "", "```html", INLINE_FRAGMENT, "```", "", "Day one costs the most."].join("\n"),
+      model,
+      stats: { promptTokens: 1500, completionTokens: 120, durationMs: 1900 },
+      tools: [made("report.md", MADE_REPORT, "markdown", "f1"), made("pages/chart.html", MADE_CHART, "html", "f2")],
+      at: now - 3 * MIN + 12_000,
+    },
+  ];
+  const threadId = writeThreads(dbPath, now, [], "Trip budget", turns);
+  const dir = workspaceDir(path.dirname(dbPath), threadId);
+  mkdirSync(path.join(dir, "pages"), { recursive: true });
+  writeFileSync(path.join(dir, "report.md"), MADE_REPORT);
+  writeFileSync(path.join(dir, "pages", "chart.html"), MADE_CHART);
+  return threadId;
 }
 
 const DAY = 24 * HOUR;

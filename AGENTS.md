@@ -160,7 +160,8 @@ and is the next one to get a check.
 | No focused or skipped test is committed. | lint `vitest/no-focused-tests`, `vitest/no-disabled-tests` |
 | The window draws its own lists and menus; no native `<select>`. | lint `react/forbid-elements` |
 | No raw HTML is put into the window. | lint `react/no-danger` |
-| A page the model wrote runs sandboxed in its own frame and learns nothing of the app. | test `test/e2e/pages-lockdown.spec.ts` |
+| A page the model wrote runs sandboxed in its own frame and learns nothing of the app. | test `test/e2e/pages-lockdown.spec.ts`; an HTML snippet drawn in a reply and a previewed HTML file take the same page route and `PAGE_SANDBOX` (prose) |
+| The server hands out a chat's file only from inside that chat's own folder: no link, `..`, absolute path or other chat's folder. | test `apps/server/src/chat/workspace-files.test.ts` |
 | Every wire method decides whether the phone may call it; the phone is for chat only. | type: the required `phone` field in `packages/contracts/src/protocol.ts`; test `test/e2e/phone.spec.ts` |
 | Data crossing a boundary (wire, files, runtime responses) is decoded with Effect Schema. | type for the wire: the `methods` table in `packages/contracts/src/protocol.ts`; prose elsewhere |
 | Every kind of data is numbered: each answer and push of it carries its number, and the window applies only what is newer than it has. Nothing waits for other reads to keep it in order. | the `sync` field on rows in `packages/contracts/src/protocol.ts`; one check, `missingScope` in `packages/contracts/src/sync.ts`, makes the socket server refuse an answer or push without its number, and the client too (`packages/contracts/test/client.test.ts`); `packages/contracts/test/sync.test.ts` fails when a kind is added to `SyncDomain` without joining `ORDERED_DOMAINS` |

@@ -1,10 +1,11 @@
 // why: a file's whole content may not fit the context window, so the model reads it by tool
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, realpath, unlink, utimes, type FileHandle } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, unlink, utimes, writeFile, type FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { AttachedFile } from "@gates-local/contracts";
 import type { LibraryEntry } from "@gates-local/harness";
+import { pdfText } from "./pdf-text.ts";
 
 const sizeWords = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 
@@ -58,10 +59,43 @@ export async function checkFiles(dataDir: string, files: readonly AttachedFile[]
   }));
 }
 
-export function fileLine(file: AttachedFile, entry: LibraryEntry | undefined): string {
-  const facts = [sizeWords(file.size), file.type || undefined].filter(Boolean).join(", ");
+// why: pages is 0 when the file could not be read as a PDF at all
+export interface PdfFacts { readonly pages: number; readonly empty: number }
+
+// why: a PDF's entry points at its text copy, read once and kept beside it
+export interface FileEntry extends LibraryEntry { readonly pdf?: PdfFacts }
+
+function pdfWords(pdf: PdfFacts): string {
+  if (pdf.pages === 0) return "could not be read as a PDF";
+  const pages = `${pdf.pages} ${pdf.pages === 1 ? "page" : "pages"}`;
+  if (pdf.empty === pdf.pages) return `${pages}, no text in it: a scan or pictures, which the read tool cannot see`;
+  return pdf.empty === 0 ? `${pages}, its text read` : `${pages}, text read from ${pdf.pages - pdf.empty}`;
+}
+
+export function fileLine(file: AttachedFile, entry: FileEntry | undefined): string {
+  const facts = [sizeWords(file.size), file.type || undefined, entry?.pdf === undefined ? undefined : pdfWords(entry.pdf)].filter(Boolean).join(", ");
   const where = entry ? `read it with the read tool at /library/${entry.id}` : "you cannot open it in this reply, because tools are off";
   return `[Attached file "${file.name}" (${facts}): ${where}.]`;
+}
+
+const PDF_HEAD = /^\[PDF: (\d+) pages?, (\d+) without text\]\n/;
+const isPdf = (file: AttachedFile) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+const textCopyOf = (copy: string) => `${copy}.txt`;
+
+// why: the read tool reads bytes as UTF-8, so a PDF goes to it as its text, kept beside the copy
+async function pdfTextCopy(copy: string): Promise<{ path: string; pdf: PdfFacts }> {
+  const text = textCopyOf(copy);
+  const kept = await readFile(text, { encoding: "utf8", flag: constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) }).catch(() => undefined);
+  const head = kept === undefined ? null : PDF_HEAD.exec(kept);
+  if (head !== null) return { path: text, pdf: { pages: Number(head[1]), empty: Number(head[2]) } };
+  const bytes = await readFile(copy);
+  const read = bytes.subarray(0, 5).toString("latin1") === "%PDF-" ? await pdfText(bytes).catch(() => undefined) : undefined;
+  const pdf = { pages: read?.pages ?? 0, empty: read?.empty ?? 0 };
+  const body = read === undefined ? "This file could not be read as a PDF.\n" : read.text;
+  const temp = `${text}.${randomUUID()}`;
+  await writeFile(temp, `[PDF: ${pdf.pages} ${pdf.pages === 1 ? "page" : "pages"}, ${pdf.empty} without text]\n${body}`, { flag: "wx", mode: 0o600 });
+  await rename(temp, text);
+  return { path: text, pdf };
 }
 
 function idFor(name: string, taken: Set<string>): string {
@@ -72,14 +106,16 @@ function idFor(name: string, taken: Set<string>): string {
   return id;
 }
 
-export async function fileSources(dataDir: string, files: readonly AttachedFile[], library: readonly LibraryEntry[]): Promise<Map<string, LibraryEntry>> {
-  const entries = new Map<string, LibraryEntry>();
+export async function fileSources(dataDir: string, files: readonly AttachedFile[], library: readonly LibraryEntry[]): Promise<Map<string, FileEntry>> {
+  const entries = new Map<string, FileEntry>();
   if (!files.length) return entries;
   const root = await folder(dataDir);
   const taken = new Set(library.map(s => s.id));
   for (const file of files) {
     if (entries.has(file.path) || !FILE_PATH.test(file.path)) continue;
-    entries.set(file.path, { id: idFor(file.name, taken), kind: "file", label: file.name, path: path.join(root, path.basename(file.path)) });
+    const copy = path.join(root, path.basename(file.path));
+    const entry = { id: idFor(file.name, taken), kind: "file", label: file.name } as const;
+    entries.set(file.path, isPdf(file) ? { ...entry, ...await pdfTextCopy(copy) } : { ...entry, path: copy });
   }
   return entries;
 }
@@ -100,13 +136,20 @@ export function fileLifecycle(dataDir: string, store: References, options: { fir
     const refs = store.fileReferences();
     for (const file of new Set(paths)) {
       if (!FILE_PATH.test(file) || (refs.get(file) ?? 0) > 0 || carried.has(file)) continue;
-      try { await unlink(path.join(root, path.basename(file))); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      const copy = path.join(root, path.basename(file));
+      for (const gone of [copy, textCopyOf(copy)]) {
+        try { await unlink(gone); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      }
     }
   };
   const sweep = () => serial(async () => {
     const root = await folder(dataDir);
-    for (const name of await readdir(root)) {
+    const names = await readdir(root);
+    const copies = new Set(names.filter(name => NAME.test(name)));
+    for (const name of names) {
+      const of = name.slice(0, -".txt".length);
+      if (name.endsWith(".txt") && NAME.test(of) && !copies.has(of)) await unlink(path.join(root, name)).catch(() => undefined);
       if (!NAME.test(name)) continue;
       const info = await lstat(path.join(root, name)).catch(() => undefined);
       if (info && Date.now() - info.mtimeMs >= DAY_MS) await collect([`files/${name}`]);

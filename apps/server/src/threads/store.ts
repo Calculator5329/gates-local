@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLOutputValue, type StatementSync } from "node:sqlite";
-import { AttachedFile, ImageChoice, ImageCount, ImageEvent, ReplyTimes } from "@gates-local/contracts";
+import { AttachedFile, FileRef, ImageChoice, ImageCount, ImageEvent, ReplyTimes } from "@gates-local/contracts";
 import * as S from "effect/Schema";
 
 import {
@@ -612,6 +612,7 @@ function checkTools(value: unknown): ToolStepRecord[] | undefined {
     const durationMs = checkCount(`${at}.durationMs`, t["durationMs"], false);
     if (durationMs !== undefined) step.durationMs = durationMs;
     if (t["links"] !== undefined) step.links = [...S.decodeUnknownSync(S.Array(S.String))(t["links"])];
+    if (t["file"] !== undefined) step.file = S.decodeUnknownSync(FileRef)(t["file"]);
     return step;
   });
 }

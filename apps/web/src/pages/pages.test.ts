@@ -13,6 +13,7 @@ import { closePanel, follow, setPageReads, showVersion, shownOf, versionsOf } fr
 import { PagePanel } from "./PagePanel.tsx";
 import { sandboxOff } from "./sandbox.ts";
 import { pinFramePolicy, pinnedFramePolicy } from "./frame-policy.ts";
+import { INLINE_HELD, INLINE_MAX, inlineDoc, themeVars } from "./InlineHtml.tsx";
 
 const page = (title: string, body = "<p>x</p>") => `<!doctype html>\n<html><head><title>${title}</title></head><body>${body}</body></html>`;
 const block = (code: string) => `\`\`\`html\n${code}\n\`\`\``;
@@ -78,11 +79,36 @@ describe("a page in a reply", () => {
     expect(out).toContain("&lt;title&gt;Loan");
   });
 
-  it("an html snippet, or another language, stays code", () => {
-    for (const text of [block("<div>hello</div>"), `\`\`\`js\n${page("x")}\n\`\`\``]) {
-      expect(html(text)).not.toContain("pages.");
-      expect(html(text)).toContain("<pre");
-    }
+  it("an html snippet draws in the reply, held at its starting height; another language stays code", () => {
+    const snippet = html(block("<div>hello</div>"));
+    expect(snippet).not.toContain("pages.");
+    expect(snippet).toContain('data-testid="chat.inline-html"');
+    expect(snippet).toContain(`height:${INLINE_HELD}px`);
+    expect(snippet).not.toContain("<pre");
+    const big = html(block(`<div>${"x".repeat(INLINE_MAX)}</div>`));
+    expect(big).not.toContain("chat.inline-html");
+    expect(big).toContain("<pre");
+    const js = html(`\`\`\`js\n${page("x")}\n\`\`\``);
+    expect(js).not.toContain("pages.");
+    expect(js).toContain("<pre");
+  });
+
+  it("the drawn snippet gets the app's theme values and colour scheme, none that could end its style, and one height report", () => {
+    const values: Record<string, string> = { "--foreground": "#ededed", "--background": "</style><script>x()</script>", "--accent": "red}body{x:1", "color-scheme": "dark" };
+    const vars = themeVars({ getPropertyValue: (name: string) => values[name] ?? "" });
+    expect(vars).toBe("--foreground:#ededed;color-scheme:dark;");
+    const doc = inlineDoc("<b>hi</b>", vars);
+    // the app's scheme comes after the frame's own fallback, so it wins
+    expect(doc).toMatch(/^<!doctype html>.*:root\{color-scheme:light dark;--foreground:#ededed;color-scheme:dark;\}/);
+    expect(doc).toContain("<body><b>hi</b><script>");
+    expect(doc.match(/postMessage/g)).toHaveLength(1);
+  });
+
+  it("an html snippet still streaming holds the same space, never its code", () => {
+    const out = html("Here.\n\n```html\n<div>hel", true);
+    expect(out).toContain('data-testid="chat.inline-html.writing"');
+    expect(out).toContain(`height:${INLINE_HELD}px`);
+    expect(out).not.toContain("<pre");
   });
 });
 

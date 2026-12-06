@@ -130,6 +130,15 @@ dependencies of `apps/server`, used unchanged from npm:
   the license text ships in the package as `LICENSE`. It reads the PNGs that
   ComfyUI saves.
 
+## PDF reading
+
+- **`pdfjs-dist` 6.5.438:** Apache-2.0, Copyright 2024 Mozilla Foundation;
+  the license text ships in the package as `LICENSE`. Used unchanged from npm
+  as a runtime dependency of `apps/server`, which reads the text of an
+  attached PDF so the model can read it, and of `apps/web`, which draws a
+  PDF the model made in its preview. Its optional Node canvas package
+  (`@napi-rs/canvas`) is not installed; reading text does not need it.
+
 ## MPL-2.0 build dependencies
 
 `lightningcss` and its native package `lightningcss-linux-x64-gnu` (1.33.0)

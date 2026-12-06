@@ -16,6 +16,8 @@ const bridge = fake.exposed.get(BRIDGE_KEY) as GatesLocalBridge;
 
 const request = { version: "1.2.3" } as unknown as Parameters<GatesLocalBridge["updateAndRestart"]>[0];
 const colors = { color: "#000", symbolColor: "#fff" };
+const file = { name: "report.md", bytes: new Uint8Array([35]) };
+const page = { name: "chart.pdf", url: "http://127.0.0.1:1/pages/0123456789abcdef0123456789abcdef" };
 // One row per bridge method: how to call it, the channel and arguments main must receive.
 const rows: Record<Exclude<keyof GatesLocalBridge, "updateApprovalVersion" | "onState">, readonly [(b: GatesLocalBridge) => Promise<unknown>, string, readonly unknown[]]> = {
   syncTitleBar: [b => b.syncTitleBar(colors), IPC.titleBar, [colors]],
@@ -30,6 +32,8 @@ const rows: Record<Exclude<keyof GatesLocalBridge, "updateApprovalVersion" | "on
   openModelsFolder: [b => b.openModelsFolder(), IPC.openModelsFolder, []],
   pickFolder: [b => b.pickFolder("F:\\models"), IPC.pickFolder, ["F:\\models"]],
   showUpdate: [b => b.showUpdate("1.3.0"), IPC.showUpdate, ["1.3.0"]],
+  saveFile: [b => b.saveFile(file), IPC.saveFile, [file]],
+  savePdf: [b => b.savePdf(page), IPC.savePdf, [page]],
 };
 
 it("covers every method the bridge exposes", () => {

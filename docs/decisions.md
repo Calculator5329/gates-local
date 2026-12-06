@@ -1,5 +1,40 @@
 # Decisions
 
+## 2026-12-05 · Files in and out of a chat
+
+**Decided:**
+
+- **Files out.** A tool step that carries a `file` (a `FileRef`: its path in the chat's
+  workspace folder, its size and its kind) shows under the reply as a card: icon, name,
+  type and size, Preview, Save. The server reads it at
+  `/files/workspaces/<thread>/<path>`: the path must stay inside the folder, no part of it
+  may be a symlink, and every file goes out as plain text except images and PDFs, under a
+  `sandbox` policy, so a browser never runs a workspace file as a page on the app's origin.
+- **Preview.** HTML runs only through the page route, under the page lockdown; markdown
+  draws with the reply renderer; text and code show as text (the first 512 KB); images as
+  themselves; PDFs drawn by pdf.js, up to 50 pages.
+- **Save.** The desktop app saves through its own save dialog, which confirms before it
+  replaces a file. The browser build downloads. A page in a reply gets the same Save beside
+  its chip.
+- **Inline HTML or a page.** A closed `html` block that is a whole document (it starts with a
+  doctype or `<html>`) stays a page in the side panel. Any other closed `html` block of
+  64 KB or less draws in the reply at reply width: sandboxed through the page route like a
+  page, with the app's theme variables (colours, fonts, radii) set on its root. It holds
+  160 px while it streams and until it loads, then takes its own height once, from a
+  single number the frame posts after load; that number is the only thing the app accepts
+  from it, and nothing goes back. A Code button shows its source. Bigger blocks stay code.
+  The page instruction to the model is unchanged: it stays within its 96-token budget, so a
+  model draws inline only when its HTML is a fragment.
+- **Save as PDF.** HTML and markdown cards and page chips have Save as PDF in the desktop
+  app: the page goes through the page route, a hidden window with its own in-memory session
+  (sandboxed, no node, every other address refused) loads it, Electron prints it, the window
+  closes, then the save dialog asks where. Markdown prints as the reply renderer draws it,
+  without the app's buttons. The browser build has no Save as PDF button: it cannot print
+  without the browser's own dialog, so the button is absent there.
+- **PDF in.** An attached PDF reaches the model as its text, read by pdf.js once into a copy
+  beside the attachment (500 pages at most). The attachment line names the page count, and
+  says when a PDF has no text in it (a scan or pictures), which the read tool cannot see.
+
 ## 2026-11-20 · Usage is day bars, speed a range in the table
 
 **Owner's words:** "how can we make the usage screen better", then "A" from three layouts.

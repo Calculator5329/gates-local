@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-05: files a chat makes show as cards, small HTML draws in the reply, and a PDF reaches the model
+
+- Chat: a file the model wrote with its tools was only a line in the work fold, with no way to open or keep it. Each one now shows under the reply as a card with its name, type and size. Preview opens markdown, text, code, images, PDF and HTML pages in a dialog (a page runs under the same lockdown as the page panel), and Save keeps a copy: the desktop app asks where through its own save dialog, a browser downloads it. In the desktop app a page or markdown file can also be saved as a PDF, printed in a hidden window that loads nothing but that page. The files come from a new server route that serves only what is inside that chat's own folder; a link, `..` or another chat's folder is refused.
+- Chat: a small HTML snippet in a reply showed as code. A closed one up to 64 KB now draws in place at reply width, in the app's colours and with a page's lockdown; it starts 160 px tall and fits its height once, so the reply below moves at most one time. Code shows the source. A full page still goes to the page panel as before.
+- Attach: an attached PDF reached the model as raw bytes it could not read. The server now keeps its text beside the copy, page by page, and the file's line tells the model how many pages it has and how many have no text (a scan), so it can say so instead of guessing.
+
 ## 2026-12-05: every call to the model engine goes through one runtime interface
 
 - Code: nothing a person sees changes. Listing models, the fit readings, loading and unloading, what is loaded, a chat turn (plain and with tools), Measure's warm-up, pull and remove each reached Ollama through their own fetch code, so a second engine would have meant a second copy of each. They now go through one `ModelRuntime` (`runtime/engine.ts`), and Ollama is its first implementation (`runtime/ollama-engine.ts`). Failures keep their words: the chat stream raises typed wire errors and each caller words them as before. Finding and starting Ollama stays outside the interface. The server unit suite passed unchanged, 3,265 tests.
