@@ -24,12 +24,13 @@ const probe = await probeSandbox();
 const mustRun = process.platform === "linux" && process.env["GATES_LOCAL_REQUIRE_HOST_TOOLS"] === "1";
 const bwrapAbsent = !mustRun && (process.platform !== "linux" || (!probe.available && /bubblewrap|cannot create its sandbox/.test(probe.reason)));
 describe.skipIf(bwrapAbsent)("files a shell command leaves in the workspace", () => {
-  it("a command that writes one file yields one card, and the model is told", async () => {
+  // why: a model copied a note about the cards from the result into its reply; the description says it instead
+  it("a command that writes one file yields one card, and the result carries only the command's output", async () => {
     const t = setup();
-    const result = await run(t.ws, "printf 'png' > chart.png");
+    const result = await run(t.ws, "printf 'png' > chart.png; echo made");
     expect(result.files).toEqual([{ path: "chart.png", bytes: 3, kind: "image" }]);
     expect(result.moreFiles).toBeUndefined();
-    expect(result.output).toContain("chart.png");
+    expect(result.output).toBe("made\n");
   });
 
   it("a changed file yields a card and an untouched one does not", async () => {
@@ -54,7 +55,6 @@ describe.skipIf(bwrapAbsent)("files a shell command leaves in the workspace", ()
     expect(result.moreFiles).toBe(41 - MADE_FILES_SHOWN);
     // why: the top-level output comes before the build's many pages
     expect(result.files?.[0]?.path).toBe("index.html");
-    expect(result.output).toContain(`and ${41 - MADE_FILES_SHOWN} more`);
   });
 
   it("a file inside a dependency, cache or dot folder yields none", async () => {

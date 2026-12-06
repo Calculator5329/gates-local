@@ -75,7 +75,10 @@ function pdfWords(pdf: PdfFacts): string {
 export function fileLine(file: AttachedFile, entry: FileEntry | undefined): string {
   const facts = [sizeWords(file.size), file.type || undefined, entry?.pdf === undefined ? undefined : pdfWords(entry.pdf)].filter(Boolean).join(", ");
   // why: told only the path, models took it for a folder and tried /library/<id>/<name> first
-  const where = entry ? `read it with the read tool at /library/${entry.id}, which is the file itself, not a folder` : "you cannot open it in this reply, because tools are off";
+  const read = `read it with the read tool at /library/${entry?.id}, which is the file itself, not a folder`;
+  const where = !entry ? "you cannot open it in this reply, because tools are off"
+    : entry.attached ? `shell commands and scripts open it as ${WORKSPACE}/${entry.attached.name} (read-only; no need to copy it), or ${read}`
+    : read;
   return `[Attached file "${file.name}" (${facts}): ${where}.]`;
 }
 
@@ -107,15 +110,49 @@ function idFor(name: string, taken: Set<string>): string {
   return id;
 }
 
-export async function fileSources(dataDir: string, files: readonly AttachedFile[], library: readonly LibraryEntry[]): Promise<Map<string, FileEntry>> {
+const WORKSPACE = "/workspace";
+// why: the harness mounts no name longer than this; it leaves room for a "-2" on a long name
+const MAX_NAME_BYTES = 200;
+
+// decision: docs/decisions.md "Attached files are in the shell's workspace, read-only; the card note goes"
+function workspaceNameFor(name: string, taken: Set<string>): string {
+  const cleaned = name.replace(/[/\\\p{Cc}]/gu, "-").replace(/^[\s.-]+/u, "").trimEnd() || "file";
+  const dot = cleaned.lastIndexOf(".");
+  const extension = dot > 0 && cleaned.length - dot <= 16 ? cleaned.slice(dot) : "";
+  const stem = Array.from(cleaned.slice(0, cleaned.length - extension.length));
+  while (stem.length > 1 && Buffer.byteLength(stem.join("") + extension) > MAX_NAME_BYTES) stem.pop();
+  const base = stem.join("");
+  let shown = base + extension;
+  for (let n = 2; taken.has(shown); n++) shown = `${base}-${n}${extension}`;
+  taken.add(shown);
+  return shown;
+}
+
+// why: an empty file is a stand-in a stopped shell call left, which the attachment takes back
+async function heldNames(workspace: string): Promise<Set<string>> {
+  const names = await readdir(workspace).catch((e: unknown) => {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw e;
+  });
+  const held = new Set<string>();
+  for (const name of names) {
+    const info = await lstat(path.join(workspace, name)).catch(() => undefined);
+    if (!info?.isFile() || info.size > 0) held.add(name);
+  }
+  return held;
+}
+
+// why: earlier files are named first, so a workspace name never moves to a later file
+export async function fileSources(dataDir: string, files: readonly AttachedFile[], library: readonly LibraryEntry[], options: { workspace?: string } = {}): Promise<Map<string, FileEntry>> {
   const entries = new Map<string, FileEntry>();
   if (!files.length) return entries;
   const root = await folder(dataDir);
   const taken = new Set(library.map(s => s.id));
+  const held = options.workspace === undefined ? undefined : await heldNames(options.workspace);
   for (const file of files) {
     if (entries.has(file.path) || !FILE_PATH.test(file.path)) continue;
     const copy = path.join(root, path.basename(file.path));
-    const entry = { id: idFor(file.name, taken), kind: "file", label: file.name } as const;
+    const entry = { id: idFor(file.name, taken), kind: "file", label: file.name, ...(held ? { attached: { name: workspaceNameFor(file.name, held), path: copy } } : {}) } as const;
     entries.set(file.path, isPdf(file) ? { ...entry, ...await pdfTextCopy(copy) } : { ...entry, path: copy });
   }
   return entries;

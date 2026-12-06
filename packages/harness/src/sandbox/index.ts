@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { constants, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { lstat, open, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { canonicalPathSync } from "../paths.ts";
-import type { LibraryEntry } from "../types.ts";
+import type { AttachedInWorkspace, LibraryEntry } from "../types.ts";
 import { detachOutsideLinks, sizeWords, WORKSPACE_LIMITS, WORKSPACE_MOUNT, workspaceUsage, type WorkspaceLimits } from "../workspace.ts";
 import { isSeccompArch, lockFilter, type SeccompArch } from "./seccomp.ts";
 import { isOver, WorkspaceTally, type WorkspaceCount } from "./tally.ts";
@@ -78,11 +79,48 @@ const baseArgs = (chdir: string) => [
 // why: after the source binds so the remounts cover them; /tmp and /workspace stay writable.
 const FINAL_MOUNTS = ["--remount-ro", "/data", "--remount-ro", "/library", "--remount-ro", "/"];
 // external: bwrap mounts every --bind nosuid, and nodev unless it is a --dev-bind.
-const workspaceBind = (workspace: string) => ["--bind", workspace, WORKSPACE_MOUNT];
-const bwrapArgs = (sourceBinds: readonly string[], command: readonly string[], workspace?: string, shelves?: ShelfMounts) => [
+// why: after the workspace bind, so each attached file is mounted over its empty stand-in there
+const workspaceBind = (workspace: string, attached: readonly AttachedInWorkspace[]) => ["--bind", workspace, WORKSPACE_MOUNT,
+  ...attached.flatMap(file => ["--ro-bind", file.path, `${WORKSPACE_MOUNT}/${file.name}`])];
+const bwrapArgs = (sourceBinds: readonly string[], command: readonly string[], workspace?: string, shelves?: ShelfMounts, attached: readonly AttachedInWorkspace[] = []) => [
   ...baseArgs(workspace === undefined ? "/library" : WORKSPACE_MOUNT), ...shelves ? shelfBinds(shelves) : [], ...sourceBinds,
-  ...(workspace === undefined ? [] : workspaceBind(workspace)), ...FINAL_MOUNTS, "--", ...command,
+  ...(workspace === undefined ? [] : workspaceBind(workspace, attached)), ...FINAL_MOUNTS, "--", ...command,
 ];
+
+// why: one name part with no NUL and no leading dot, short enough for any Linux filesystem
+const isSafeAttachedName = (name: string) => /^[^/\0.][^/\0]*$/.test(name) && Buffer.byteLength(name) <= 255;
+
+// decision: docs/decisions.md "Attached files are in the shell's workspace, read-only; the card note goes"
+async function placeAttached(workspace: string, attached: readonly AttachedInWorkspace[], placed: AttachedInWorkspace[]): Promise<void> {
+  for (const file of attached) {
+    if (!isSafeAttachedName(file.name)) throw new Error("Invalid attached file name");
+    let real: string | undefined;
+    try { real = canonicalPathSync(file.path); } catch { real = undefined; }
+    if (real !== file.path) throw new Error(`${WORKSPACE_MOUNT}/${file.name}: the attached file is no longer available; attach it again`);
+    const at = path.join(workspace, file.name);
+    try {
+      await (await open(at, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o444)).close();
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw new Error(`${WORKSPACE_MOUNT}/${file.name}: could not be prepared`, { cause: e });
+      const info = await lstat(at);
+      if (!info.isFile() || info.size !== 0) continue;
+    }
+    placed.push(file);
+  }
+}
+
+async function clearAttached(workspace: string, placed: readonly AttachedInWorkspace[]): Promise<void> {
+  for (const file of placed) {
+    const at = path.join(workspace, file.name);
+    try {
+      const info = await lstat(at);
+      if (info.isFile() && info.size === 0) await unlink(at);
+    } catch {
+      // why: a stand-in already gone needs no removal; one left is used again by the next call
+      continue;
+    }
+  }
+}
 
 /**
  * A shell call's time limit when the model names none, and the most it may name. A script that
@@ -267,10 +305,13 @@ function killScope(pid: number | undefined, unit: string): void {
  * backstop. It is still a soft cap: writes already under way when the scope is killed still land
  * (decisions.md gives the measured overshoot). Without it the working directory is /library and nothing but
  * /tmp is writable. The call settles only once its scope holds no process.
+ *
+ * `attached`: with a workspace, each file is readable at /workspace/<name>, read-only.
  */
 export interface SandboxInput {
   command: string;
   sources: readonly LibraryEntry[];
+  attached?: readonly AttachedInWorkspace[];
   signal?: AbortSignal;
   timeoutMs?: number;
   outputCap?: number;
@@ -338,16 +379,19 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
   const limits = input.workspaceLimits ?? WORKSPACE_LIMITS;
   const roomKiB = workspace === undefined ? undefined : await prepareWorkspace(workspace, limits);
   input.signal?.throwIfAborted();
+  const placed: AttachedInWorkspace[] = [];
+  const clear = () => workspace === undefined ? Promise.resolve() : clearAttached(workspace, placed);
+  if (workspace !== undefined) await placeAttached(workspace, input.attached ?? [], placed).catch(async (e: unknown) => { await clear(); throw e; });
   const { shelves } = input;
   const marker = markerFd(shelves);
-  const args = bwrapArgs(binds, launch(input.command, marker, roomKiB), workspace, shelves);
+  const args = bwrapArgs(binds, launch(input.command, marker, roomKiB), workspace, shelves, placed);
   const unit = `gates-shell-${randomUUID()}`;
   // why: counted and watched before launch, so the command's first write is already heard.
   let onTallyOver: (() => void) | undefined;
   const tally = workspace === undefined ? undefined : new WorkspaceTally(workspace, limits, () => onTallyOver?.());
   tally?.recount();
-  try { input.beforeLaunch?.(); } catch (e) { tally?.close(); throw e; }
-  return new Promise((resolve, reject) => {
+  try { input.beforeLaunch?.(); } catch (e) { tally?.close(); await clear(); throw e; }
+  return new Promise<string>((resolve, reject) => {
     const child = spawnScoped(input.launcher ?? systemdRun(),[...cappedScopeArgs(unit), bwrap(), ...args], writtenFds(probe.arch, shelves), 1);
     let started = false;
     // why: read once the command has started, when systemd-run has moved itself into the scope.
@@ -421,7 +465,7 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
         now => now.over ? reject(new Error(`Shell finished, but ${overCap(limits, now, true)}\n${output}`)) : resolve(output),
         () => reject(new Error(`Shell finished, but ${UNMEASURED}\n${output}`)));
     };
-  });
+  }).finally(clear);
 }
 
 function outputCapped(cap: number, output: string, writable: boolean): string {

@@ -2326,7 +2326,9 @@ describe("attached files (chat row 3: the model reads a copy by its label, never
     const t = await r.client.call("threads.create", {});
     const sent = await sendTurn(r, { threadId: t.id, content: "what does it say?", model: MODEL, numCtx: 16384, tools: true, files: [file] });
     await r.waitFor("turn", p => p.turnId === sent.turnId && p.event.type === "done");
-    expect(seen.prompts[0]).toContain('[Attached file "Notes 2026.txt" (24 B, text/plain): read it with the read tool at /library/notes-2026-txt, which is the file itself, not a folder.]');
+    // why: only Linux runs the shell, so only there is the file also in /workspace
+    const opens = process.platform === "win32" ? "read it with" : "shell commands and scripts open it as /workspace/Notes 2026.txt (read-only; no need to copy it), or read it with";
+    expect(seen.prompts[0]).toContain(`[Attached file "Notes 2026.txt" (24 B, text/plain): ${opens} the read tool at /library/notes-2026-txt, which is the file itself, not a folder.]`);
     expect(seen.prompts[0]).not.toContain("SECRET-WORDS");
     expect(seen.results[0]).toContain("SECRET-WORDS in the file");
     // Saved as the person wrote it; the line is the model's only.

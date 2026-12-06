@@ -15,6 +15,7 @@ import { catalogModels } from "../runtime/catalog.ts";
 import { AdmitCancelled, ModelActionError, type AdmitContext, type TurnReservation } from "../runtime/load.ts";
 import type { turnSettings } from "../settings/turn.ts";
 import { threadChanged } from "../threads/sync.ts";
+import { workspaceDir } from "../workspace/dir.ts";
 import { AppError, attachError, cancelledBeforeStart, imageError, preemptedBy, refusalOf, runtimeChangedTurn } from "./errors.ts";
 import type { RunTurn, TurnOptions } from "./run-turn.ts";
 import { endedOf, type AppContext, type StartParams, type Turn, type TurnFailure } from "./turn.ts";
@@ -111,7 +112,9 @@ export function createAdmission({ deps, store, runtime, catalog, log, push, said
         sendMark("answered");
         const files = deps.dataDir ? await checkFiles(deps.dataDir, attaching, { threadId, owners: store.fileOwners() }).catch(attachError) : [];
         const wantsTools = tools ?? deps.toolsEnabled?.() ?? false;
-        const fileEntries = wantsTools && deps.dataDir ? await fileSources(deps.dataDir, [...prior.flatMap(m => m.files ?? []), ...files], deps.sources?.entries() ?? []).catch(attachError) : new Map<string, LibraryEntry>();
+        // why: only Linux runs the shell, so only there does an attachment get a workspace name
+        const shellWorkspace = process.platform === "win32" || !deps.dataDir ? {} : { workspace: workspaceDir(deps.dataDir, threadId) };
+        const fileEntries = wantsTools && deps.dataDir ? await fileSources(deps.dataDir, [...prior.flatMap(m => m.files ?? []), ...files], deps.sources?.entries() ?? [], shellWorkspace).catch(attachError) : new Map<string, LibraryEntry>();
         const withFiles = (text: string, attached: readonly AttachedFile[] | undefined) => attached?.length ? [text, ...attached.map(f => fileLine(f, fileEntries.get(f.path)))].filter(Boolean).join("\n") : text;
         const reservation = load;
         if (reservation !== undefined) {

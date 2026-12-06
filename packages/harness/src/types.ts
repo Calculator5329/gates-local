@@ -1,10 +1,17 @@
+/**
+ * `attached`: a file the person attached to the chat. The shell sees `path` (the stored copy,
+ * canonical) read-only at /workspace/`name`, a single safe file name the app chose, and write
+ * and edit refuse that name.
+ */
 export interface LibraryEntry {
   id: string;
   kind: "folder" | "file" | "sqlite";
   label: string;
   path: string;
   snapshotPath?: string;
+  attached?: AttachedInWorkspace;
 }
+export interface AttachedInWorkspace { name: string; path: string }
 export interface ToolCall { name: string; input: Record<string, unknown>; }
 /** A file in the chat's workspace: `path` relative to it with forward slashes, `bytes` its size. */
 export interface FileRef {

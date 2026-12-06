@@ -192,14 +192,22 @@ function checkRoom(usage: WorkspaceUsage, limits: WorkspaceLimits, freed: number
   if (usage.entries + newEntries > limits.entries) throw new Error(`${shown}: not written; the workspace holds ${usage.entries} files and folders, its cap is ${limits.entries}.`);
 }
 
-/** Where write and edit run, and the cap they keep. */
-export interface WorkspaceTarget { root: string; platform: NodeJS.Platform; limits: WorkspaceLimits }
+/** Where write and edit run, and the cap they keep. `attached`: names the person's attached files hold for the shell. */
+export interface WorkspaceTarget { root: string; platform: NodeJS.Platform; limits: WorkspaceLimits; attached?: ReadonlySet<string> }
 
 const ref = (shown: string, bytes: number): FileRef => ({ path: shown, bytes, kind: fileKind(shown) });
 
+// why: the shell sees an attached file at its name, so a write there would hide it or be hidden
+function ownParts(ws: WorkspaceTarget, requested: unknown): string[] {
+  const parts = workspaceParts(requested, ws.platform);
+  const [only, ...more] = parts;
+  if (only !== undefined && more.length === 0 && ws.attached?.has(only)) throw new Error(`${only}: a file the person attached, read-only; write your version under another name`);
+  return parts;
+}
+
 /** `write { path, content }`: makes or replaces a file, and any missing folders on its way. */
 export async function writeWorkspaceFile(ws: WorkspaceTarget, input: Record<string, unknown>): Promise<ToolResult> {
-  const parts = workspaceParts(input["path"], ws.platform);
+  const parts = ownParts(ws, input["path"]);
   const content = input["content"];
   if (typeof content !== "string") throw new TypeError("content must be a string");
   await checkRoot(ws.root, ws.platform);
@@ -220,7 +228,7 @@ const occurrences = (text: string, part: string) => text.split(part).length - 1;
  * both are tried without it.
  */
 export async function editWorkspaceFile(ws: WorkspaceTarget, input: Record<string, unknown>): Promise<ToolResult> {
-  const parts = workspaceParts(input["path"], ws.platform);
+  const parts = ownParts(ws, input["path"]);
   const givenOld = input["old"];
   const givenNew = input["new"];
   if (typeof givenOld !== "string" || givenOld === "") throw new TypeError("old must be a non-empty string");

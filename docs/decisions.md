@@ -1,17 +1,44 @@
 # Decisions
 
+## 2026-12-06 · Attached files are in the shell's workspace, read-only; the card note goes
+
+**Decided:**
+
+- Each file attached anywhere in the chat is readable in shell commands at
+  `/workspace/<its name>`, so a script that opens `sales.csv` finds it with no copy. It is
+  mounted read-only for each command; the workspace folder on disk never holds it, so it never
+  counts toward the workspace cap, never shows as a file card and is never in Apply. It stays at
+  `/library/<id>` for the read tool, which also accepts `/workspace/<its name>`. A PDF is there as
+  the PDF itself; the read tool still gives its text.
+- Writing to that name fails out loud and never touches the attachment: in the shell it is a
+  read-only file (writing, removing or renaming over it fails), and write and edit refuse the
+  name and say to use another. The person's file only changes when they attach a new one.
+- The name is decided when a message is sent, from every file attached in the chat so far,
+  earliest first, so a name never moves to a later file. It is the file's own name made safe
+  (slashes, backslashes and control characters become `-`; leading dots, dashes and spaces go;
+  at most 200 bytes, the extension kept; `file` if nothing is left). A name an earlier
+  attachment or a file already in the workspace holds is numbered on: the second `sales.csv`
+  is `sales-2.csv`. The attached file's line tells the model the name it got.
+- To mount over the name, each command makes an empty stand-in file there and removes it
+  after. An empty file found at the name (left by a command the app was closed during) is taken
+  back; any other file there stays the model's, and the attachment is then numbered around it.
+- The shell tool's result carries only what the command printed. A note after it saying which
+  files became cards was copied word for word into a reply by a local model; the shell tool's
+  description already says a file left in `/workspace` is shown to the person, and the step's
+  cards say which. A model's reply is never edited after the fact.
+
 ## 2026-12-06 · Files a shell command makes show as cards; Packages sizes are what the disk keeps
 
 **Decided:**
 
 - A file a shell command creates or changes in the chat's workspace shows under the reply as a
   file card, with the same Preview and Save as a file the write tool made. An image card opens
-  the picture, as a written one does. The model is told which files were shown, after the
-  command's output, and the shell tool's description says a file left in /workspace reaches the
-  person this way.
+  the picture, as a written one does. The shell tool's description says a file left in
+  /workspace reaches the person this way. (The note naming the shown files after the command's
+  output was dropped the same day; see the entry above.)
 - Only a command that finishes is looked at: one that fails or is stopped shows no cards.
 - At most eight cards per command, top-level files first, then by name. The rest are counted:
-  "+N" beside the cards, "and N more" to the model.
+  "+N" beside the cards.
 - Not shown: anything under a name starting with a dot (`.venv`, `.cache`, `.env`), and anything
   in `node_modules`, `__pycache__`, `venv` or `site-packages`, since installs and caches fill
   these as a side effect. A file whose name is not UTF-8, or holds a backslash, is skipped,

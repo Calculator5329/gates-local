@@ -64,9 +64,3 @@ export function madeFiles(before: WorkspaceSnapshot, after: WorkspaceSnapshot): 
   changed.sort(byPlace);
   return { files: changed.slice(0, MADE_FILES_SHOWN), more: Math.max(0, changed.length - MADE_FILES_SHOWN) };
 }
-
-export function madeFilesNote({ files, more }: { files: readonly FileRef[]; more: number }): string {
-  if (files.length === 0) return "";
-  const rest = more > 0 ? `, and ${more} more` : "";
-  return `\n[Shown to the person as file cards they can open and save: ${files.map(f => f.path).join(", ")}${rest}]`;
-}

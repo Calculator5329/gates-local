@@ -19,8 +19,9 @@ never shows a whisper stop, start or restart.
       *Accept:* the store syncs each unpacked folder and the record file, shown by a test with a recording fs.
 - [ ] <!-- workspace:id=work:4b7a348a-30c7-5146-b739-d905e994b57f --> The package store's abort-during-a-wait path and its failed-npm-install cleanup path each have a test.
       *Accept:* both tests watched failing with the path's code removed.
-- [ ] <!-- workspace:id=work:4c7cbce1-5b16-50ea-8b49-f6f49794f3e9 --> A script reading an attached file by its own name in /workspace finds it. Today the attachment is at `/library/<id>` in the shell, so a model's `pd.read_csv("sales.csv")` fails and it writes a copy by hand.
+- [x] <!-- workspace:id=work:4c7cbce1-5b16-50ea-8b49-f6f49794f3e9 --> A script reading an attached file by its own name in /workspace finds it. Today the attachment is at `/library/<id>` in the shell, so a model's `pd.read_csv("sales.csv")` fails and it writes a copy by hand.
       *Accept:* the real chart prompt with sales.csv attached runs its script on the first try.
+      *Done 2026-12-06:* "Attached files are in the shell's workspace, read-only; the card note goes"; six chart runs on two local models each ran the script on the first try, none red, cards for the script and the chart only.
 - [ ] <!-- workspace:id=work:8cea9d00-71e6-5760-bd81-de1e064ada30 --> The Packages sizes count file bytes; the filesystem's blocks add about 9% (1,970 MB of blocks for 1,806 MB of files with every shelf on). Decide whether "on disk" means blocks.
       *Accept:* the screen's number and `du` agree within 1%, or the decision says why not.
 

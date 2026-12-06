@@ -5,7 +5,7 @@ import { canonicalPath, containsPath, EITHER_SEPARATOR, isWindowsParent, leavesB
 import { runSandbox, SHELL_TIME_LIMITS, type ShelfMounts } from "./sandbox/index.ts";
 import { editWorkspaceFile, sizeWords, WORKSPACE_LIMITS, writeWorkspaceFile, type WorkspaceLimits, type WorkspaceTarget } from "./workspace.ts";
 import { runSnapshotQuery } from "./sql.ts";
-import { madeFiles, madeFilesNote, snapshotWorkspace } from "./made-files.ts";
+import { madeFiles, snapshotWorkspace } from "./made-files.ts";
 import { MAX_IMAGES_PER_TURN, toolDefinitions } from "./prompt.ts";
 import type { LibraryEntry, ToolCall, ToolResult } from "./types.ts";
 
@@ -64,8 +64,9 @@ export function createTools(deps: ToolsDeps) {
   const platform = deps.platform ?? process.platform;
   const queueImage = deps.image === true ? deps.queueImage : undefined;
   let imagesQueuedThisTurn = 0;
+  const attached = deps.sources.flatMap(s => s.attached ? [s.attached] : []);
   const workspace: WorkspaceTarget | undefined = deps.workspace === undefined ? undefined
-    : { root: deps.workspace, platform, limits: deps.workspaceLimits ?? WORKSPACE_LIMITS };
+    : { root: deps.workspace, platform, limits: deps.workspaceLimits ?? WORKSPACE_LIMITS, attached: new Set(attached.map(a => a.name)) };
   const files = (): WorkspaceTarget => {
     if (!workspace) throw new TypeError("This chat has no workspace; write and edit are off");
     return workspace;
@@ -97,15 +98,16 @@ export function createTools(deps: ToolsDeps) {
           const timeoutMs = integer(call.input, "timeoutMs", SHELL_TIME_LIMITS.defaultMs, SHELL_TIME_LIMITS.maxMs);
           const sandbox = () => runSandbox({
             command, sources: deps.sources, signal, timeoutMs, shelves: deps.shelves?.(),
-            ...(workspace ? { workspace: workspace.root, workspaceLimits: workspace.limits } : {}),
+            ...(workspace ? { workspace: workspace.root, workspaceLimits: workspace.limits, attached } : {}),
           });
           if (!workspace) return { output: await inTurn(signal, sandbox), summary: "Searched your library" };
           return inTurn(signal, async () => {
             const before = await snapshotWorkspace(workspace.root);
             const output = await sandbox();
             const made = madeFiles(before, await snapshotWorkspace(workspace.root));
+            // why: a note here about the cards was copied into replies; the description says it
             return {
-              output: output + madeFilesNote(made), summary: "Ran a command",
+              output, summary: "Ran a command",
               ...(made.files.length > 0 ? { files: made.files } : {}), ...(made.more > 0 ? { moreFiles: made.more } : {}),
             };
           });
@@ -196,7 +198,11 @@ function outsideLibrary(requested: string, sources: readonly LibraryEntry[], pla
 
 async function readLibrary(sources: readonly LibraryEntry[], input: Record<string, unknown>, signal: AbortSignal, realpath: Realpath, platform: NodeJS.Platform, fs: LibraryFs): Promise<ToolResult> {
   const contains = (parent: string, candidate: string) => containsPath(parent, candidate, platform);
-  const requested = text(input, "path");
+  const given = text(input, "path");
+  // why: an attached file is also at /workspace/<name> for the shell, and models read it there too
+  const attachedAt = /^\/workspace\/([^/]+)$/.exec(given)?.[1];
+  const attachedHere = attachedAt === undefined ? undefined : sources.find(s => s.attached?.name === attachedAt);
+  const requested = attachedHere ? `/library/${attachedHere.id}` : given;
   // why: small models write "<source id>/<file>" and mean that source's file
   const bare = requested.match(/^([^/\\]+)(?:\/(.*))?$/);
   const virtual = requested.match(/^\/?library\/([^/]+)(?:\/(.*))?$/) ?? (bare && sources.some(s => s.id === bare[1]) ? bare : null);

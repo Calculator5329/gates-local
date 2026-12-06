@@ -126,6 +126,24 @@ it("a file's Library id is its label in lower-case words, numbered on when the L
   expect(library.map(e => e.id)).toEqual(["notes-txt"]);
 });
 
+it("each attached file gets its own name in the workspace: the first keeps it, a taken or unsafe name is changed", async () => {
+  const dir = tmp();
+  const ws = path.join(dir, "ws");
+  mkdirSync(ws);
+  writeFileSync(path.join(ws, "notes.txt"), "the model's own file");
+  writeFileSync(path.join(ws, "left.csv"), "");
+  const names = ["sales.csv", "sales.csv", "notes.txt", "../up/x.py", ".env", "..", "left.csv", `${"é".repeat(200)}.txt`];
+  const files = await Promise.all(names.map(name => saveFile(dir, { name, type: "text/plain", data: "YQ==" })));
+  const entries = [...(await fileSources(dir, files, [], { workspace: ws })).values()];
+  expect(entries.map(e => e.attached?.name)).toEqual(["sales.csv", "sales-2.csv", "notes-2.txt", "up-x.py", "env", "file", "left.csv", `${"é".repeat(98)}.txt`]);
+  expect(entries.map(e => e.attached?.path)).toEqual(files.map(f => path.join(realpathSync(dir), f.path)));
+  expect(fileLine(files[1]!, entries[1])).toContain("/workspace/sales-2.csv");
+  // why: without a workspace (Windows, tools off) the line names only the read tool's path
+  const plain = [...(await fileSources(dir, files.slice(0, 1), [])).values()];
+  expect(plain[0]?.attached).toBeUndefined();
+  expect(fileLine(files[0]!, plain[0])).not.toContain("/workspace");
+});
+
 it("the first sweep waits the start-up delay before it removes a day-old loose copy", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
