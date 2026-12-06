@@ -156,6 +156,9 @@ export type FitVerdict = typeof FitVerdict.Type;
 /** Ollama's capability words from /api/show: completion, embedding, tools, thinking, vision, insert. */
 export const ModelCapability = S.String;
 
+export const ModelRuntimeKind = S.Literals(["ollama", "llama-server"]);
+export type ModelRuntimeKind = typeof ModelRuntimeKind.Type;
+
 /**
  * The model chat starts on, chosen by the server's pick rule
  * (apps/server/src/runtime/pick.ts). It rides on models.list and
@@ -180,6 +183,8 @@ export const ModelInfo = S.Struct({
   // external: Ollama's /api/show may or may not report a model's context length
   maxContext: S.optional(PositiveInt),
   pick: S.optional(ModelPick),
+  // why: absent means Ollama; a model file from the owner's folder runs on llama-server
+  runtime: S.optional(ModelRuntimeKind),
 });
 export type ModelInfo = typeof ModelInfo.Type;
 
@@ -730,6 +735,7 @@ const decimalControl = (key: ModelControl) => S.Finite.check(S.isBetween({ minim
 const integerControl = (key: ModelControl) => S.Int.check(S.isBetween({ minimum: MODEL_CONTROL_BOUNDS[key].min, maximum: MODEL_CONTROL_BOUNDS[key].max }));
 const ReplyLimit = S.Union([S.Literals([-2, -1]), integerControl("num_predict")]);
 const KeepAlive = S.Union([S.Literals([-1]), decimalControl("keep_alive")]);
+const StartFlags = S.Array(S.String.check(S.isMinLength(1), S.isMaxLength(512))).check(S.isMaxLength(64));
 
 /** Only supported generation overrides. Omitted fields inherit the installed model/Ollama default. */
 export const ModelSettings = S.Struct({
@@ -743,6 +749,8 @@ export const ModelSettings = S.Struct({
   num_predict: S.optional(ReplyLimit),
   // external: Ollama's keep_alive is seconds; 0 unloads at once, a negative value keeps it
   keep_alive: S.optional(KeepAlive),
+  // why: a folder model's llama-server flags, as separate arguments, never a shell line
+  flags: S.optional(StartFlags),
 });
 export type ModelSettings = typeof ModelSettings.Type;
 
@@ -756,6 +764,7 @@ export const ModelSettingsPatch = S.Struct({
   seed: S.optional(S.NullOr(integerControl("seed"))),
   num_predict: S.optional(S.NullOr(ReplyLimit)),
   keep_alive: S.optional(S.NullOr(KeepAlive)),
+  flags: S.optional(S.NullOr(StartFlags)),
 });
 export type ModelSettingsPatch = typeof ModelSettingsPatch.Type;
 
@@ -782,6 +791,8 @@ export const Settings = S.Struct({
   accent: S.optional(Accent),
   systemPrompt: S.optional(S.String),
   modelSettings: S.optional(S.Record(S.String, ModelSettings)),
+  modelFilesFolder: S.optional(S.String),
+  llamaServerPath: S.optional(S.String),
 });
 export type Settings = typeof Settings.Type;
 
@@ -804,6 +815,8 @@ export const SettingsPatch = S.Struct({
   accent: S.optional(Accent),
   systemPrompt: S.optional(S.NullOr(S.String)),
   modelSettings: S.optional(S.Null),
+  modelFilesFolder: S.optional(S.NullOr(S.String)),
+  llamaServerPath: S.optional(S.NullOr(S.String)),
 });
 export type SettingsPatch = typeof SettingsPatch.Type;
 

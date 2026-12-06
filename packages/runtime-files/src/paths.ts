@@ -68,6 +68,15 @@ export function serveLogFile(appDataDir: string): string {
   return path.join(runtimeDir(appDataDir), "ollama-serve.log");
 }
 
+/** The record of the llama-server the app started for a folder model; one at a time. */
+export function ownedLlamaFile(appDataDir: string): string {
+  return path.join(runtimeDir(appDataDir), "owned-llama-server.json");
+}
+
+export function llamaLogFile(appDataDir: string): string {
+  return path.join(runtimeDir(appDataDir), "llama-server.log");
+}
+
 /** A folder Ollama keeps models in. `hasModels`: its `manifests/` holds at least one entry. */
 export type ModelsDir = {
   path: string;

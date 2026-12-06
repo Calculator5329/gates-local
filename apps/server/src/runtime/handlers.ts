@@ -9,7 +9,7 @@ import { ModelActionError, type ModelLoader } from "./load.ts";
 import type { ModelCatalog } from "./models.ts";
 import type { PullManager } from "./pull.ts";
 import { RuntimeRefusal } from "./engine.ts";
-import { ollamaRuntime } from "./ollama-engine.ts";
+import { runtimeAt } from "./route.ts";
 
 export interface RuntimeHandlerDeps {
   readonly baseUrl: () => string | undefined;
@@ -24,7 +24,7 @@ export interface RuntimeHandlerDeps {
 
 async function deleteModel(baseUrl: string, name: string): Promise<void> {
   try {
-    await ollamaRuntime(baseUrl).remove(name);
+    await runtimeAt(baseUrl).remove(name);
   } catch (e) {
     if (e instanceof RuntimeRefusal) throw new ModelActionError("remove-failed", `Could not remove ${name}: ${e.message}`);
     throw e;

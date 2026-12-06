@@ -6,7 +6,7 @@ import { BUDGET, CASES, SHOP_ID, pageIn, toolCallOf, type AnswerCase, type Measu
 import { partsOf, scoreOf } from "./score.ts";
 import type { ShowResponse } from "../fit/ollama.ts";
 import { ChatWireError, type ModelRuntime } from "../runtime/engine.ts";
-import { ollamaRuntime } from "../runtime/ollama-engine.ts";
+import { runtimeAt } from "../runtime/route.ts";
 import { turnOf } from "./chat.ts";
 
 // why: slower than a person reads; 250 words a minute is 5.5 tokens a second, and this is twice it.
@@ -82,7 +82,7 @@ export async function measureModel(input: MeasureInput): Promise<Omit<ModelMeasu
   if (shellOnly && (windows || noDatabase)) throw new Error("The shell-only harness needs the Linux shell sandbox, and it is not on here.");
   const sources = noDatabase ? input.sources.filter((s) => s.id !== SHOP_ID) : input.sources;
 
-  const runtime = ollamaRuntime(input.baseUrl, { fetch: fetcher });
+  const runtime = runtimeAt(input.baseUrl, { fetch: fetcher });
   let show: ShowResponse;
   try {
     show = await runtime.show(input.model, input.signal);

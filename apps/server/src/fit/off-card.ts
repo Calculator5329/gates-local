@@ -1,7 +1,7 @@
 import type { TensorsResponse } from "./ollama.ts";
-import { ollamaRuntime } from "../runtime/ollama-engine.ts";
+import { runtimeAt } from "../runtime/route.ts";
 
-// external: Ollama keeps a model's input tables on the processor, so this per-layer table of gemma4's small files (about half of an E2B or E4B file) takes none of the card's memory.
+// external: Ollama and llama-server keep a model's input tables on the processor, so this per-layer table of gemma4's small files (about half of an E2B or E4B file) takes none of the card's memory.
 export const PER_LAYER_TABLE = "per_layer_token_embd.weight";
 
 const GGML_BLOCKS: Readonly<Record<string, readonly [bytes: number, values: number]>> = {
@@ -49,7 +49,7 @@ export function offCardBytes(baseUrl: string, model: string, fileDigest: string,
   const key = `${baseUrl} ${fileDigest}`;
   let bytes = asked.get(key);
   if (bytes === undefined) {
-    bytes = ollamaRuntime(baseUrl).tensors(model, signal).then(offCardBytesOf);
+    bytes = runtimeAt(baseUrl).tensors(model, signal).then(offCardBytesOf);
     asked.set(key, bytes);
     // why: a failed answer is not kept, so the next call asks again.
     bytes.catch(() => asked.delete(key));

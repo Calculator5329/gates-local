@@ -7,6 +7,7 @@ import { sendMark, sendSpan } from "../chat/send-times.ts";
 import { ollamaSettings } from "../settings/turn.ts";
 import { ChatWireError, RuntimeRefusal, type CapabilityCache, type ChatPart, type ChatRequest, type ModelRuntime, type UsageFigures } from "./engine.ts";
 import { httpGet } from "./http.ts";
+import { describe, postStream, streamLines } from "./wire.ts";
 import { GenerateResponse, PsResponse as ListedPs, TagsResponse as ListedTags, decode, parseJson } from "./schemas.ts";
 import type { LoadedModel, ModelInfo } from "./types.ts";
 
@@ -16,9 +17,7 @@ export const PRELOAD_KEEP_ALIVE = "5m";
 const PRELOAD_TIMEOUT_MS = 10 * 60_000;
 const USUAL_TIMEOUT_MS = 15_000;
 
-// external: Ollama may send a whole reply, page and all, as one stream line
-export const STREAM_LINE_LIMIT = 8 * 1024 * 1024;
-export const STREAM_LINE_TOO_LONG = "Model stream line exceeded its size limit";
+export { STREAM_LINE_LIMIT, STREAM_LINE_TOO_LONG } from "./wire.ts";
 
 export class RuntimeResponseError extends Error {
   constructor(message: string) {
@@ -57,12 +56,6 @@ const ChatChunk = S.Struct({
   error: S.optional(S.String),
 });
 const decodeChunk = S.decodeUnknownSync(ChatChunk);
-
-function describe(error: unknown): string {
-  if (!(error instanceof Error)) return String(error);
-  const cause = (error as { cause?: unknown }).cause;
-  return cause instanceof Error ? `${error.message}: ${cause.message}` : error.message;
-}
 
 export function ollamaChatBody(request: Omit<ChatRequest, "signal">): Record<string, unknown> {
   return {
@@ -144,68 +137,24 @@ export function ollamaRuntime(baseUrl: string, options: OllamaRuntimeOptions = {
   async function* chat(req: ChatRequest): AsyncGenerator<ChatPart, void, undefined> {
     const url = new URL("/api/chat", baseUrl);
     const where = { url: url.href };
-    const { signal } = req;
-    let response: Response;
     sendMark("model-request");
-    try {
-      response = await fetcher(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(ollamaChatBody(req)),
-        ...(signal ? { signal } : {}),
-      });
-    } catch (error) {
-      throw new ChatWireError("connect", `${url.href}: ${describe(error)}`, { ...where, cause: error });
-    }
-    if (!response.ok) {
-      let text = "";
-      // why: a body that cannot be read leaves the HTTP status to report the error
+    const body = await postStream(fetcher, url, ollamaChatBody(req), req.signal);
+    for await (const line of streamLines(body, where)) {
+      let parsed: typeof ChatChunk.Type;
       try {
-        text = await response.text();
-      } catch {}
-      throw new ChatWireError("http", text, { ...where, status: response.status });
-    }
-    if (!response.body) throw new ChatWireError("no-body", "HTTP 200 with no body", where);
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    try {
-      for (;;) {
-        let chunk: Awaited<ReturnType<typeof reader.read>>;
-        try {
-          chunk = await reader.read();
-        } catch (error) {
-          throw new ChatWireError("read", `stream broke: ${describe(error)}`, { ...where, cause: error });
-        }
-        if (chunk.done) buffer += decoder.decode();
-        else buffer += decoder.decode(chunk.value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = chunk.done ? "" : (lines.pop() ?? "");
-        if (buffer.length > STREAM_LINE_LIMIT || lines.some((raw) => raw.length > STREAM_LINE_LIMIT)) throw new ChatWireError("line-too-long", STREAM_LINE_TOO_LONG, where);
-        for (const raw of lines) {
-          const line = raw.trim();
-          if (line === "") continue;
-          let parsed: typeof ChatChunk.Type;
-          try {
-            parsed = decodeChunk(JSON.parse(line));
-          } catch (error) {
-            throw new ChatWireError("bad-line", `${describe(error)} in line ${JSON.stringify(line.slice(0, 200))}`, { ...where, cause: error });
-          }
-          if (parsed.error !== undefined) throw new ChatWireError("stream", parsed.error, where);
-          const { content, thinking, tool_calls: calls } = parsed.message ?? {};
-          if (content || thinking || calls?.length) yield { type: "part", ...(content ? { content } : {}), ...(thinking ? { thinking } : {}), ...(calls?.length ? { calls } : {}) };
-          if (parsed.done === true) {
-            yield { type: "done", ...(parsed.model === undefined ? {} : { model: parsed.model }), ...(parsed.done_reason === undefined ? {} : { stopReason: parsed.done_reason }), usage: usageFigures(parsed) };
-            return;
-          }
-        }
-        if (chunk.done) throw new ChatWireError("ended-early", "the stream closed without a done line", where);
+        parsed = decodeChunk(JSON.parse(line));
+      } catch (error) {
+        throw new ChatWireError("bad-line", `${describe(error)} in line ${JSON.stringify(line.slice(0, 200))}`, { ...where, cause: error });
       }
-    } finally {
-      // external: in Node, a stream reader's cancel() on an ended body does nothing
-      await reader.cancel().catch(() => undefined);
+      if (parsed.error !== undefined) throw new ChatWireError("stream", parsed.error, where);
+      const { content, thinking, tool_calls: calls } = parsed.message ?? {};
+      if (content || thinking || calls?.length) yield { type: "part", ...(content ? { content } : {}), ...(thinking ? { thinking } : {}), ...(calls?.length ? { calls } : {}) };
+      if (parsed.done === true) {
+        yield { type: "done", ...(parsed.model === undefined ? {} : { model: parsed.model }), ...(parsed.done_reason === undefined ? {} : { stopReason: parsed.done_reason }), usage: usageFigures(parsed) };
+        return;
+      }
     }
+    throw new ChatWireError("ended-early", "the stream closed without a done line", where);
   }
 
   return {

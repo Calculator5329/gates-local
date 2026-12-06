@@ -1,5 +1,5 @@
 import type { CapabilityCache } from "./engine.ts";
-import { ollamaRuntime } from "./ollama-engine.ts";
+import { runtimeAt } from "./route.ts";
 import type { ChatPick } from "./pick.ts";
 import type { Listener, LoadedModel, ModelInfo } from "./types.ts";
 
@@ -8,11 +8,11 @@ export { RuntimeResponseError, UNKNOWN_CAPABILITIES, UNREPORTED_CAPABILITIES } f
 export const capabilitiesUnknown = (m: { readonly capabilities: readonly string[] }): boolean => m.capabilities.includes("unknown");
 
 export function listModels(baseUrl: string, timeoutMs = 5000, cache?: CapabilityCache, stopped?: () => boolean): Promise<ModelInfo[]> {
-  return ollamaRuntime(baseUrl).listModels({ timeoutMs, ...(cache ? { cache } : {}), ...(stopped ? { stopped } : {}) });
+  return runtimeAt(baseUrl).listModels({ timeoutMs, ...(cache ? { cache } : {}), ...(stopped ? { stopped } : {}) });
 }
 
 export function listLoaded(baseUrl: string, timeoutMs = 5000, signal?: AbortSignal): Promise<LoadedModel[]> {
-  return ollamaRuntime(baseUrl).listLoaded({ timeoutMs, ...(signal ? { signal } : {}) });
+  return runtimeAt(baseUrl).listLoaded({ timeoutMs, ...(signal ? { signal } : {}) });
 }
 
 const key = (models: readonly ModelInfo[]) => JSON.stringify(models);

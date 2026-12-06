@@ -21,6 +21,8 @@ export const OwnedRecord = Schema.Struct({
   startedAt: Schema.Number,
   modelsDir: Schema.optional(Schema.String),
   holdsOne: Schema.optional(Schema.Boolean),
+  // why: a llama-server serves one model file; the record names it so a later run knows what it held
+  model: Schema.optional(Schema.String),
 });
 export type OwnedRecord = typeof OwnedRecord.Type;
 

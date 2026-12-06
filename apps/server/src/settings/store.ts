@@ -43,6 +43,7 @@ const StoredSettings = S.Struct({
     systemPrompt: S.optional(S.String),
     temperature: S.optional(S.Finite), top_p: S.optional(S.Finite), top_k: S.optional(S.Finite),
     repeat_penalty: S.optional(S.Finite), seed: S.optional(S.Finite), num_predict: S.optional(S.Finite), keep_alive: S.optional(S.Finite),
+    flags: S.optional(S.Array(S.String)),
   }))),
 });
 
@@ -90,8 +91,10 @@ function writeAtomic(file: string, settings: Settings, rename: (from: string, to
 const stamp = (ms: number) => new Date(ms).toISOString().replace(/[:.]/g, "-");
 
 export function applyPatch(current: Settings, patch: SettingsPatch): Settings {
-  const { defaultModel, comfyUrl, imageFolder, whisperUrl, systemPrompt, modelSettings, imageChoice, imageTool, ...rest } = { ...current };
+  const { defaultModel, comfyUrl, imageFolder, whisperUrl, systemPrompt, modelSettings, imageChoice, imageTool, modelFilesFolder, llamaServerPath, ...rest } = { ...current };
   const next: Settings = { ...rest };
+  const files = patch.modelFilesFolder === undefined ? modelFilesFolder : (patch.modelFilesFolder ?? undefined);
+  const llama = patch.llamaServerPath === undefined ? llamaServerPath : (patch.llamaServerPath ?? undefined);
   const model = patch.defaultModel === undefined ? defaultModel : (patch.defaultModel ?? undefined);
   const tool = patch.imageTool === undefined ? imageTool : (patch.imageTool ?? undefined);
   const choice = patch.imageChoice === undefined ? imageChoice : (patch.imageChoice ?? undefined);
@@ -119,6 +122,8 @@ export function applyPatch(current: Settings, patch: SettingsPatch): Settings {
     ...(patch.updateAutomatic === undefined ? {} : { updateAutomatic: patch.updateAutomatic }),
     ...(patch.freeOthers === undefined ? {} : { freeOthers: patch.freeOthers }),
     ...(patch.accent === undefined ? {} : { accent: patch.accent }),
+    ...(files === undefined ? {} : { modelFilesFolder: files }),
+    ...(llama === undefined ? {} : { llamaServerPath: llama }),
   };
 }
 

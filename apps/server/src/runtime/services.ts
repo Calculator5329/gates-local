@@ -7,7 +7,11 @@ import type { FitReport } from "../fit/types.ts";
 import { cached, procListeningPids, readGpuStatus, systemdMainPid } from "../fit/gpu-status.ts";
 import { createGpuWatcher, type GpuWatcher } from "../fit/gpu-watch.ts";
 import { answerHoldsOne } from "../fit/one-model.ts";
-import { defaultNvidiaSmi, forgetGpuReadings, readGpu } from "../fit/gpu.ts";
+import { countRunnerPid, defaultNvidiaSmi, forgetGpuReadings, readGpu } from "../fit/gpu.ts";
+import { llamaLogFile, ownedLlamaFile } from "@gates-local/runtime-files/paths";
+import { llamaRuntime } from "./llama-engine.ts";
+import { processLauncher, stopLeftover } from "./llama-process.ts";
+import { useFolderRuntime } from "./route.ts";
 import { keptRecord } from "../gpu/kept-record.ts";
 import { createMemoryOwner, type MemoryEngine, type MemoryOwner } from "../gpu/memory.ts";
 import { createGpuHandlers } from "../fit/handlers.ts";
@@ -83,6 +87,20 @@ export async function createModelServices(options: ModelServicesOptions): Promis
     systemOllamaAnswers: async () => (await probe(externalBaseUrl)).kind === "ollama",
   });
   if (settings.loadNote) log(settings.loadNote);
+
+  const llamaState = ownedLlamaFile(options.dataDir);
+  await stopLeftover(llamaState, log);
+  const runNvidiaSmi = options.fit?.runNvidiaSmi ?? defaultNvidiaSmi;
+  const folder = llamaRuntime({
+    folder: () => settings.get().modelFilesFolder,
+    binary: () => settings.get().llamaServerPath,
+    flags: (model) => settings.get().modelSettings?.[canonicalTag(model)]?.flags ?? [],
+    launch: processLauncher({ stateFile: llamaState, logFile: llamaLogFile(options.dataDir), log }),
+    vramOf: async (pid) => (await readGpu(runNvidiaSmi)).tenants.find((t) => t.pid === pid)?.usedBytes,
+    log,
+  });
+  useFolderRuntime(folder);
+  countRunnerPid(() => folder.runnerPid());
 
   // why: late-bound, since the switch is made before the downloads and the loader it calls
   let pulls: PullManager | undefined;
@@ -194,7 +212,8 @@ export async function createModelServices(options: ModelServicesOptions): Promis
   let requested = 0;
   let puttingBack = false;
   settings.onChange((next, previous) => {
-    if (next.defaultModel !== previous.defaultModel || next.defaultNumCtx !== previous.defaultNumCtx) {
+    const listChanged = next.modelFilesFolder !== previous.modelFilesFolder || next.llamaServerPath !== previous.llamaServerPath;
+    if (listChanged || next.defaultModel !== previous.defaultModel || next.defaultNumCtx !== previous.defaultNumCtx) {
       catalog.refresh({ force: true }).catch((e: unknown) => log(`model refresh failed: ${(e as Error).message}`));
     }
     if (puttingBack || next.runtimeMode === previous.runtimeMode) return;
@@ -248,12 +267,19 @@ export async function createModelServices(options: ModelServicesOptions): Promis
     memory: owner,
     bindEngine: (next) => { engine = next; },
     handlers,
-    killRuntimeNow: () => runtime.killNow(),
+    killRuntimeNow: () => {
+      folder.killNow();
+      runtime.killNow();
+    },
     async close({ stopRuntime }) {
       forgetHoldsOne();
       pulls?.stop();
       gpu.stop();
       catalog.stop();
+      // why: the app started this llama-server, so it goes with the app whatever happens to Ollama
+      await folder.stop().catch((e: unknown) => log(`llama-server stop failed: ${(e as Error).message}`));
+      useFolderRuntime(undefined);
+      countRunnerPid(() => undefined);
       if (stopRuntime) await runtime.stopIfStartedHere();
     },
   };

@@ -25,6 +25,7 @@
     "release:verify": "node scripts/release-kit.ts verify",
     "release:models": "node scripts/release-kit.ts models",
     "machine-check": "node scripts/machine-check.ts",
+    "llama-check": "node apps/server/src/runtime/llama-real-check.ts",
     "measure-models": "node scripts/measure-models.ts",
     "measure:compare": "node scripts/measure-compare.ts",
     "feature-map": "node scripts/feature-map.ts",

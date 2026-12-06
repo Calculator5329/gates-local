@@ -1,5 +1,33 @@
 # Decisions
 
+## 2026-12-05 · Model files run on one llama-server per model, started by the app
+
+**Decided:**
+
+- GGUF files in a folder chosen in Settings › Runtime show in the model picker beside
+  Ollama's models, marked with a file icon. They run on llama-server, the program named
+  in the setting beside it. A file's name, relative to the folder, is its model name.
+- The app starts one llama-server for the model it loads, with that model's context size
+  fixed at start, and stops it on unload, on a switch to another model, and when the app
+  quits. At most one runs at a time, so the one-thing-in-GPU rule and the load gate hold
+  as they do for Ollama. Its memory counts as the model's, not another program's.
+- Router mode (one llama-server that loads and unloads models itself) was tried and not
+  taken: its context size and flags are fixed when the router starts, not per model, and
+  it picked a model file the app had not asked for. A single process per model loaded in
+  6 s, held 5.3 GB for an 8 GB file at 8k context, gave every byte back on stop, and
+  replied at 117 tokens per second.
+- The app writes an ownership record for each llama-server it starts and stops only a
+  process that record names exactly. A llama-server it did not start is left alone, and so
+  is whisper.
+- A model file's extra start flags are a list of separate arguments in its model
+  settings, never a shell line, so nothing in them is run by a shell. They are not sent to
+  the model as options.
+- Chat goes through `/v1/chat/completions` with streaming. Native tool calls use the
+  model's own template (`--jinja`); a model without tool support in its template gets the
+  text tool block, as Ollama models do. Reasoning in the reply shows as thinking.
+- The llama-server program is a path the person sets. Downloading a build of llama-server
+  for them is the next step, not part of this one.
+
 ## 2026-12-05 · Files in and out of a chat
 
 **Decided:**

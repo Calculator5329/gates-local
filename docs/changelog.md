@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-05: GGUF files in a folder can be chosen and chatted with, without Ollama importing them
+
+- Models: a GGUF file had to be imported into Ollama before the app could use it, which copies it and loses its own start options. Settings › Runtime now has a Model files folder and a llama-server path. Every `.gguf` in the folder shows in the picker beside Ollama's models with a file icon; choosing one starts a llama-server for it at the chat's context size, and unloading or switching stops it and gives the memory back. Replies stream with thinking, native tool calls work, and the speed figure is read from the reply. A model file can carry its own llama-server start flags (Settings › Instructions, that model). The fit check reads the file's own header for its size and layers. The app only ever stops a llama-server it started. `pnpm llama-check` runs the whole path on a real GPU; it is not part of `pnpm verify`.
+
 ## 2026-12-05: files a chat makes show as cards, small HTML draws in the reply, and a PDF reaches the model
 
 - Chat: a file the model wrote with its tools was only a line in the work fold, with no way to open or keep it. Each one now shows under the reply as a card with its name, type and size. Preview opens markdown, text, code, images, PDF and HTML pages in a dialog (a page runs under the same lockdown as the page panel), and Save keeps a copy: the desktop app asks where through its own save dialog, a browser downloads it. In the desktop app a page or markdown file can also be saved as a PDF, printed in a hidden window that loads nothing but that page. The files come from a new server route that serves only what is inside that chat's own folder; a link, `..` or another chat's folder is refused.

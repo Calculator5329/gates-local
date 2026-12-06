@@ -10,6 +10,8 @@ import { closeTip } from "../lib/ui/ui.tsx";
 import { focusFirstOf } from "../lib/ui/kit/focus.ts";
 import { useLoad } from "../lib/ui/kit/async.ts";
 import { controlPatch, controlValues, editControl, type ControlDraft, type ControlKey } from "./instruction-draft.ts";
+import { isModelFile } from "../picker/picker-models.ts";
+import { StartFlags } from "./StartFlags.tsx";
 
 function Status({ text, error = false }: { text: string; error?: boolean }) {
   return <div className={`inst-status${error ? " act-err" : ""}`} role={error ? "alert" : "status"}>{text || "\u00a0"}</div>;
@@ -126,10 +128,11 @@ function ModelEditors({ model, name, saved, shared, locked }: { model: string; n
   return <>
     <PromptEditor value={saved.systemPrompt} inherited={shared ?? read.value?.system ?? ""} model={model} locked={locked} />
     <ReplyControls model={model} saved={saved} defaults={read.value} locked={locked} />
+    {isModelFile(model) ? <StartFlags model={model} saved={saved.flags} locked={locked} /> : null}
     <div className="grp box inst-defaults"><details><summary data-testid="settings.model-defaults.toggle">What {name} ships with</summary>
       <div className="inst-actions"><Status text={read.error ?? (read.value ? "Read only" : "Loading…")} error={read.error !== undefined} /><button type="button" className="btn ghost" data-testid="settings.model-defaults.retry" disabled={!read.error} onClick={() => setRetry(n => n + 1)}>Retry</button></div>
       <b>System prompt</b><pre className="inst-shipped" aria-label="Model system prompt">{read.value?.system || (read.value ? "No system prompt reported." : "")}</pre>
-      <b>Parameters</b><pre className="inst-shipped" aria-label="Model parameters">{read.value?.parameters || (read.value ? "No parameters reported. Ollama defaults apply." : "")}</pre>
+      <b>Parameters</b><pre className="inst-shipped" aria-label="Model parameters">{read.value?.parameters || (read.value ? `No parameters reported. ${isModelFile(model) ? "llama-server" : "Ollama"} defaults apply.` : "")}</pre>
     </details></div>
   </>;
 }

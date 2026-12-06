@@ -5,7 +5,7 @@ import type { GpuLease } from "../gpu/lease.ts";
 import { ENGINE_BUSY_NOTE, createLoadedRecord, snapshotWithout, type Handoff, type LoadedSnapshot, type MemoryOwner, type Want } from "../gpu/memory.ts";
 import { canonicalTag } from "./recommended.ts";
 import { sendMark, sendSpan } from "../chat/send-times.ts";
-import { ollamaRuntime } from "./ollama-engine.ts";
+import { runtimeAt } from "./route.ts";
 import type { LoadedModel } from "./types.ts";
 
 export { PRELOAD_KEEP_ALIVE } from "./ollama-engine.ts";
@@ -232,7 +232,7 @@ export function createModelLoader(deps: ModelLoaderDeps): ModelLoader {
       memory?.stage(want(numCtx), "loading");
       notice = openNotice(model, numCtx);
       try {
-        await ollamaRuntime(baseUrl).load(model, numCtx, signal);
+        await runtimeAt(baseUrl).load(model, numCtx, signal);
       } catch (e) {
         return finish(stopped() ?? { model, numCtx, state: "error", message: `Could not load ${model}: ${(e as Error).message}` });
       }

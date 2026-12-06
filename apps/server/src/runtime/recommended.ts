@@ -1,5 +1,6 @@
 import type { ChatModels } from "@gates-local/contracts";
 import { chatList } from "./chat-list.ts";
+import { isModelFileName } from "./model-files.ts";
 
 export interface CuratedModel {
   readonly name: string;
@@ -23,8 +24,8 @@ export function curatedModels(): readonly CuratedModel[] {
 
 export const OWN_MODEL_PURPOSE = "Installed by you";
 
-// external: Ollama names carry an implicit ":latest".
-export const canonicalTag = (name: string) => (name.includes(":") ? name : `${name}:latest`);
+// external: Ollama names carry an implicit ":latest"; a model file's name is its path and stays as it is
+export const canonicalTag = (name: string) => (name.includes(":") || isModelFileName(name) ? name : `${name}:latest`);
 
 export function curated(name: string): CuratedModel | undefined {
   const tag = canonicalTag(name);

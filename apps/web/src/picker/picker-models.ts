@@ -11,7 +11,23 @@ export const makerOf = (tag: string, makers: readonly MakerRule[] | undefined): 
 
 export const makerGroups = (makers: readonly MakerRule[] | undefined): readonly Maker[] => [...(makers ?? []).map(m => m.name), "Other"];
 
+// external: llama.cpp names a file's quantization last, as in name-Q4_K_M.gguf or name.IQ3_S.gguf
+const FILE_QUANT = /[-_.]((?:I?Q\d[\w]*)|BF16|F16|F32|MXFP4)$/i;
+
+const fileStem = (tag: string): string => (tag.split("/").at(-1) ?? tag).replace(/(-\d{5}-of-\d{5})?\.gguf$/i, "");
+
+// why: a model file in the owner's folder is named by its path, never an Ollama tag
+export const isModelFile = (tag: string): boolean => /\.gguf$/i.test(tag);
+
+export const fileQuant = (tag: string): string | undefined => FILE_QUANT.exec(fileStem(tag))?.[1];
+
+function fileLabel(tag: string): string {
+  const stem = fileStem(tag).replace(FILE_QUANT, "");
+  return stem.replaceAll(/[-_]+/g, " ").trim() || fileStem(tag);
+}
+
 export function pickerLabel(tag: string, catalogLabel?: string): string {
+  if (isModelFile(tag)) return fileLabel(tag);
   const hf = /^hf\.co\/([^/]+)\/([^:]+)/.exec(tag);
   if (hf) {
     const name = (hf[2] ?? "").replace(/[-_]GGUF$/i, "").replaceAll(/[-_]+/g, " ");
@@ -38,7 +54,7 @@ export function pickerLabels(tags: readonly string[], catalog: readonly { name: 
   for (const [tag, label] of labels) groups.set(label, [...(groups.get(label) ?? []), tag]);
   for (const [label, peers] of groups) {
     if (peers.length < 2) continue;
-    const suffixes = peers.map(tag => tag.includes(":") ? tag.slice(tag.lastIndexOf(":") + 1) : tag);
+    const suffixes = peers.map(tag => fileQuant(tag) ?? (tag.includes(":") ? tag.slice(tag.lastIndexOf(":") + 1) : tag));
     for (const [i, tag] of peers.entries()) {
       const suffix = suffixes[i];
       labels.set(tag, `${label} · ${suffix && suffixes.filter(s => s === suffix).length === 1 ? suffix : tag}`);

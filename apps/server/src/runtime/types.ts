@@ -35,6 +35,7 @@ export type ModelInfo = {
   capabilities: readonly string[];
   maxContext?: number;
   pick?: { numCtx: number; verdict?: "fits" | "spills" | "refuse" };
+  runtime?: "ollama" | "llama-server";
 };
 
 export type LoadedModel = {

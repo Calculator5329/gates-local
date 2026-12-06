@@ -5,7 +5,7 @@ import { sendTimesLine } from "../chat/send-times.ts";
 import { streamTurn, type UsageFigures } from "../chat/stream.ts";
 import { streamToolTurn } from "../chat/tools.ts";
 import type { TurnMessage } from "../chat/types.ts";
-import { ollamaRuntime } from "../runtime/ollama-engine.ts";
+import { runtimeAt } from "../runtime/route.ts";
 import type { TurnLoad } from "../runtime/load.ts";
 import type { TurnSettings } from "../settings/turn.ts";
 import { threadChanged } from "../threads/sync.ts";
@@ -18,7 +18,7 @@ async function thinkFlag(baseUrl: string, model: string, requested: boolean | un
   if (requested === undefined) return undefined;
   let capabilities: readonly string[] | undefined;
   try {
-    ({ capabilities } = await ollamaRuntime(baseUrl).show(model, signal));
+    ({ capabilities } = await runtimeAt(baseUrl).show(model, signal));
   } catch {
     return requested;
   }
@@ -149,7 +149,7 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
       }
       let systemPrompt = options.settings?.systemPrompt;
       if (systemPrompt === undefined && deps.settings !== undefined) {
-        const show = await untilHalted(ollamaRuntime(baseUrl).show(model, controller.signal));
+        const show = await untilHalted(runtimeAt(baseUrl).show(model, controller.signal));
         if (show === HALTED || turn.halted) { finish(haltedEnd(turn.halted!)); return; }
         systemPrompt = show.system ?? "";
       }

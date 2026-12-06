@@ -81,6 +81,8 @@ export function createSettings({ applyServerEvent, authority, sync, act, applyTh
     accent: "save the accent",
     systemPrompt: "save the system prompt",
     modelSettings: "reset model settings",
+    modelFilesFolder: "save the models folder",
+    llamaServerPath: "save the llama-server path",
   };
 
   function settingsPatch(_s: State, settings: Settings, first: boolean): Partial<State> {

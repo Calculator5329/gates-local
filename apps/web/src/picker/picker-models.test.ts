@@ -6,6 +6,16 @@ import { activeEntry, makerGroups, makerOf, memoryRuler, pickerEntries, pickerLa
 const chat = (name: string) => ({ name, capabilities: ["completion"] }) as never;
 
 describe("model picker presentation", () => {
+  it("names a model file by its file name, without folder, extension or quantization unless two collide", () => {
+    const a = "family/made-up-chat-7b-Q4_K_M.gguf";
+    const b = "family/made-up-chat-7b-IQ3_S.gguf";
+    expect(pickerLabel(a)).toBe("made up chat 7b");
+    expect(pickerLabel("odd.gguf")).toBe("odd");
+    expect(pickerLabel("big-Q8_0-00001-of-00003.gguf")).toBe("big");
+    const pair = pickerLabels([a, b]);
+    expect([pair.get(a), pair.get(b)]).toEqual(["made up chat 7b · Q4_K_M", "made up chat 7b · IQ3_S"]);
+  });
+
   it("keeps single names clean and falls back to a full tag when collision suffixes also match", () => {
     const a = "hf.co/someone/gemma-4-26B-A4B-it-GGUF:Q4_K_M";
     const b = a.replace(":Q4_K_M", ":Q8_0");

@@ -16,6 +16,7 @@ import { type LibraryTool, libraryToolCanUse } from "../lib/words/settings-rules
 import { COMPUTER_ONLY, Fail, Grp, Head, Na, Row, Seg2, Skel, useAct, useOutside, walk } from "../lib/ui/settings-ui.tsx";
 import { Updates } from "../updates/SettingsUpdates.tsx";
 import Instructions from "./Instructions.tsx";
+import { ModelFiles } from "./ModelFiles.tsx";
 import type { RESET_SETTINGS } from "./settings.ts";
 import { VoiceSettings } from "../voice/VoiceSettings.tsx";
 import { closeTip } from "../lib/ui/ui.tsx";
@@ -194,6 +195,7 @@ function Runtime() {
             <CopyButton text={folder} label="Copy models folder path" handle="models-folder" />
           </Row>
         )}
+        <ModelFiles />
       </Grp>
     </>
   );

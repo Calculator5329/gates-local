@@ -13,7 +13,7 @@ export function boundedModelSettings(settings: ModelSettings): ModelSettings {
     const clamped = Math.max(bounds.min, Math.min(bounds.max, value));
     numeric[key] = bounds.integer ? Math.trunc(clamped) : clamped;
   }
-  return { ...(settings.systemPrompt === undefined ? {} : { systemPrompt: settings.systemPrompt }), ...numeric };
+  return { ...(settings.systemPrompt === undefined ? {} : { systemPrompt: settings.systemPrompt }), ...(settings.flags === undefined ? {} : { flags: settings.flags }), ...numeric };
 }
 
 export function turnSettings(settings: Settings | undefined, model: string): TurnSettings {
@@ -23,6 +23,6 @@ export function turnSettings(settings: Settings | undefined, model: string): Tur
 }
 
 export function ollamaSettings(settings: TurnSettings | undefined, numCtx: number) {
-  const { systemPrompt: _prompt, keep_alive, ...options } = boundedModelSettings(settings ?? {});
+  const { systemPrompt: _prompt, flags: _flags, keep_alive, ...options } = boundedModelSettings(settings ?? {});
   return { options: { ...options, num_ctx: numCtx }, ...(keep_alive === undefined ? {} : { keep_alive }) };
 }

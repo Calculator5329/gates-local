@@ -52,6 +52,7 @@
           "HTTP",
           "Hugging Face",
           "Linux",
+          "llama.cpp",
           "Node",
           "nvidia-smi",
           "Ollama",

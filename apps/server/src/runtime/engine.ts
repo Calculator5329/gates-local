@@ -3,7 +3,7 @@ import type { PsResponse, ShowResponse, TagsResponse, TensorsResponse } from "..
 import type { TurnSettings } from "../settings/turn.ts";
 import type { LoadedModel, ModelInfo } from "./types.ts";
 
-export type RuntimeKind = "ollama";
+export type RuntimeKind = "ollama" | "llama-server";
 
 export type CapabilityCache = Map<string, { capabilities: readonly string[]; maxContext?: number }>;
 
@@ -69,4 +69,13 @@ export interface ModelRuntime {
   chat(request: ChatRequest): AsyncGenerator<ChatPart, void, undefined>;
   remove(model: string): Promise<void>;
   pull(model: string, signal: AbortSignal, onLine: (line: Record<string, unknown>) => "continue" | "done"): Promise<void>;
+}
+
+// why: folder model files run on a llama-server the app starts and stops itself
+export interface FolderRuntime extends ModelRuntime {
+  handles(model: string): boolean;
+  // why: the GPU reading counts this pid's memory as a model's, not another program's
+  runnerPid(): number | undefined;
+  stop(): Promise<void>;
+  killNow(): void;
 }

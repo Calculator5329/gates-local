@@ -106,8 +106,16 @@ const SYSTEM_APPS: readonly [RegExp, string][] = [
   [/^(Xorg|Xwayland)/i, "Desktop (X server)"],
 ];
 
-function labelFor(processName: string): Pick<GpuTenant, "label" | "role" | "unnamed" | "system"> {
+// why: the app's own llama-server holds a model; fit counts it as a runner, not another program
+let appRunnerPid: () => number | undefined = () => undefined;
+
+export function countRunnerPid(pid: () => number | undefined): void {
+  appRunnerPid = pid;
+}
+
+function labelFor(processName: string, pid: number): Pick<GpuTenant, "label" | "role" | "unnamed" | "system"> {
   const raw = processName.trim();
+  if (pid === appRunnerPid()) return { label: "llama-server", role: "ollama" };
   if (raw === "" || NO_NAME.test(raw)) return { label: "unnamed process", role: "occupant", unnamed: true };
   const base = processBasename(raw);
   if (/whisper/i.test(base)) return { label: base, role: "whisper" };
@@ -147,9 +155,10 @@ export function parseComputeApps(text: string): GpuTenant[] {
     if (!/^\d+$/.test(pidText)) continue;
     const processName = line.slice(first + 1, last).trim();
     const usedBytes = parseMib(line.slice(last + 1));
-    const named = labelFor(processName);
+    const pid = Number(pidText);
+    const named = labelFor(processName, pid);
     tenants.push({
-      pid: Number(pidText),
+      pid,
       processName,
       ...(usedBytes === undefined ? {} : { usedBytes }),
       ...named,

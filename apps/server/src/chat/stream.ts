@@ -2,7 +2,8 @@ import type { ChatErrorCode, ChatEvent, Message, TurnMessage } from "./types.ts"
 import { fitToWindow } from "./window.ts";
 import type { TurnSettings } from "../settings/turn.ts";
 import { ChatWireError, type ChatRequest, type ModelRuntime, type UsageFigures } from "../runtime/engine.ts";
-import { ollamaChatBody, ollamaRuntime } from "../runtime/ollama-engine.ts";
+import { ollamaChatBody } from "../runtime/ollama-engine.ts";
+import { runtimeAt } from "../runtime/route.ts";
 
 export { STREAM_LINE_LIMIT, STREAM_LINE_TOO_LONG, usageFigures } from "../runtime/ollama-engine.ts";
 export type { UsageFigures } from "../runtime/engine.ts";
@@ -23,7 +24,7 @@ export interface StreamTurnInput {
   onUsage?: (figures: UsageFigures) => void;
 }
 
-export const turnRuntime = (input: Pick<StreamTurnInput, "baseUrl" | "fetch">): ModelRuntime => ollamaRuntime(input.baseUrl, input.fetch ? { fetch: input.fetch } : {});
+export const turnRuntime = (input: Pick<StreamTurnInput, "baseUrl" | "fetch">): ModelRuntime => runtimeAt(input.baseUrl, input.fetch ? { fetch: input.fetch } : {});
 
 const wireMessages = (messages: readonly TurnMessage[]): ChatRequest["messages"] => messages.map(({ role, content, images }) => ({ role, content, ...(images?.length ? { images } : {}) }));
 

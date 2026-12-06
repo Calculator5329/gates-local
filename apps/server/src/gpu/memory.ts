@@ -6,7 +6,7 @@ import { sendSpan } from "../chat/send-times.ts";
 import { createFifoGate, type LoadGate } from "./gate.ts";
 import { canonicalTag } from "../runtime/recommended.ts";
 import type { LoadedModel } from "../runtime/types.ts";
-import { ollamaRuntime } from "../runtime/ollama-engine.ts";
+import { runtimeAt } from "../runtime/route.ts";
 
 export type Want = { readonly kind: "chat"; readonly model: string; readonly numCtx: number } | { readonly kind: "image"; readonly setup: string };
 
@@ -182,7 +182,7 @@ export function createMemoryOwner(deps: MemoryOwnerDeps): MemoryOwner {
   };
 
   const unload = (baseUrl: string, model: string, signal: AbortSignal): Promise<boolean> =>
-    ollamaRuntime(baseUrl, { log, ...(deps.fetch ? { fetch: deps.fetch } : {}) }).unload(model, signal);
+    runtimeAt(baseUrl, { log, ...(deps.fetch ? { fetch: deps.fetch } : {}) }).unload(model, signal);
 
   const freeNow = async (signal: AbortSignal) => {
     forgetGpuReadings();
