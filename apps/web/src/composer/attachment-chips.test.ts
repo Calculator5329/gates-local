@@ -18,8 +18,11 @@ let store: typeof import("../lib/store/store.ts");
 let drafts: typeof import("../lib/store/drafts.ts");
 let refused: typeof import("./refused-files.ts");
 let chips: typeof import("./attachment-images.tsx");
+/** The name on each chip the fake DOM was asked to scroll into view. */
+const scrolled: (string | null)[] = [];
 
 beforeAll(async () => {
+  Object.defineProperty(FakeElement.prototype, "scrollIntoView", { configurable: true, value(this: FakeElement) { scrolled.push(all((el) => el.tagName === "B", this)[0]?.textContent ?? null); } });
   doc.defaultView = win;
   Object.assign(doc, { addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -35,7 +38,7 @@ beforeAll(async () => {
   chips = await import("./attachment-images.tsx");
   root = createRoot(doc.body.appendChild(doc.createElement("div")) as unknown as Element);
 });
-afterAll(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
+afterAll(() => { act(() => root.unmount()); vi.unstubAllGlobals(); Reflect.deleteProperty(FakeElement.prototype, "scrollIntoView"); });
 beforeEach(() => { calls.settings.length = 0; });
 afterEach(() => { act(() => root.render(null)); });
 
@@ -79,6 +82,17 @@ it("a refused file's chip shows its name, its size and the short reason, has no 
   await click(remove);
   expect(chipEls()).toEqual([]);
   expect(refused.getRefused(id)).toEqual([]);
+});
+
+it("a refused file's chip has its own look, an alert where a good one has a clip, and is brought into view as it is added", () => {
+  scrolled.length = 0;
+  const id = nextChat();
+  refused.refuseFiles(id, [file({ name: "ledger.bin", short: "over 50 MB" })]);
+  showRefused(id);
+  const chip = chipEls()[0]!;
+  expect(chip.classList).toContain("refused");
+  expect(all((el) => el.tagName === "use", chip).map((u) => u.getAttribute("href"))).toEqual(["#i-alert"]);
+  expect(scrolled).toEqual(["ledger.bin"]);
 });
 
 it("the reason reaches the keyboard and screen readers as the description of both the chip's buttons, through a hidden line", () => {

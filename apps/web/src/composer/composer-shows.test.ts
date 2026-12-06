@@ -85,6 +85,37 @@ it("the context meter and the phone's options line count the last reply's prompt
   expect(menu).toContain("10.0k of 16k tokens");
 });
 
+it("the context meter's tip gives the tokens used and the window, in full", () => {
+  show({ messages: { thread: [message("q1", "user"), message("a1", "assistant", { promptTokens: 10_000, completionTokens: 480 })] } });
+  expect(tipOf(opening(composer(), "chat.composer.context-meter"))).toBe("10,480 of 16,384 tokens");
+});
+
+it("an image this model can't see is said on the note above the box, and Send's tip stays short", () => {
+  show({ models: [plain], draft: "what is this", images: ["data:image/png;base64,AAAA"] });
+  const note = words(composer().match(/<p[^>]*data-testid="chat\.composer\.notice"[\s\S]*?<\/p>/)?.[0] ?? "");
+  expect(note).toContain(`${NAME} cannot see images.`);
+  expect(tipOf(send())).toBe("This model can't see images");
+});
+
+it("a refused file names itself and why in Send's tip; two or more are counted", async () => {
+  const { refuseFiles, removeRefused, getRefused } = await import("./refused-files.ts");
+  show({ draft: "see attached" });
+  refuseFiles("thread", [{ name: "ledger.bin", size: 60 * 1024 ** 2, reason: "ledger.bin is over 50 MB, so it was not attached.", short: "over 50 MB", library: false }]);
+  try {
+    expect(tipOf(send())).toBe("Remove ledger.bin: over 50 MB");
+    refuseFiles("thread", [{ name: "photos", size: 0, folder: true, reason: "a folder", short: "add it to Library", library: true }]);
+    expect(tipOf(send())).toBe("Remove the 2 files that can't be sent");
+  } finally {
+    for (const f of getRefused("thread")) removeRefused("thread", f.id);
+  }
+});
+
+it("Attach a file says it takes images, PDFs and text files", async () => {
+  const { PlusMenu } = await import("./Composer.tsx");
+  show();
+  expect(words(renderToStaticMarkup(createElement(PlusMenu)))).toContain("Attach a fileImages, PDFs and text files, for this message");
+});
+
 it("the phone's options menu says in plain words why Thinking is off, since its row has no tooltip", () => {
   show({ models: [], model: undefined, pulls: { [TAG]: { name: TAG, state: "downloading", completedBytes: 1, totalBytes: 10 } } });
   const downloading = whole(opts(), "chat.options-menu.thinking");

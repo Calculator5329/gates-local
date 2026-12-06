@@ -87,7 +87,7 @@ const said = async (page: Page) => ({
   stage: (await live(page).locator(".lv-w").innerText()).trim(),
   waiting: await page.locator(".qt-r").evaluateAll((trays) => trays.map((r) => [r.querySelector(".qt-t")?.textContent ?? "", r.querySelector(".qt-s")?.textContent ?? ""])),
 });
-const SAID = { asked: ["alpha"], stage: "Thinking", waiting: [["beta", ""], ["gamma", "On hold"]] };
+const SAID = { asked: ["alpha"], stage: "Thinking", waiting: [["beta", ""], ["gamma", "On hold: you stopped the reply before it"]] };
 
 // Guards the reload rule: a reload and a second window read the reply and the waiting messages from the server's records, with no new word needed.
 test("a thinking reply and two waiting messages, one on hold, read the same after a reload and in a second window", async ({ page, open, context }) => {

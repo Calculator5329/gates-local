@@ -13,7 +13,7 @@ test("same-thread queue: stop holds queued words until Send now, and the stopped
   await expect(page.locator(".turn.a .md p")).toHaveCount(3);
   await sendMessage(page, "beta");
   await page.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(page.locator(".qt-r .qt-s")).toHaveText("On hold");
+  await expect(page.locator(".qt-r .qt-s")).toHaveText("On hold: you stopped the reply before it");
   expect((await state()).turns.map((t) => t.prompt)).toEqual(["alpha"]);
   await shot(page, "queue-stop-held");
   await page.locator("[data-send-now]").click();

@@ -116,7 +116,8 @@ export function Composer() {
   const hasText = useDraft(d => d.text.trim() !== "");
   const images = useDraft(d => d.images);
   const files = useDraft(d => d.files ?? NO_FILES);
-  const refused = useRefused().length;
+  const refusedFiles = useRefused();
+  const refused = refusedFiles.length;
   const replacement = useDraft(d => d.version);
   const pasting = useStore((s) => s.pasting);
   const askingNow = useStore((s) => s.asking === true);
@@ -213,13 +214,14 @@ export function Composer() {
   const unlisted = !drawing && ready && !queueable && !noModel && model !== undefined && sendableModel(models, model) === undefined;
   if (unlisted) sendTip = models === undefined ? "Reading the models…" : models.some((m) => m.name === model) ? `${name} can't chat` : `${name} isn't installed`;
   if (imageNo !== null) sendTip = "This model can't see images";
-  if (refused) sendTip = `Remove the file${refused === 1 ? "" : "s"} marked not sent`;
+  const [oneRefused] = refusedFiles;
+  if (oneRefused !== undefined) sendTip = refused === 1 ? `Remove ${oneRefused.name}: ${oneRefused.short}` : `Remove the ${refused} files that can't be sent`;
   if (pasting) sendTip = "Attaching…";
   const drawNo = !drawing ? null : images.length > 0 || files.length > 0 ? "Image takes words only" : !online ? "Gates Local isn't answering" : unset ? "Images are not set up" : pictured === undefined ? "Reading the image models…" : null;
   if (drawing && !editing && !isStreaming && !refused && !pasting) sendTip = drawNo ?? `Make image${enter}`;
   // why: the tip names the button; what Send will do first is said on the notice line
   const sendNote = freesFirst && sendTip === `Send${enter}` ? FREES_FIRST : null;
-  const shownNote = notice ?? sendNote;
+  const shownNote = notice ?? (drawing ? null : imageNo) ?? sendNote;
   const sendDisabled = drawing ? !text || drawNo !== null || refused > 0 || pasting > 0
     : (blocked && !queueable) || (!blocked && memNo) || noModel || unlisted || !text || imageNo !== null || refused > 0 || pasting > 0;
   const memRefused = !drawing && !blocked && !queueable && !noModel && !unlisted && memNo && imageNo === null && !refused && !pasting;
@@ -331,6 +333,7 @@ export function Composer() {
                 className={`meter${pct > 0.85 ? " hi" : ""}`}
                 data-testid="chat.composer.context-meter"
                 aria-label="Context used"
+                data-tip={`${used.toLocaleString("en-US")} of ${ctx.toLocaleString("en-US")} tokens`}
               >
                 <span>Context {Math.round(pct * 100)}% used</span>
               </button>
@@ -518,7 +521,14 @@ export function queueWords(q: WaitingReply, editing: boolean, first: string | un
   if (wait?.what === "download") return first === undefined && (q.model ?? model) === undefined ? "Download stopped" : AFTER_DOWNLOAD;
   if (wait?.what === "setup") return installing ? AFTER_SETUP : first !== undefined ? AFTER_DOWNLOAD : null;
   if (wait?.what === "retry") return RETRYING;
-  if (at.stage === "held") return at.held.why === "failed" ? RETRY_FAILED : at.held.why === "refused" ? HELD_FOR[at.held.code] ?? "On hold" : "On hold";
+  if (at.stage === "held") {
+    switch (at.held.why) {
+      case "failed": return RETRY_FAILED;
+      case "refused": return HELD_FOR[at.held.code] ?? "On hold";
+      case "stopped": return HELD_STOPPED;
+      case "restart": return HELD_RESTART;
+    }
+  }
   // why: Send now waits only for its own chat: the server's record says it goes next
   return elsewhere && at.stage === "queued" ? AFTER_OTHER_REPLY : null;
 }
@@ -538,6 +548,8 @@ export const EDITED_ELSEWHERE = "Being edited in another window";
 const AFTER_OTHER_REPLY = "Sends when another chat's reply ends";
 const RETRYING = "Retrying the reply before it";
 const RETRY_FAILED = "On hold: the reply before it didn't finish";
+const HELD_STOPPED = "On hold: you stopped the reply before it";
+const HELD_RESTART = "On hold: Gates Local restarted";
 const HELD_FOR: Partial<Record<string, string>> = { "wont-fit": "On hold: not enough memory", "would-stop": "On hold: another chat's reply is using the memory", "gpu-unreadable": "On hold: can't read GPU memory" };
 export const AFTER_DOWNLOAD = "Sends when the download finishes";
 export const AFTER_SETUP = "Sends when setup finishes";
@@ -873,7 +885,7 @@ export function PlusMenu() {
         <Icon id="clip" />
         <span>
           <b>Attach a file</b>
-          <small>Images, for this message</small>
+          <small>Images, PDFs and text files, for this message</small>
         </span>
       </button>
       <button

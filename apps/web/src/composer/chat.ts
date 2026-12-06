@@ -319,6 +319,19 @@ function backInBox(entry: Pick<Params<"reply.send">, "threadId" | "messageId" | 
   });
 }
 
+// why: a message too long for the context can only fail again as it is, so it comes back to be cut
+function tooLongBack(question: Message): void {
+  const draft = getDraft(question.threadId);
+  if (draft.text.includes(question.content)) return;
+  const files = [...(question.files ?? []), ...(draft.files ?? [])];
+  replaceDraft(question.threadId, {
+    text: draft.text === "" ? question.content : `${question.content}\n${draft.text}`,
+    images: [...(question.images ?? []), ...draft.images],
+    ...(files.length ? { files } : {}),
+    sendId: null,
+  });
+}
+
 const kept = (s: State, r: Reply): State["replies"] => new Map(s.replies).set(r.id, r);
 function without(s: State, id: string): State["replies"] {
   if (!s.replies.has(id)) return s.replies;
@@ -401,6 +414,16 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     if (listed && s.editingQueued === r.id && r.stage !== "editing") openEdit(r.id, r.threadId, edited?.id === r.id ? edited.text : r.text);
   }
 
+  // why: a try the server threw away keeps its words in case the next one fails before writing any
+  const earlier = new Map<string, Pick<LiveTurn, "text" | "thinking" | "tools">>();
+
+  function holdEarlier(threadId: string, id: string): void {
+    flushWords(threadId);
+    const t = getState().turns[threadId];
+    if (t?.turnId !== id || (t.text === "" && t.thinking === "" && t.tools.length === 0)) return;
+    earlier.set(id, { text: t.text, thinking: t.thinking, tools: t.tools });
+  }
+
   function givesWay(turn: LiveTurn | undefined, to: string, keepWords: boolean): void {
     if (turn === undefined || turn.turnId === to) return;
     if (keepWords) keepStoppedWords(turn);
@@ -449,7 +472,7 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     givesWay(turn, r.id, retried === undefined);
     const clock = clockOf(r);
     if (mine) {
-      if (turn.reply !== undefined && clock.attempt > turn.reply.attempt) waiting.delete(threadId);
+      if (turn.reply !== undefined && clock.attempt > turn.reply.attempt) holdEarlier(threadId, r.id);
       else if (s.threadId !== threadId || clock.stoppedAt !== undefined) flushWords(threadId);
     }
     if (question !== undefined) noteMessage(threadId, question);
@@ -487,6 +510,7 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     const s = getState();
     const turn = s.turns[threadId];
     const open = s.threadId === threadId;
+    earlier.delete(r.id);
     if (turn?.turnId !== r.id || msg === undefined) {
       applyServerEvent((st) => ({ replies: without(st, r.id), ...(st.turns[threadId]?.turnId === r.id ? { turns: withTurn(st.turns, threadId, null) } : {}) }));
       if (msg !== undefined) untrackedDone(threadId, msg);
@@ -508,8 +532,14 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
 
   function over(r: Extract<Reply, { readonly stage: "stopped" | "failed" }>, saved: readonly Message[]): void {
     const { threadId } = r;
+    const before = earlier.get(r.id);
+    earlier.delete(r.id);
     const question = r.questionId === undefined ? undefined : saved.find((m) => m.id === r.questionId);
     askedLate(r, question);
+    if (r.stage === "failed" && r.code === "context-too-small") {
+      const asked = question ?? getState().messages[threadId]?.find((m) => m.id === r.questionId);
+      if (asked !== undefined) tooLongBack(asked);
+    }
     const partial = saved.find((m) => m.role === "assistant");
     const stamp = r.stage === "stopped" && r.by.who === "person" ? (partial ?? question)?.times : undefined;
     const event: TurnFailure = stamp?.ended.reason === "failed" && stamp.why !== undefined
@@ -550,7 +580,9 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     keepQuestion(threadId, said);
     applyServerEvent((st) => {
       const at = st.turns[threadId];
-      return { replies: without(st, r.id), ...(at?.turnId === r.id ? { turns: withTurn(st.turns, threadId, reduceTurn(at, said, Date.now())) } : {}) };
+      if (at?.turnId !== r.id) return { replies: without(st, r.id) };
+      const wrote = at.text !== "" || at.thinking !== "" || at.tools.length > 0;
+      return { replies: without(st, r.id), turns: withTurn(st.turns, threadId, reduceTurn(wrote || before === undefined ? at : { ...at, ...before }, said, Date.now())) };
     });
     const ended = getState().turns[threadId];
     if (!open && ended !== undefined && ended.turnId === r.id) settle(ended);
@@ -558,6 +590,7 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
 
   function recordLeft(id: string, why: Extract<ReplyChange, { kind: "left" }>["why"]): void {
     editsHere.delete(id);
+    earlier.delete(id);
     const was = getState().replies.get(id);
     if (why === "settled" && was !== undefined && getState().editingQueued === id) {
       renewDraft(was.threadId);
@@ -1010,7 +1043,7 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     }
     const { threadId } = turn;
     if (part.type === "again") {
-      waiting.delete(threadId);
+      holdEarlier(threadId, id);
       ahead.delete(id);
       return applyServerEvent((s) => {
         const at = s.turns[threadId];

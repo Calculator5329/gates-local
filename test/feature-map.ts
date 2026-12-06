@@ -345,7 +345,7 @@ export const FEATURES: readonly Feature[] = [
     server: ["chat/attachments.ts", "chat/files.ts", "chat/pdf-text.ts", "app/handlers.ts"],
     calls: ["files.attach", "files.keep", "files.release"],
     pushes: [],
-    specs: ["attach-files.spec.ts", "files.spec.ts"],
+    specs: ["attach-files.spec.ts", "files.spec.ts", "qa-composer.spec.ts"],
     testIds: ["chat.composer.add", "chat.plus-menu.attach", "chat.attachment.file", "chat.attachment.remove-file"],
   },
   {

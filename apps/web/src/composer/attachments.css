@@ -1,0 +1,3 @@
+/* Attachment chip rules beyond the shared ones in app/styles.css: imported by attachment-images.tsx. */
+.attachment.file.refused{border-style:dashed;border-color:var(--red-fg)}
+.attachment.file.refused>.ic,.attachment.file.refused small{color:var(--red-fg)}

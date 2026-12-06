@@ -415,6 +415,35 @@ it("a reply's second attempt starts over without the first attempt's words still
   expect(getState().turns.t1?.text).toBe("second try");
 });
 
+it("a reply whose run once more fails before a word keeps the first try's words on the page, as a stopped one does", () => {
+  setState({ ...READY, view: "thread", threadId: "t1", messages: { t1: [] } });
+  chat.replyListed([]);
+  chat.recordChanged(is(starting("f1")));
+  chat.recordChanged(is(live("f1", 2)));
+  chat.onWords({ id: "f1", part: { type: "text", from: 0, text: "1\n2\n3\n" } });
+  runFrames();
+  chat.onWords({ id: "f1", part: { type: "text", from: 6, text: "4\n" } });
+  chat.onWords({ id: "f1", part: { type: "again" } });
+  chat.recordChanged(is(live("f1", 3, { try: 2, stage: "loading" })));
+  chat.recordChanged(is({ id: "f1", threadId: "t1", rev: 4, stage: "failed", at: 5, questionId: "m-f1", code: "stream-error", message: "terminated" }));
+  expect(getState().turns.t1?.text, "the failed turn shows the words written").toBe("1\n2\n3\n4\n");
+  chat.recordChanged(is(starting("next1")));
+  expect(getState().messages.t1?.find((m) => m.id === "stopped-f1")?.content, "moving on keeps them as a row").toBe("1\n2\n3\n4\n");
+});
+
+it("a message refused as too long for the context goes back in the message box, once, ahead of what is typed there", () => {
+  const question: Message = { id: "m-c1", threadId: "t1", role: "user", content: "a very long paste", createdAt: 1 };
+  setState({ ...READY, view: "thread", threadId: "t1", messages: { t1: [] } });
+  replaceDraft("t1", { text: "and a note" });
+  chat.recordChanged(is(starting("c1")));
+  const failed = { id: "c1", threadId: "t1", rev: 2, stage: "failed" as const, at: 2, questionId: "m-c1", code: "context-too-small", message: "too long" };
+  chat.recordChanged({ kind: "is", reply: failed, saved: [question] });
+  expect(getDraft("t1").text).toBe("a very long paste\nand a note");
+  expect(getDraft("t1").sendId, "a send from the box is a new message").toBeNull();
+  chat.recordChanged({ kind: "is", reply: { ...failed, rev: 3 }, saved: [question] });
+  expect(getDraft("t1").text).toBe("a very long paste\nand a note");
+});
+
 it("words that land before a reconnect's list is read follow its words so far, and the reply keeps growing", () => {
   setState({ ...READY, view: "thread", threadId: "t1" });
   chat.connected();

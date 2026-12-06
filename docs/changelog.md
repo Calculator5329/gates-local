@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-06: a refused attachment stands out, a failed reply keeps its words, and held messages say why
+
+- Attach a file: a file over 50 MB got a chip that looked like a good one, and in a strip of several files it could land out of sight while Send went grey with "Remove the file marked not sent". The refused chip now has a dashed red edge and an alert icon in place of the clip, the strip scrolls to show it, and Send's tip names it: "Remove ledger.bin: over 50 MB".
+- Attach a file: the Add menu said "Images, for this message" though PDFs and text files attach too. It now says "Images, PDFs and text files, for this message".
+- Paste: an image the chosen model can't see was said only in Send's tip. The note above the message box now says it too, with the model to pick instead.
+- Replies: when a reply failed partway, the server ran it once more, and that second try wiped the words already on screen; if it failed too, only the failure line was left. The first try's words now stay on the page under the failure line, and stay in the chat when you send the next message, as a stopped reply's do.
+- Message: a message too long for the model's context was refused after Send and left only in the thread. It now goes back in the message box, ahead of anything typed there, so you can shorten it.
+- Queue: after Stop or Send now, the messages left waiting read a bare "On hold". They now say "On hold: you stopped the reply before it", and ones held by a restart say "On hold: Gates Local restarted".
+- Context used: the meter now has a tip with the numbers, such as "10,480 of 16,384 tokens".
+
 ## 2026-12-06: the workspace cap stops a fast shell within a few MB, and a folder model's thread is quiet about Ollama
 
 - Tools: the chat workspace's 512 MiB cap was checked every 200 ms, so a shell writing fast got far past it; four writers ended up to 929 MiB over a 64 MiB test cap. The cap now follows the workspace's file-change events and stops the run within about a millisecond of passing it. The same writers now end 6 to 17 MiB over, and small files about 2 MiB over. Many processes each in the middle of one big write can still land up to about 240 MiB over, since writes already under way finish after the kill; decisions.md has the full table.

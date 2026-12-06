@@ -6,12 +6,16 @@ import { Icon } from "../lib/ui/icons.tsx";
 import { removeRefused, sizeOf, useRefused } from "./refused-files.ts";
 import { esc } from "../lib/ui/ui.tsx";
 import { releaseFiles } from "./file-holds.ts";
+import "./attachments.css";
+
+// why: the strip scrolls sideways, so a refused chip added past its edge would sit out of sight
+const bringIntoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
 export function RefusedFiles() {
   const files = useRefused();
   return files.map(f => (
-    <span className="attachment file" key={f.id}>
-      <Icon id="clip" />
+    <span className="attachment file refused" key={f.id} ref={bringIntoView}>
+      <Icon id="alert" />
       <span className="af-t"><b>{f.name}</b><small>{f.folder ? "Folder" : sizeOf(f.size)} · {f.short}</small></span>
       <span className="vh" id={`refused-${f.id}`}>{f.reason}</span>
       {f.library ? <button type="button" className="ibtn xs" data-testid="chat.attachment.refused-library" aria-label={`Add ${f.name} to your Library`} aria-describedby={`refused-${f.id}`} data-tip="Open Settings › Library" onClick={() => openSettings("library")}><Icon id="book" /></button> : null}

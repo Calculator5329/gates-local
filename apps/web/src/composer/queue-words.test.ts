@@ -32,7 +32,7 @@ it("a message that waits only for a reply in another chat says so, once, in Send
   // its own chat's reply in the way, or none anywhere: being in the queue says it
   expect(queueWords(reply, false, undefined, undefined, false, false)).toBeNull();
   // on hold it waits for Send now, and Send now waits only for its own chat
-  expect(queueWords(q({ waitFor: "reply", held: true }), false, undefined, undefined, false, true)).toBe("On hold");
+  expect(queueWords(q({ waitFor: "reply", held: true }), false, undefined, undefined, false, true)).toBe("On hold: you stopped the reply before it");
   expect(queueWords(q({ waitFor: "reply", now: true }), false, undefined, undefined, false, true)).toBeNull();
   type S = Parameters<typeof replyElsewhere>[0];
   expect(replyElsewhere({ threadId: "t1", turns: { t2: turn("t2") } } as unknown as S)).toBe(true);
@@ -40,6 +40,13 @@ it("a message that waits only for a reply in another chat says so, once, in Send
   expect(replyElsewhere({ threadId: "t1", turns: { t1: { ...turn("t1"), turnId: "another-windows" }, t2: turn("t2") } } as unknown as S), "one another window started here").toBe(false);
   expect(replyElsewhere({ threadId: "t1", turns: { t2: turn("t2", { kind: "stopped", secs: 1 }) } } as unknown as S)).toBe(false);
   expect(replyElsewhere({ threadId: "t1", turns: { t2: { ...turn("t2"), reply: { stage: "drawing" } } } } as unknown as S), "a picture is not a reply").toBe(false);
+});
+
+it("a message held after a Stop or Send now, or by a restart, says which on its row", () => {
+  const stopped = q({ waitFor: "reply", held: true });
+  expect(queueWords(stopped, false, undefined, undefined, false)).toBe("On hold: you stopped the reply before it");
+  const restart: WaitingReply = { ...stopped, stage: "held", held: { why: "restart" } };
+  expect(queueWords(restart, false, undefined, undefined, false)).toBe("On hold: Gates Local restarted");
 });
 
 it("a message waiting for a download keeps its own words whatever setup does", () => {
