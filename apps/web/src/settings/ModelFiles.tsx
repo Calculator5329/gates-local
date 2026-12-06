@@ -2,19 +2,23 @@ import { useState } from "react";
 import { folderDialog, updateSettings } from "../lib/session/index.ts";
 import { NA, useStore } from "../lib/store/store.ts";
 import { Icon } from "../lib/ui/icons.tsx";
+import { Status } from "../lib/ui/settings-controls.tsx";
 import { Row, useAct } from "../lib/ui/settings-ui.tsx";
 
 // why: two paths let the app run a folder's model files with llama-server, beside Ollama
 export function ModelFiles() {
   const settings = useStore((s) => s.settings);
   const locked = useStore((s) => s.unavailable["settings.update"] === true);
+  const set = useStore((s) => s.runtime?.modelFiles === true);
+  const count = useStore((s) => (s.models ?? []).filter((m) => m.runtime === "llama-server").length);
   const current = settings === NA ? undefined : settings;
   if (current === undefined || locked) return null;
   return (
     <>
       <PathRow
         label="Model files"
-        desc="GGUF files in this folder show in the model picker."
+        status={set ? (count > 0 ? "ok" : "warn") : undefined}
+        desc={set ? `${count === 0 ? "No" : count} GGUF ${count === 1 ? "file" : "files"} found. They run with or without Ollama.` : "GGUF files in this folder show in the model picker."}
         testId="settings.runtime.model-files"
         placeholder="Folder of .gguf files"
         saved={current.modelFilesFolder}
@@ -33,13 +37,13 @@ export function ModelFiles() {
   );
 }
 
-function PathRow(props: { label: string; desc: string; testId: string; placeholder: string; saved: string | undefined; save: (path: string | null) => Promise<string | null>; chooseTestId?: string }) {
+function PathRow(props: { label: string; status?: "ok" | "warn" | undefined; desc: string; testId: string; placeholder: string; saved: string | undefined; save: (path: string | null) => Promise<string | null>; chooseTestId?: string }) {
   const [value, setValue] = useState<string | null>(null);
   const [err, run] = useAct();
   const dialog = props.chooseTestId === undefined ? undefined : folderDialog();
   const save = async (path: string | null) => { if (await run(props.save(path))) setValue(null); };
   return (
-    <Row label={props.label} desc={props.desc} err={err}>
+    <Row label={props.status === undefined ? props.label : <Status dot={props.status}>{props.label}</Status>} desc={props.desc} err={err}>
       <input
         className="inp mono"
         data-testid={props.testId}

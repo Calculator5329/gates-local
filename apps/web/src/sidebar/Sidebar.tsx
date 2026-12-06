@@ -5,7 +5,7 @@ import { debounce } from "../lib/ui/kit/async.ts";
 import { observeBox } from "../lib/ui/kit/events.ts";
 import { requestFocus } from "../lib/ui/kit/focus.ts";
 import { useNow } from "../lib/ui/kit/now.ts";
-import { booting, rtInfo, rtOf, unread } from "../runtime/words.tsx";
+import { booting, rtInfo, unread, usableOf } from "../runtime/words.tsx";
 import { finishedInBurst, modelsIcon, settingsIcon } from "./footer-state.ts";
 import { describeModel, shortAge, when } from "../lib/words/format.ts";
 import { Icon, type IconId } from "../lib/ui/icons.tsx";
@@ -404,7 +404,7 @@ function SettingsButton() {
   const boot = useStore(booting);
   const none = useStore(unread);
   // why: before the runtime's first answer the gear claims nothing about it, past the boot bound too.
-  const info = boot || none || rtOf({ conn, runtime, settings }) === "ready" ? null : rtInfo({ conn, runtime, settings });
+  const info = boot || none || usableOf({ conn, runtime }) ? null : rtInfo({ conn, runtime, settings });
   const g = settingsIcon(info && { text: plain(info.text), dot: info.dot });
   return (
     <FootButton

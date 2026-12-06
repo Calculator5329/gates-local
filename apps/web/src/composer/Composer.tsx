@@ -6,7 +6,7 @@ import { type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObje
 import { type AttachedFile, IMAGE_COUNT_MAX, type ModelInfo } from "@gates-local/contracts";
 import { useActionPress } from "./composer-press.ts";
 import { firstModelOffer } from "../runtime/first-offer.ts";
-import { CONNECTING, PLACEHOLDER, booting, rtOf, unread } from "../runtime/words.tsx";
+import { CONNECTING, PLACEHOLDER, booting, rtOf, unread, usableOf } from "../runtime/words.tsx";
 import { openFit } from "../fit/fit-actions.ts";
 import { cardFit, fitFor, stopsChat } from "../fit/fit-table.ts";
 import { ctxFor, describeModel, k, noGpu, slowReason, timeLeft, verdictOf } from "../lib/words/format.ts";
@@ -160,7 +160,7 @@ export function Composer() {
   useScreen(threadScreen, hasText || images.length > 0 || files.length > 0);
   const primaryRef = useMemo(() => keepSendFocus(primary), []);
 
-  const ready = rt === "ready";
+  const ready = useStore(usableOf);
   const blocked = !ready;
   const queueable = early;
   const shownTag = first ?? model;
@@ -197,7 +197,7 @@ export function Composer() {
 
   const needsModel = why ?? "Download a model to start chatting";
   const placeholder = drawing && !boot && !none && rt !== "offline" ? IMAGE_PLACEHOLDER
-    : noModel && ready ? (offered ? PLACEHOLDER.ready : needsModel) : boot ? PLACEHOLDER.ready : none ? CONNECTING : PLACEHOLDER[rt];
+    : noModel && ready ? (offered ? PLACEHOLDER.ready : needsModel) : boot || ready ? PLACEHOLDER.ready : none ? CONNECTING : PLACEHOLDER[rt];
 
   const memNo = v?.k === "no" && !isStreaming && !freed && !editing;
   const enter = touch ? "" : " · Enter";
@@ -472,7 +472,7 @@ function keepSendFocus(primary: RefObject<HTMLButtonElement | null>) {
 }
 
 const idleBox = (): HTMLElement | null =>
-  rtOf(getState()) === "ready" && !isTouch() && document.activeElement === document.body ? document.getElementById("ta") : null;
+  usableOf(getState()) && !isTouch() && document.activeElement === document.body ? document.getElementById("ta") : null;
 
 // why: the message box takes the focus nobody holds, on first draw and once the runtime is ready
 function focusIdleBox(): void {
@@ -493,7 +493,7 @@ function closeCountOff(drawing: boolean): void {
 // why: started once by the entry, so a change from any path in lib/session is heard
 export function watchComposer(): () => void {
   const stops = [
-    watch((s) => rtOf(s) === "ready", (ready) => { if (ready) focusIdleBox(); }),
+    watch(usableOf, (ready) => { if (ready) focusIdleBox(); }),
     watch(stopForVoiceNow, dictateBack),
     watch(imageMode, closeCountOff),
   ];

@@ -11,7 +11,8 @@ import { countRunnerPid, defaultNvidiaSmi, forgetGpuReadings, readGpu } from "..
 import { llamaLogFile, ownedLlamaFile } from "@gates-local/runtime-files/paths";
 import { llamaRuntime } from "./llama-engine.ts";
 import { processLauncher, stopLeftover } from "./llama-process.ts";
-import { useFolderRuntime } from "./route.ts";
+import { NEEDS_OLLAMA, useFolderRuntime, useOllamaWhen } from "./route.ts";
+import { RuntimeRefusal } from "./engine.ts";
 import { keptRecord } from "../gpu/kept-record.ts";
 import { createMemoryOwner, type MemoryEngine, type MemoryOwner } from "../gpu/memory.ts";
 import { createGpuHandlers } from "../fit/handlers.ts";
@@ -106,6 +107,7 @@ export async function createModelServices(options: ModelServicesOptions): Promis
   let pulls: PullManager | undefined;
   let loader: ModelLoader | undefined;
   let engine: MemoryEngine | undefined;
+  const filesSet = () => settings.get().modelFilesFolder !== undefined && settings.get().llamaServerPath !== undefined;
   const runtime = createRuntimeSwitch({
     initialMode: settings.get().runtimeMode,
     make: (mode: RuntimeMode) => createOllamaRuntime({ appDataDir: options.dataDir, ...options.runtime, mode, stateDir: options.dataDir }),
@@ -114,8 +116,12 @@ export async function createModelServices(options: ModelServicesOptions): Promis
       await endTurnsForSwitch(loader, options.turnDrainMs ?? TURN_DRAIN_MS);
     },
     afterSwitch: () => loader?.runtimeSettled(),
+    modelFiles: filesSet,
     log,
   });
+  // why: Ollama is skipped only while it is down and a folder is set; else it is asked as before
+  const folderOnly = () => filesSet() && runtime.ollamaUrl() === undefined;
+  useOllamaWhen(() => !folderOnly());
   const catalog = createModelCatalog(() => runtime.baseUrl(), {
     minIntervalMs: MODELS_REFRESH_MIN_MS,
     pick: async (models, baseUrl) => {
@@ -178,8 +184,11 @@ export async function createModelServices(options: ModelServicesOptions): Promis
     baseUrl: () => runtime.baseUrl(),
     push: (load) => options.push("models.load", load),
     listLoaded: (url, signal) => listLoaded(url, undefined, signal),
-    fit: async (model, numCtx, baseUrl, signal) =>
-      (await planLoad({ ...options.fit, baseUrl, model, numCtx, signal, busy: loader?.busyModels() ?? [], measured: true })).report,
+    fit: async (model, numCtx, baseUrl, signal) => {
+      // why: with Ollama down its models are unlisted, so name what is missing rather than "not found"
+      if (folderOnly() && !folder.handles(model)) throw new RuntimeRefusal(NEEDS_OLLAMA);
+      return (await planLoad({ ...options.fit, baseUrl, model, numCtx, signal, busy: loader?.busyModels() ?? [], measured: true })).report;
+    },
     memory: owner,
     offer: (refused, baseUrl) => offerAfterRefusal({
       ...options.fit,
@@ -196,7 +205,8 @@ export async function createModelServices(options: ModelServicesOptions): Promis
   });
   pulls = createPullManager({
     ...(options.admit ? { admit: options.admit } : {}),
-    baseUrl: () => runtime.baseUrl(),
+    // why: downloads are Ollama's alone, so a folder-only address is no address here
+    baseUrl: () => runtime.ollamaUrl(),
     push: (p) => options.push("models.pull", p),
     sizeOf: (name, signal) => {
       const known = curated(name)?.downloadBytes;
@@ -213,6 +223,7 @@ export async function createModelServices(options: ModelServicesOptions): Promis
   let puttingBack = false;
   settings.onChange((next, previous) => {
     const listChanged = next.modelFilesFolder !== previous.modelFilesFolder || next.llamaServerPath !== previous.llamaServerPath;
+    if (listChanged) runtime.filesChanged();
     if (listChanged || next.defaultModel !== previous.defaultModel || next.defaultNumCtx !== previous.defaultNumCtx) {
       catalog.refresh({ force: true }).catch((e: unknown) => log(`model refresh failed: ${(e as Error).message}`));
     }
@@ -279,6 +290,7 @@ export async function createModelServices(options: ModelServicesOptions): Promis
       // why: the app started this llama-server, so it goes with the app whatever happens to Ollama
       await folder.stop().catch((e: unknown) => log(`llama-server stop failed: ${(e as Error).message}`));
       useFolderRuntime(undefined);
+      useOllamaWhen(undefined);
       countRunnerPid(() => undefined);
       if (stopRuntime) await runtime.stopIfStartedHere();
     },

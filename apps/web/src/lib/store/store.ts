@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { readLoadTimes } from "./load-times.ts";
+import { runtimeUsable } from "@gates-local/contracts";
 import type {
   Reply,
   BlockingTurn,
@@ -311,7 +312,7 @@ export function useStore<T>(selector: (s: State) => T): T {
 }
 
 export function chatReady(s: State): boolean {
-  return s.conn.kind === "open" && s.runtime?.state === "ready";
+  return s.conn.kind === "open" && runtimeUsable(s.runtime);
 }
 
 export function runningTurn(s: State, threadId: string | null): LiveTurn | undefined {

@@ -1,4 +1,4 @@
-import type { ChatModels } from "@gates-local/contracts";
+import { fileLabel, type ChatModels } from "@gates-local/contracts";
 import { chatList } from "./chat-list.ts";
 import { isModelFileName } from "./model-files.ts";
 
@@ -35,6 +35,7 @@ export function curated(name: string): CuratedModel | undefined {
 export function modelLabel(name: string): string {
   const known = curated(name);
   if (known) return known.label;
+  if (isModelFileName(name)) return fileLabel(name);
   const short = name.replace(/:latest$/, "");
   return short.startsWith("hf.co/") ? (short.split("/").pop() ?? short) : short;
 }

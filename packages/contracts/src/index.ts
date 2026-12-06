@@ -6,6 +6,7 @@ export * from "./sync.ts";
 export * from "./image-fit.ts";
 export * from "./fit-words.ts";
 export * from "./chat-models.ts";
+export * from "./model-files.ts";
 export * from "./pages.ts";
 export * from "./chat-files.ts";
 export * from "./workspace.ts";

@@ -1,5 +1,33 @@
 # Decisions
 
+## 2026-12-06 · A folder of model files works without Ollama
+
+**Decided:**
+
+- The app can chat when some runtime can: Ollama answers, or a models folder and a
+  llama-server are both set in Settings › Runtime. Before, every check meant "Ollama
+  answered", so with Ollama not installed, stopped, or set to an address nothing answers,
+  the picker was empty and nothing could be sent although the folder's files would run.
+- With Ollama down, the folder's models list, load, chat with tools and unload as usual.
+  Ollama's own models are not listed. Anything only Ollama does says so plainly instead of
+  failing oddly: a download says "Ollama is not running, so nothing can be downloaded", and
+  loading an Ollama model says it needs Ollama, which is not running.
+- First run: if the folder already holds a chat model, it shows the found screen headed
+  "Model files · N chat models" and chatting starts from there. With no folder set, or a
+  folder with no chat model, it shows the Ollama screen as before (install, start or
+  retry), since a first download needs Ollama.
+- Settings › Runtime names each runtime's state on its own row. The top row stays
+  Ollama's, prefixed "Ollama ·" while the folder carries the chat, and a missing Ollama
+  says "Your model files still run; downloads need Ollama". The Model files row gets its
+  own dot and says how many GGUF files it found and that they run with or without Ollama.
+  The Settings menu shows "Model files" for Runtime then, not "Not installed".
+- Installing the app's own Ollama on first run is unchanged. At a true first run no folder
+  is set yet, so there is nothing to choose between; once a folder is set and Ollama is not
+  installed, the app does not install one unasked.
+- A model file is named everywhere the way the picker names it: the file name without
+  folder, quantization or `.gguf`. The file's own header name is not read; the model list
+  carries no such field today.
+
 ## 2026-12-05 · A chat's model writes and runs code in a workspace of its own
 
 **Decided:**

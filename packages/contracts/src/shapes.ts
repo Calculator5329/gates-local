@@ -375,6 +375,8 @@ export const RuntimeStatus = S.Struct({
   modelsDir: S.optional(S.String),
   // external: OLLAMA_MAX_LOADED_MODELS=1 makes Ollama unload one model to load another
   holdsOne: S.optional(S.Boolean),
+  // why: a models folder and a llama-server are set, so folder models chat whatever Ollama's state
+  modelFiles: S.optional(S.Literal(true)),
   failure: S.optional(S.Literals(["download", "checksum", "disk", "install", "start"])),
   install: S.optional(S.Struct({
     receivedBytes: Count,
@@ -386,6 +388,10 @@ export const RuntimeStatus = S.Struct({
   })),
 });
 export type RuntimeStatus = typeof RuntimeStatus.Type;
+
+/** Whether some runtime can chat: Ollama answers, or a folder of model files has its llama-server set. */
+export const runtimeUsable = (status: Pick<RuntimeStatus, "state" | "modelFiles"> | undefined): boolean =>
+  status?.state === "ready" || status?.modelFiles === true;
 
 /**
  * A verdict in the app's words, made by the server where it judged (fit-words.ts fitWords) and

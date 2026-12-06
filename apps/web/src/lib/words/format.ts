@@ -1,4 +1,4 @@
-import { NBSP, VRAM_SAFETY_MARGIN_BYTES, gb, k, type CatalogEntry, type ContextSize, type FitReport, type FitWords, type GpuOccupant, type Message, type ModelInfo, type PullProgress, type Source } from "@gates-local/contracts";
+import { NBSP, VRAM_SAFETY_MARGIN_BYTES, fileLabel, fileQuant, gb, isModelFile, k, type CatalogEntry, type ContextSize, type FitReport, type FitWords, type GpuOccupant, type Message, type ModelInfo, type PullProgress, type Source } from "@gates-local/contracts";
 
 export { NBSP, gb, k };
 
@@ -122,7 +122,10 @@ export function slowReason(slow: { readonly inTheWay: readonly GpuOccupant[]; re
 
 const AFTER_SIZE = new Set(["abliterated", "uncensored", "instruct", "chat", "coder"]);
 
+export { fileLabel, fileQuant, isModelFile };
+
 export function friendlyName(tag: string): string {
+  if (isModelFile(tag)) return fileLabel(tag);
   const [base = tag, variant = ""] = tag.split(":");
   const parts = base.split("-");
   const head = parts[0] ?? base;

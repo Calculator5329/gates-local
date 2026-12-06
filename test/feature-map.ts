@@ -591,7 +591,7 @@ export const FEATURES: readonly Feature[] = [
     id: "model-files",
     name: "Model files",
     group: "Models",
-    what: "GGUF files in a chosen folder, listed beside Ollama's models and run on a llama-server the app starts and stops.",
+    what: "GGUF files in a chosen folder, listed beside Ollama's models and run on a llama-server the app starts and stops, with or without Ollama.",
     where: "Settings › Runtime › Model files; the files then show in the picker and Models.",
     aka: ["llama-server", "folder runtime", "GGUF"],
     window: ["settings/ModelFiles.tsx", "picker/picker-models.ts"],
@@ -599,7 +599,7 @@ export const FEATURES: readonly Feature[] = [
     packages: ["runtime-files"],
     calls: ["models.list", "settings.update"],
     pushes: ["models.changed"],
-    specs: ["model-files.spec.ts"],
+    specs: ["model-files.spec.ts", "no-ollama.spec.ts"],
     testIds: ["settings.runtime.model-files", "models.picker.file-model"],
   },
   {

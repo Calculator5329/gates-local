@@ -6,7 +6,7 @@ import type { NvidiaSmiRunner } from "../fit/types.ts";
 import { defaultSettings } from "../settings/store.ts";
 import { buildCatalog, estimateTyped, markRecommended } from "./catalog.ts";
 import { listModels } from "./models.ts";
-import { curatedModels } from "./recommended.ts";
+import { curatedModels, modelLabel } from "./recommended.ts";
 import { tierFor, tiers } from "./tiers.ts";
 
 const fitFixture = (name: string) => readFileSync(new URL(`../fit/fixtures/${name}`, import.meta.url), "utf8");
@@ -58,6 +58,11 @@ const settings = { get: () => defaultSettings("system") };
 const byName = (entries: readonly CatalogEntry[]) => new Map(entries.map((e) => [e.name, e]));
 
 describe("models.catalog", () => {
+  // Guards the label that won over the picker's name: Settings read "What folder/file.gguf ships with" (brief four-noollama, 2026-12-06).
+  it("labels a model file by the name the picker shows, not its folder path", () => {
+    expect(modelLabel("made-up/Made-Up-7B-Q4_K_M.gguf")).toBe("Made Up 7B");
+  });
+
   it("merges curated and installed models, with a fit for each and recommended from the fit", async () => {
     const s = await fakeOllama();
     const entries = await buildCatalog({

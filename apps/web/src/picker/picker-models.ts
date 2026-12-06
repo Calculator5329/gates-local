@@ -1,5 +1,5 @@
 import { VRAM_SAFETY_MARGIN_BYTES, makerIn, type CatalogEntry, type MakerRule, type ModelInfo, type PullProgress, type SuggestedList } from "@gates-local/contracts";
-import { friendlyName, type Verdict } from "../lib/words/format.ts";
+import { fileLabel, fileQuant, friendlyName, isModelFile, type Verdict } from "../lib/words/format.ts";
 import { chatModels, pendingDownload } from "../models/pick.ts";
 import { NA, type State } from "../lib/store/store.ts";
 
@@ -11,20 +11,7 @@ export const makerOf = (tag: string, makers: readonly MakerRule[] | undefined): 
 
 export const makerGroups = (makers: readonly MakerRule[] | undefined): readonly Maker[] => [...(makers ?? []).map(m => m.name), "Other"];
 
-// external: llama.cpp names a file's quantization last, as in name-Q4_K_M.gguf or name.IQ3_S.gguf
-const FILE_QUANT = /[-_.]((?:I?Q\d[\w]*)|BF16|F16|F32|MXFP4)$/i;
-
-const fileStem = (tag: string): string => (tag.split("/").at(-1) ?? tag).replace(/(-\d{5}-of-\d{5})?\.gguf$/i, "");
-
-// why: a model file in the owner's folder is named by its path, never an Ollama tag
-export const isModelFile = (tag: string): boolean => /\.gguf$/i.test(tag);
-
-export const fileQuant = (tag: string): string | undefined => FILE_QUANT.exec(fileStem(tag))?.[1];
-
-function fileLabel(tag: string): string {
-  const stem = fileStem(tag).replace(FILE_QUANT, "");
-  return stem.replaceAll(/[-_]+/g, " ").trim() || fileStem(tag);
-}
+export { fileQuant, isModelFile } from "../lib/words/format.ts";
 
 export function pickerLabel(tag: string, catalogLabel?: string): string {
   if (isModelFile(tag)) return fileLabel(tag);

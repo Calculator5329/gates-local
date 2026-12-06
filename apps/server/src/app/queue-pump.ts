@@ -1,4 +1,4 @@
-import type { Message } from "@gates-local/contracts";
+import { runtimeUsable, type Message } from "@gates-local/contracts";
 import type { Picked, Replies } from "../chat/replies.ts";
 import type { Behind } from "../chat/reply.ts";
 import { rankChatModels } from "../runtime/pick.ts";
@@ -29,7 +29,7 @@ export function createQueuePump({ replies, turns, byThread, closing, catalog, ru
     if (closing() || pumping) return;
     replies.notify();
     const best = rankChatModels(catalog.current() ?? [])[0]?.name;
-    const q = replies.pick({ chat: runtime.status().state === "ready" && best !== undefined, anyWork: turns.size > 0, busy: (threadId) => byThread.has(threadId) });
+    const q = replies.pick({ chat: runtimeUsable(runtime.status()) && best !== undefined, anyWork: turns.size > 0, busy: (threadId) => byThread.has(threadId) });
     if (q === undefined) return;
     const { words } = q;
     const asked = store.getMessage(words.messageId);

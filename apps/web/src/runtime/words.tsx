@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import type { RuntimeStatus } from "@gates-local/contracts";
+import { runtimeUsable, type RuntimeStatus } from "@gates-local/contracts";
 import { useNow } from "../lib/ui/kit/now.ts";
 import { NBSP, etaText, gb } from "../lib/words/format.ts";
 import { recheckRuntime } from "../lib/session/index.ts";
@@ -35,6 +35,8 @@ export function rtOf(s: RtSource): Rt {
   if (st === undefined) return "starting";
   return st === "wrong-service" ? "wrong" : st;
 }
+
+export const usableOf = (s: Pick<State, "conn" | "runtime">): boolean => s.conn.kind === "open" && runtimeUsable(s.runtime);
 
 export function ownCopyNote(s: RtSource): string {
   const rt = rtOf(s);

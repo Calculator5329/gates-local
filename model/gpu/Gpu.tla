@@ -137,7 +137,8 @@ Busy(m) == \E c \in replying : Want(c) = m
 
 \* apps/server/src/gpu/memory.ts chatLeaves(): of the models Ollama lists, not the wanted one, not one
 \* a reply runs on (deps.replying()), and only one the app loaded (mayAsk). While a switch is under way
-\* apps/server/src/runtime/switch.ts baseUrl() is undefined and nothing is asked.
+\* apps/server/src/runtime/switch.ts baseUrl() is undefined and nothing is asked. With Ollama down
+\* and model files set, baseUrl() is still an address so folder models route; Ollama is asked nothing.
 Askable(a) ==
   IF sw = "draining" THEN {}
   ELSE {m \in Models : mem[rt][m] = "in" /\ (a \in Chats => m # Want(a)) /\ ~Busy(m) /\ m \in ours}

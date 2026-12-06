@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-06: a folder of model files chats without Ollama, and model files are named by name
+
+- Runtime: with a models folder and a llama-server set, the app still treated Ollama as the only way to chat, so with Ollama not installed, stopped or unreachable the picker was empty and nothing could be sent. Now the folder's models list, load, chat with tools and unload whatever Ollama's state. First run shows "Model files · N chat models" when the folder holds one. Settings › Runtime shows Ollama's state and the folder's on their own rows, and a download or an Ollama model says plainly that it needs Ollama.
+- Models: Settings › Instructions showed a folder model as "What <folder>/<file>.gguf ships with". Every place that names a model file now uses the picker's name for it, the file name without folder, quantization or extension.
+
 ## 2026-12-06: models stop retrying installs, and a runtime switch keeps a model file the app's own
 
 - Tools: a model asked for a chart would run `pip install` again and again, since the shell's description never said the sandbox has no network. It now says nothing can be installed and names the programs that are there. A call that fails the same way twice gets a note saying so, and the third time ends the reply with "Stopped: `<command>` failed the same way 3 times. Ask a follow-up to try another way." Calls that differ by command or by output still run.

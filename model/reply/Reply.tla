@@ -160,7 +160,8 @@ CloseEdit(m, w) ==
 
 \* apps/server/src/app/queue-pump.ts startNext(): replies.pick(), then replies.sent() when the
 \* question is in the chat already, else replies.take(). The code takes the oldest that goes;
-\* the model lets any of them go, so it checks more orders than the code has.
+\* the model lets any of them go, so it checks more orders than the code has. pick() also waits
+\* until some runtime can chat (Ollama, or a folder of model files); the model leaves that out.
 Take(m) ==
   /\ ~ChatBusy
   /\ Goes(rec[m]) = "next" \/ (Goes(rec[m]) = "queued" /\ \A x \in Msgs : Goes(rec[x]) # "next")

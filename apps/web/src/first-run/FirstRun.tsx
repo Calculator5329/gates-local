@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import type { CatalogEntry } from "@gates-local/contracts";
 import { suggestedOf } from "../picker/picker-models.ts";
 import { recommendedEntry } from "../runtime/first-offer.ts";
-import { CONNECTING, INSTALL_TITLE, Looked, PORT_TAKEN, PORT_TAKEN_BODY, STALLED, booting, canUseOwn, failWhy, failWords, installStep, installWords, ownCopyNote, portOf, rtOf, underTitle, unread, useInstallStall } from "../runtime/words.tsx";
+import { CONNECTING, INSTALL_TITLE, Looked, PORT_TAKEN, PORT_TAKEN_BODY, STALLED, booting, canUseOwn, failWhy, failWords, installStep, installWords, ownCopyNote, portOf, rtOf, underTitle, unread, useInstallStall, usableOf } from "../runtime/words.tsx";
 import { DlButton, canCancelPull } from "../models/ModelDownloads.tsx";
 import { type Verdict, aGpu, ctxFor, describeModel, etaText, gb, k, needHow, noGpu, verdictOf } from "../lib/words/format.ts";
 import { Icon } from "../lib/ui/icons.tsx";
@@ -201,6 +201,7 @@ export function foundWords(v: Pick<Verdict, "k" | "label" | "detail"> | undefine
 
 function Found() {
   const count = useStore((s) => chatModels(s.models ?? []).length);
+  const source = useStore((s) => (s.runtime?.state === "ready" ? "Ollama" : "Model files"));
   const picked = useStore((s) => pickedModel(s.models));
   const tag = useStore((s) => s.model ?? picked?.name);
   const cpu = useStore((s) => noGpu(s.gpu));
@@ -213,7 +214,7 @@ function Found() {
       st={
         <>
           <span className={`dot ${dot}`} />
-          Ollama · {count} chat {count === 1 ? "model" : "models"}
+          {source} · {count} chat {count === 1 ? "model" : "models"}
         </>
       }
       title={words.title}
@@ -334,7 +335,9 @@ export function FirstRun() {
   const boot = useStore(booting);
   const models = useStore((s) => s.models);
   const ready = useStore(inHand);
-  const known = !boot && rt === "ready" && models !== undefined;
+  // why: an empty models folder gets Ollama's screen, since a first download needs Ollama
+  const files = useStore((s) => usableOf(s) && s.models?.some(canChat) === true);
+  const known = !boot && (rt === "ready" || files) && models !== undefined;
   // why: after this long the screen shows without the slow read; shown and left keep what it drew
   const waited = useAfter(WHOLE_WAIT_MS, known && !ready ? "wait" : null);
   const [shown, setShown] = useState(false);

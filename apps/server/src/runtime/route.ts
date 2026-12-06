@@ -1,23 +1,57 @@
-import type { FolderRuntime, ModelRuntime } from "./engine.ts";
+import { ChatWireError, RuntimeRefusal, type ChatPart, type FolderRuntime, type ModelRuntime } from "./engine.ts";
 import { ollamaRuntime, type OllamaRuntimeOptions } from "./ollama-engine.ts";
 
 // why: one per server, so a caller holding only Ollama's address still reaches folder models
 let folder: FolderRuntime | undefined;
+let ollamaUp: () => boolean = () => true;
 
 export function useFolderRuntime(runtime: FolderRuntime | undefined): void {
   folder = runtime;
 }
 
+export function useOllamaWhen(up: (() => boolean) | undefined): void {
+  ollamaUp = up ?? (() => true);
+}
+
 export const folderRuntime = (): FolderRuntime | undefined => folder;
+
+export const NEEDS_OLLAMA = "This needs Ollama, which is not running. Model files from your folder work without it.";
+
+const refuse = () => Promise.reject(new RuntimeRefusal(NEEDS_OLLAMA));
+
+// why: a generator that yields nothing, so a turn on an Ollama model fails as a closed port does
+async function* refusedChat(url: string): AsyncGenerator<ChatPart, void, undefined> {
+  yield* [];
+  throw new ChatWireError("connect", NEEDS_OLLAMA, { url });
+}
+
+// why: Ollama's side of the router while it is down: it holds nothing and refuses the rest plainly
+function noOllama(baseUrl: string): ModelRuntime {
+  return {
+    kind: "ollama",
+    baseUrl,
+    listModels: async () => [],
+    listLoaded: async () => [],
+    tags: async () => ({ models: [] }),
+    ps: async () => ({ models: [] }),
+    show: refuse,
+    tensors: refuse,
+    load: refuse,
+    unload: async () => false,
+    chat: () => refusedChat(baseUrl),
+    remove: refuse,
+    pull: refuse,
+  };
+}
 
 // why: an unreadable folder still leaves Ollama's models listed; the folder logs its own failure
 const orNone = <T>(work: Promise<T[]>): Promise<T[]> => work.catch(() => []);
 
 // why: lists join both runtimes; a call about one model goes to the runtime that holds it
 export function runtimeAt(baseUrl: string, options: OllamaRuntimeOptions = {}): ModelRuntime {
-  const ollama = ollamaRuntime(baseUrl, options);
   const files = folder;
-  if (files === undefined) return ollama;
+  if (files === undefined) return ollamaRuntime(baseUrl, options);
+  const ollama = ollamaUp() ? ollamaRuntime(baseUrl, options) : noOllama(baseUrl);
   const of = (model: string): ModelRuntime => (files.handles(model) ? files : ollama);
   return {
     kind: ollama.kind,

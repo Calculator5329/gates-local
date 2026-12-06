@@ -269,6 +269,10 @@ describe("a model's name and purpose", () => {
     expect(describeModel("gemma4:26b", catalog)).toEqual({ name: "Gemma 4 26B", purpose: "" });
     expect(describeModel("qwen3.5:9b", undefined).purpose).toBe("");
   });
+
+  it("names a model file the way the picker does, never by its folder path", () => {
+    expect(describeModel("made-up/Made-Up-7B-Q4_K_M.gguf", undefined).name).toBe("Made Up 7B");
+  });
 });
 
 describe("when a thread was last updated, in the sidebar", () => {

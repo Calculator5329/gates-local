@@ -36,6 +36,11 @@ test("a folder's model file lists in the picker, can be picked, and keeps its St
   await page.keyboard.press("Control+Comma");
   await page.getByTestId("settings.nav.open-instructions").click();
   await page.getByTestId("settings.instructions.scope-model").click();
+  // the model is named as the picker names it, never by its folder path
+  const shipsWith = page.getByTestId("settings.model-defaults.toggle");
+  await expect(shipsWith).toHaveText("What tiny chat ships with");
+  await shipsWith.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("followup-start-flags-after.png"), animations: "disabled" });
   const flags = page.getByTestId("settings.model.start-flags");
   await flags.fill("--fit off");
   await flags.press("Enter");

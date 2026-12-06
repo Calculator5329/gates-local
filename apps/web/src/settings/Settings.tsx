@@ -98,7 +98,9 @@ function Runtime() {
           : rt === "missing"
             ? runtime?.noAppCopy === true
               ? (runtime.detail ?? info.tip)
-              : "No Ollama is installed. Gates Local can install its own."
+              : runtime?.modelFiles === true
+                ? "No Ollama is installed. Your model files still run; downloads need Ollama."
+                : "No Ollama is installed. Gates Local can install its own."
             : rt === "wrong"
               ? `Something other than Ollama answers on port ${port}.`
               : <span data-why={failWhy(runtime?.detail, runtime?.failure)}>{underTitle(runtime?.detail, runtime?.failure) ?? info.tip}</span>;
@@ -116,7 +118,7 @@ function Runtime() {
     <>
       <Head title="Runtime" />
       <Grp>
-        <Row label={<Status dot={info.dot}>{stat}</Status>} desc={statD} err={err}>
+        <Row label={<Status dot={info.dot}>{runtime?.modelFiles === true && rt !== "ready" ? `Ollama · ${stat}` : stat}</Status>} desc={statD} err={err}>
           {(rt === "error" || stall.stalled) && !noRetry ? (
             <button type="button" className="btn outline" data-testid="settings.runtime.retry" onClick={() => (stall.stalled ? stall.retry() : void recheckRuntime())}>
               Retry

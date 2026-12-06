@@ -1,4 +1,4 @@
-import { type BlockingTurn, type CallOptions, type MemoryState, type MethodName, type ModelInfo, type Params, type Payload, type ResultOf, type RuntimeStatus, type SyncMetadata, type SyncRow, methodSync, pushSync } from "@gates-local/contracts";
+import { type BlockingTurn, type CallOptions, type MemoryState, type MethodName, type ModelInfo, type Params, type Payload, type ResultOf, type RuntimeStatus, type SyncMetadata, type SyncRow, methodSync, pushSync, runtimeUsable } from "@gates-local/contracts";
 import { draftHolds } from "../lib/store/drafts.ts";
 import { type ModelDecision, choosable, modelChoice as pickChoice, modelNameKey } from "./pick.ts";
 import { describeModel, k } from "../lib/words/format.ts";
@@ -52,7 +52,7 @@ export function settlePulls(pulls: State["pulls"], models: State["models"]): Sta
   return Object.fromEntries(Object.entries(pulls).filter(([name, p]) => p.state !== "done" || !installed.has(modelNameKey(name))));
 }
 
-export const answered = (runtime: Pick<RuntimeStatus, "state"> | undefined): boolean => runtime?.state === "ready";
+export const answered = (runtime: Pick<RuntimeStatus, "state" | "modelFiles"> | undefined): boolean => runtimeUsable(runtime);
 
 export function chooseModel(): void {
   setState(decided(modelChoice(getState())));
@@ -192,12 +192,12 @@ export function createModels({ applyServerEvent, call, probe, act, isNA, restore
       : call("runtime.retry", {}, landed).catch((e: unknown) => (isNA(e) ? call("runtime.status", {}, landed) : Promise.reject(e)));
     const runtime = await asked.catch(() => undefined);
     await refreshModels();
-    if (runtime?.state === "ready") void refreshCatalog();
+    if (runtimeUsable(runtime)) void refreshCatalog();
   }
 
   function runtimeChanged(runtime: Payload<"runtime.changed">): void {
       applyServerEvent({ runtime });
-      if (runtime.state === "ready") {
+      if (runtimeUsable(runtime)) {
         void refreshModels();
         void refreshCatalog();
       }

@@ -130,6 +130,7 @@ function listValue(s: State, id: Section): string {
     }
     case "runtime": {
       const rt = rtOf(s);
+      if (rt !== "ready" && rt !== "offline" && s.runtime?.modelFiles === true) return "Model files";
       return rt === "installing" ? installStep(s.runtime?.install) : rt === "error" ? failWords(s.runtime?.failure).stat : RT_WORD[rt];
     }
     case "tools":
