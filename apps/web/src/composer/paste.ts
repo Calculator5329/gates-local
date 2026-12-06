@@ -35,7 +35,7 @@ export function pasteKind(paths: readonly string[], files: readonly Pick<File, "
 export function imageReason(models: readonly ModelInfo[] | undefined, model: string | undefined, images: readonly string[], label: (tag: string) => string = tag => tag): string | null {
   if (!images.length || models?.find(m => m.name === model)?.capabilities?.includes("vision")) return null;
   const other = models?.find(m => m.capabilities?.includes("vision"));
-  return `${model === undefined ? "The selected model" : label(model)} cannot see images. ${other ? `Pick ${label(other.name)}, which reads images` : "Download a model that reads images"}, or remove the attachments.`;
+  return `${model === undefined ? "The selected model" : label(model)} cannot see images. ${other ? `Pick ${label(other.name)}, which reads images` : "Download a model that reads images"}, or remove the images.`;
 }
 
 const readImage = (file: File): Promise<string> => new Promise((resolve, reject) => {

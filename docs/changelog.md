@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-06: maths in bold or italic text reads like the rest, and the QA pass's leftovers are on the roadmap
+
+- Replies: a lemma in italics or bold still showed its maths with the dollar signs ("*If $p \mid ab$ then...*"), while the same maths in plain text was drawn as code. Bold and italic now hold inline maths, code and links like any other text, so a heading like "**Step 1: call `square(n)`**" shows its code too, in replies and thoughts.
+- Settings › Tools: with nothing in the Library, Run commands read "Library empty" in grey, though commands have run in the chat's own folder without a Library since 2026-11-14. It now reads Ready, and its row no longer sends you to the Library.
+- Composer: a model that can't see images said "remove the attachments", which reads as dropping a PDF too. It now says "remove the images".
+- Settings › Runtime: with no Ollama and a model folder just saved, the status said "the model folder is empty" while the Model files row below was still looking, and four files turned up a second later. The status now says only that no Ollama is installed; the Model files row is the one place that says what the folder holds.
+- Roadmap: what the five-tester QA pass left open (typeset maths, paging big files, PDF facts on the chip, Unload on Models, interrupted downloads, Library reads by handle, a reply cut by a dead runner, file text marked as data, fit tips, the Instructions design round, Regenerate's second copy, the Ollama-missing start screen) and the fix lanes' own leftovers are now dated items under slice 1.
+
 ## 2026-12-06: wide tables scroll whole, Models at 720 keeps names, and small looks from QA
 
 - Replies: a table wider than the reply was squeezed into the column on a desktop, with words cut inside ("Tom / at / o") and rows five lines tall. At any width it now scrolls sideways in its own box, every word stays whole, and a column of longer text keeps room for a few words a line. The side with more to show fades, on a desktop too, so you can tell more columns are there.

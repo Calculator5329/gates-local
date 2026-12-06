@@ -127,7 +127,7 @@ export function createAdmission({ deps, store, runtime, catalog, log, push, said
         if (baseUrl === undefined) throw notReady();
         const show = images.length || prior.some(m => m.images?.length) ? await runtimeAt(baseUrl).show(model, turn.controller.signal) : undefined;
         const vision = show?.capabilities?.includes("vision") === true;
-        if (images.length && !vision) throw new AppError("image-input", `${model} cannot see images. Pick a model that reads images, or remove the attachments.`);
+        if (images.length && !vision) throw new AppError("image-input", `${model} cannot see images. Pick a model that reads images, or remove the images.`);
         if (images.length && deps.dataDir === undefined) throw new AppError("image-input", "Image storage is not available.");
         const turnSignal = turn.controller.signal;
         let held: readonly OtherHolder[] | undefined;

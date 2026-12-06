@@ -100,7 +100,7 @@ function Runtime() {
             ? runtime?.noAppCopy === true
               ? (runtime.detail ?? info.tip)
               : runtime?.modelFiles === true
-                ? fileModels ? "No Ollama is installed. Your model files still run; downloads need Ollama." : "No Ollama is installed, and the model folder is empty."
+                ? fileModels ? "No Ollama is installed. Your model files still run; downloads need Ollama." : "No Ollama is installed."
                 : "No Ollama is installed. Gates Local can install its own."
             : rt === "wrong"
               ? `Something other than Ollama answers on port ${port}.`
@@ -243,13 +243,13 @@ function libraryTool(on: boolean, sources: readonly Source[] | "na" | undefined,
   return { ...(libraryToolCanUse(tool, sources) ? { word: "Ready", dot: "ok" } : quiet(sources.length === 0 ? "Library empty" : missing)), go: () => openSettings("library") };
 }
 
-function runTool(on: boolean, sources: readonly Source[] | "na" | undefined, shell: ShellStatus | "na" | undefined): ToolState {
+// why: commands run in the chat's own folder, so an empty Library does not stop them
+function runTool(on: boolean, shell: ShellStatus | "na" | undefined): ToolState {
   if (!on) return quiet("Turned off");
   if (shell === undefined) return { word: "Checking", dot: "run" };
   if (shell === NA) return quiet("Not available");
   if (shell.state === "off") return quiet(shell.word ?? "Not available");
-  const state = libraryTool(on, sources, "run", "Library empty");
-  return shell.word !== undefined && state.word === "Ready" ? { ...state, word: shell.word, dot: "warn" } : state;
+  return shell.word !== undefined ? { word: shell.word, dot: "warn" } : { word: "Ready", dot: "ok" };
 }
 
 function Tools() {
@@ -285,7 +285,7 @@ function Tools() {
         {windows ? (
           <ToolRow tool="query" name="Query databases" desc="Looks things up in a copy of the SQLite databases in your Library." state={libraryTool(on, sources, "query", "No databases")} />
         ) : (
-          <ToolRow tool="run" name="Run commands" desc="Runs Linux commands in this chat's folder, in a sandbox that sees your Library read-only, with no home folder and no network." state={runTool(on, sources, shell)} />
+          <ToolRow tool="run" name="Run commands" desc="Runs Linux commands in this chat's folder, in a sandbox that sees your Library read-only, with no home folder and no network." state={runTool(on, shell)} />
         )}
         <div className={`srow tool${imageWhy === null ? "" : " dim"}`} data-tool="images">
           <span className="sl">

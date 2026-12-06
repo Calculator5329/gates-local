@@ -84,10 +84,11 @@ describe("Tools", () => {
     expect(tool(render("tools", { sources: "na", shellStatus: shellReady }), "Read files")).toEqual({ word: "Not available", dot: "off" });
   });
 
-  it("an empty Library reads Library empty on every row, whatever each tool lacks otherwise", () => {
+  it("an empty Library reads Library empty on the Library rows; Run commands works in the chat's folder without one", () => {
     const html = render("tools", { sources: [], shellStatus: shellReady });
     expect(tool(html, "Read files").word).toBe("Library empty");
-    expect(tool(html, "Run commands").word).toBe("Library empty");
+    expect(tool(html, "Run commands")).toEqual({ word: "Ready", dot: "ok" });
+    expect(tool(render("tools", { sources: [], shellStatus: { state: "ready", word: "No sqlite3" } }), "Run commands")).toEqual({ word: "No sqlite3", dot: "warn" });
     vi.stubGlobal("navigator", { userAgent: WINDOWS });
     expect(tool(render("tools", { sources: [] }), "Query databases").word).toBe("Library empty");
     // a Library with only a database: the file tool's own missing word

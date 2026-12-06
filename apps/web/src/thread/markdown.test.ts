@@ -240,6 +240,12 @@ describe("what a reply's markdown draws", () => {
     expect(html("\\[\nE = mc^2\n\\]")).toContain('<div class="math" data-testid="chat.markdown.math"><code>E = mc^2</code></div>');
     expect(html("Inline $17 \\times 23 = 391$ and \\(a+b\\).")).toContain("Inline <code>17 \\times 23 = 391</code> and <code>a+b</code>.");
     expect(html("It costs $5 and $10 today.")).toContain("<p>It costs $5 and $10 today.</p>");
+    expect(html("**Lemma 1.** *If $p \\mid ab$ then $p \\mid a$.*"), "maths inside bold and italic too").toContain(
+      "<strong>Lemma 1.</strong> <em>If <code>p \\mid ab</code> then <code>p \\mid a</code>.</em>",
+    );
+    expect(html("**Step 1: call `square(n)`**"), "and code inside bold").toContain("<strong>Step 1: call <code>square(n)</code></strong>");
+    const thought = renderToStaticMarkup(createElement(Markdown, { text: "So the area is\n$$A = \\pi r^2$$\nthen double it.", thought: true }));
+    expect(thought, "a thought sets maths apart the same way").toContain('<div class="math" data-testid="chat.markdown.math"><code>A = \\pi r^2</code></div>');
     expect(html("Broken:\n$$\\frac{1}{", false), "an unclosed block in a finished reply stays its own text").toContain("<p>Broken:\n$$\\frac{1}{</p>");
   });
 

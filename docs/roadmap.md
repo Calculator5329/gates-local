@@ -7,6 +7,49 @@ never shows a whisper stop, start or restart.
 
 ## Now: slice 1, desktop chat and models
 
+*2026-12-06, left over from the five-tester QA pass (fixes landed 2813ef55 to 21ba1a3d):*
+
+- [ ] <!-- workspace:id=work:71a2707b-661f-5c33-9e8a-29e255b99784 --> Maths in a reply is typeset (KaTeX bundled in the app, loaded only when a reply has maths). Waits on a decision; today `$$` blocks are set apart as text.
+      *Accept:* display and inline maths drawn typeset in a reply and a thought, with no maths code loaded for a reply without maths.
+- [ ] <!-- workspace:id=work:7aa19bac-18a2-5ec2-89fe-3b2019df5456 --> The model can search or page a big attached file instead of reading its first 50,000 bytes.
+      *Accept:* a question about the end of a 2 MB file is answered from the end of it.
+- [ ] <!-- workspace:id=work:4c3b832c-ec8c-56a2-b17b-4644e2d3af26 --> An attached PDF's chip says its page count, and "no text" for a scan (needs the facts on AttachedFile).
+      *Accept:* a scanned PDF's chip says it has no text before Send.
+- [ ] <!-- workspace:id=work:764052d7-db43-597f-be9b-f91c8c7541b1 --> Models shows which model is loaded and can unload it.
+      *Accept:* a loaded model's row is marked, and Unload frees the card as nvidia-smi shows.
+- [ ] <!-- workspace:id=work:5536dfb6-ceb1-5e2b-be5a-eea75281f2ae --> A download interrupted by a restart is named on the next start, with Download again.
+      *Accept:* restart mid-download, and the row says it was interrupted and offers Download again.
+- [ ] <!-- workspace:id=work:6b708500-0cab-52b6-8887-362f23daf716 --> Library reads open by handle from the source root, so a folder swapped for a link mid-read cannot leave the Library.
+      *Accept:* a test that swaps a parent folder for a link between the path check and the open, and the read refuses.
+- [ ] <!-- workspace:id=work:989d36d4-4aea-5fe4-ba65-288978d7e31e --> A reply cut off because the model process died keeps its words on disk, says the model stopped, and is not retried against the dead process (`apps/server/src/chat/reply.ts`, `replies.ts`).
+      *Accept:* kill the runner mid-reply, reload, and the words and a true reason are there.
+- [ ] <!-- workspace:id=work:12ab47e9-7d1d-533c-98ff-ce6b229c24cc --> Stopping the Gates Local server mid-reply, just after a cold model restart, once left the thread with the question and no reply row at all (1 of 2 runs; the other kept its words). Cause unknown.
+      *Accept:* a repeatable journey that stops the server mid-reply ten times and keeps the streamed words every time.
+- [ ] <!-- workspace:id=work:7138bd00-d28c-5334-bef0-0a5e33bde988 --> File and tool text reaches the model marked as data, not instructions. Waits on a decision.
+      *Accept:* a planted instruction in a Library file is quoted back, not followed, by the small test model.
+- [ ] <!-- workspace:id=work:1f81e0f5-ddc2-5076-861b-48d9b260f562 --> Fit tooltips are one line, and programs holding under 0.1 GB are not listed. Walk it on a quiet card first.
+      *Accept:* a screenshot of the fit tip on a quiet card.
+- [ ] <!-- workspace:id=work:3bf32f82-2750-5b66-80a8-b4068d503c2d --> The Instructions page gets its design round: nine Reset buttons, a native disclosure triangle, and a switch left of its label.
+      *Accept:* one layout picked from mockups, then built.
+- [ ] <!-- workspace:id=work:7581c62f-eb69-52c6-830a-31a4129d3caa --> Regenerate and Edit after a finished reply stop leaving a second copy of the question. Waits on a decision.
+      *Accept:* Regenerate after a finished reply leaves one question and one answer in the stored thread.
+- [ ] <!-- workspace:id=work:bc7526f6-f813-5b19-808b-222698634aae --> The Ollama-missing start screen names a folder of model files as the other way to start.
+      *Accept:* the absent-Ollama first screen offers the folder route.
+- [ ] <!-- workspace:id=work:2d09ce4d-1223-52b1-ad86-8aad3cabcb4e --> The fake model's slow-drip scenario repeats the same failed read three times, which trips the repeat-failure stop, so `work-fold.spec.ts` :69 and :120 fail (red before the QA fixes too).
+      *Accept:* both journeys pass with the stop rule unchanged.
+- [ ] <!-- workspace:id=work:d1abbd99-f071-55da-8624-f4393799445b --> A failed reply offers Retry for model-not-found and num-ctx-invalid, where a retry can only fail again.
+      *Accept:* neither failure shows Retry; each names what to change.
+- [ ] <!-- workspace:id=work:11cc2101-744d-5e18-9a1f-e01a3460b715 --> The picker flashes "Couldn't read installed models" while the first models read is still running (the session store has no read-failed state).
+      *Accept:* a slow first read shows looking, and only a failed one shows the error.
+- [ ] <!-- workspace:id=work:c3f52494-9760-5b61-a8d6-7e282047f84a --> Image-usage counters still throw on a damaged saved image card column.
+      *Accept:* a store with a damaged image column opens Usage.
+- [ ] <!-- workspace:id=work:9e49540b-3358-529b-ab6d-0b3d97835ff8 --> An old saved queue row with held:true says "you stopped the reply before it" even when the person did not.
+      *Accept:* a held row loaded from before the reason was saved shows a neutral "On hold".
+- [ ] <!-- workspace:id=work:2e6c3483-97e8-54c3-bb93-29c9d927e3e9 --> The refused attachment chip scrolls into view on every revisit of the thread, not only when it is added.
+      *Accept:* reopening a thread with a refused chip leaves the strip where it was.
+- [ ] <!-- workspace:id=work:1f7bd993-a2e0-52e2-bf2a-97b372780324 --> Live Markdown parsing got slower on extreme inputs after nested lists (a 9 MB nested list parsed 50 times: 3,248 ms against 89 ms before).
+      *Accept:* that input back under 200 ms, measured the same way.
+
 *2026-11-14, owed from the landings since 0.2.4:*
 
 - [ ] <!-- workspace:id=work:c72b02a2-3329-5587-ab7a-c464f72d32a9 --> The update changes since 0.2.4 (a copy that cannot replace its own file says why, a copy run from its download folder, "Checking…" on Windows while the go-back installer is checked) have run against fakes only.
@@ -23,7 +66,7 @@ never shows a whisper stop, start or restart.
       *Accept:* a measured list of what a link hint reaches, and the probes in `docs/design/pages.md` run in Firefox and Safari.
 - [ ] <!-- workspace:id=work:7f33a9ef-eebb-5007-85c3-213fb6227de8 --> The message box's bottom row on a touch screen with a page open has not been checked with the Image pill and the context meter showing.
       *Accept:* a screenshot at 1200 by 800 on a screen with no hover, a page open, Image on and the context meter showing, with Send inside the box and the model's name readable.
-- [ ] <!-- workspace:id=work:c7006a85-5d78-56b2-8953-a485f8bd913c --> Sizes are written "x of y GB" by more than one helper (the model download rows, the picture download, the first window).
+- [ ] <!-- workspace:id=work:c7006a85-5d78-56b2-8953-a485f8bd913c --> Sizes are written "x of y GB" by more than one helper (the model download rows, the picture download, the first window, and in chat the file card, the refused-file chip and `lib/words/format.ts`).
       *Accept:* one helper in the shared package writes them all, and the time-left text keeps its number and unit on one line.
 - [ ] <!-- workspace:id=work:65e719c5-650f-52c8-8d9e-a0df0f27e9c3 --> Making pictures on the processor has not run on Windows.
       *Accept:* one picture made on the processor on a Windows computer, with its time.

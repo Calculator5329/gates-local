@@ -126,8 +126,8 @@ const VISION = [model("llama3", false), model("gemma3", true)];
 const IMAGES: readonly Row[] = [
   ["a message with no images", () => imageReason(VISION, "llama3", []), null],
   ["images for a model that reads them", () => imageReason(VISION, "gemma3", ["data:image/png;base64,AA"]), null],
-  ["images with no model picked and none that reads them", () => imageReason([model("llama3", false)], undefined, ["data:image/png;base64,AA"]), "The selected model cannot see images. Download a model that reads images, or remove the attachments."],
-  ["images for a model that cannot see, with one that can", () => imageReason(VISION, "llama3", ["data:image/png;base64,AA"], tag => tag.toUpperCase()), "LLAMA3 cannot see images. Pick GEMMA3, which reads images, or remove the attachments."],
+  ["images with no model picked and none that reads them", () => imageReason([model("llama3", false)], undefined, ["data:image/png;base64,AA"]), "The selected model cannot see images. Download a model that reads images, or remove the images."],
+  ["images for a model that cannot see, with one that can", () => imageReason(VISION, "llama3", ["data:image/png;base64,AA"], tag => tag.toUpperCase()), "LLAMA3 cannot see images. Pick GEMMA3, which reads images, or remove the images."],
 ];
 
 const FIXED: readonly Row[] = [

@@ -247,8 +247,9 @@ export function inline(text: string, partial = false, allowedLinks?: ReadonlySet
     if (at > last) out.push(text.slice(last, at));
     const s = m[0];
     if (m[1]) out.push(<code key={n++}>{s.slice(1, -1)}</code>);
-    else if (m[2]) out.push(<strong key={n++}>{s.slice(2, -2)}</strong>);
-    else if (m[3]) out.push(<em key={n++}>{s.slice(1, -1)}</em>);
+    // why: bold and italic hold maths, code and links too (a lemma in italics carries $p$)
+    else if (m[2]) out.push(<strong key={n++}>{inline(s.slice(2, -2), false, allowedLinks)}</strong>);
+    else if (m[3]) out.push(<em key={n++}>{inline(s.slice(1, -1), false, allowedLinks)}</em>);
     else if (m[4]) {
       const label = s.slice(1, s.indexOf("]("));
       const url = m[5] ?? "";

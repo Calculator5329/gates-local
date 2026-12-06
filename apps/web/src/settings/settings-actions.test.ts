@@ -92,11 +92,11 @@ it("Retry in Settings › Runtime asks for the runtime again, after a failed sta
   expect(calls.recheck).toBe(2);
 });
 
-it("a Tools row is a button to the Library, where what it needs is changed", async () => {
+it("a Library tool's row is a button to the Library, where what it needs is changed; Run commands needs no Library", async () => {
   await mount("tools", { shellStatus: { state: "ready" } });
   await fire(byTestId("settings.tools.open-read"), "onClick");
-  await fire(byTestId("settings.tools.open-run"), "onClick");
-  expect(calls.openSettings).toEqual(["library", "library"]);
+  expect(calls.openSettings).toEqual(["library"]);
+  expect(byTestId("settings.tools.open-run")).toBeNull();
 });
 
 it("the Make images reason's Image generation opens that section, where both fixes are", async () => {
