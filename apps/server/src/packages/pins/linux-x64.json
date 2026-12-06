@@ -7,14 +7,16 @@
   "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.13.18%2B20261201-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
   "hash": "sha256:6b9a3ca15bd1a14613d89ad374d7bd2e020e7a5ac7df2ad0159fd10d8605a182",
   "size": 35668434,
-  "unpacked": 100002033
+  "unpacked": 100002033,
+  "disk": 117738216
  },
  "node": {
   "version": "24.23.0",
   "url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.gz",
   "hash": "sha256:87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a",
   "size": 58497812,
-  "unpacked": 201945839
+  "unpacked": 201945839,
+  "disk": 201945839
  },
  "shelves": [
   {
@@ -126,6 +128,7 @@
    "hash": "sha256:6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6",
    "size": 5286,
    "unpacked": 9448,
+   "disk": 11545,
    "shelves": [
     "web"
    ]
@@ -137,6 +140,7 @@
    "hash": "sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
    "size": 13427,
    "unpacked": 36347,
+   "disk": 67420,
    "shelves": [
     "web"
    ]
@@ -148,6 +152,7 @@
    "hash": "sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
    "size": 134521,
    "unpacked": 553035,
+   "disk": 1311696,
    "shelves": [
     "web"
    ]
@@ -159,6 +164,7 @@
    "hash": "sha256:d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9",
    "size": 109924,
    "unpacked": 406491,
+   "disk": 778618,
    "shelves": [
     "documents"
    ]
@@ -170,6 +176,7 @@
    "hash": "sha256:ba0efaa9080b619ff2f3459d1d500c57bddea4a6b424b60a91141db6fd2f08bc",
    "size": 8458,
    "unpacked": 24487,
+   "disk": 48931,
    "shelves": [
     "web"
    ]
@@ -181,6 +188,7 @@
    "hash": "sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
    "size": 127913,
    "unpacked": 232408,
+   "disk": 236998,
    "shelves": [
     "web"
    ]
@@ -192,6 +200,7 @@
    "hash": "sha256:a931079504ecc49efed7744c476a5c343a92fabf66dec2db95edb1b2fdc770e2",
    "size": 221824,
    "unpacked": 735089,
+   "disk": 1163804,
    "shelves": [
     "documents"
    ]
@@ -203,6 +212,7 @@
    "hash": "sha256:656b9744bac4493561d28b56d7d646afd7a8471254ef7004d849aa8368020037",
    "size": 256179,
    "unpacked": 710343,
+   "disk": 893005,
    "shelves": [
     "documents"
    ]
@@ -214,6 +224,7 @@
    "hash": "sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
    "size": 126163,
    "unpacked": 449840,
+   "disk": 956610,
    "shelves": [
     "web"
    ]
@@ -225,6 +236,7 @@
    "hash": "sha256:1654f4f18e416447210a63c5c25a135d65a292156aa5fa519dfa4baf7726dddb",
    "size": 22399,
    "unpacked": 69492,
+   "disk": 125792,
    "shelves": [
     "data"
    ]
@@ -236,6 +248,7 @@
    "hash": "sha256:f1219a8898523cba821085f2da8a1b962cc696325763f09d7f93538ba43b2d70",
    "size": 384707,
    "unpacked": 1128322,
+   "disk": 1271128,
    "shelves": [
     "starter",
     "data"
@@ -248,6 +261,7 @@
    "hash": "sha256:da039a0be9bf0d9f45d9993dc73335791f254049fb0acedf83b8af86d6dd99d4",
    "size": 4923092,
    "unpacked": 15456775,
+   "disk": 16035222,
    "shelves": [
     "documents"
    ]
@@ -259,6 +273,7 @@
    "hash": "sha256:85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30",
    "size": 8321,
    "unpacked": 22614,
+   "disk": 44946,
    "shelves": [
     "starter",
     "data"
@@ -271,6 +286,7 @@
    "hash": "sha256:39ffeb136abed770a496e5592a464f18a07b1543e7ddb1ff6453215e179f1647",
    "size": 24944619,
    "unpacked": 70007683,
+   "disk": 71388436,
    "shelves": [
     "data"
    ]
@@ -282,6 +298,7 @@
    "hash": "sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa",
    "size": 18059,
    "unpacked": 59203,
+   "disk": 89985,
    "shelves": [
     "documents"
    ]
@@ -293,6 +310,7 @@
    "hash": "sha256:152bb705f68001b485d84082cd542b33629515ec6c17038e4bc868581de8a8c1",
    "size": 160295,
    "unpacked": 947288,
+   "disk": 1638910,
    "shelves": [
     "web"
    ]
@@ -304,6 +322,7 @@
    "hash": "sha256:f4bcbefc124291925f1a26446da31a5178f9483862233b23c0c96a20701f670c",
    "size": 103424,
    "unpacked": 344768,
+   "disk": 711718,
    "shelves": [
     "web"
    ]
@@ -315,6 +334,7 @@
    "hash": "sha256:845682da756e7d04f194778a9bdde667f34ab12da9d51068fbc752043d125150",
    "size": 6700953,
    "unpacked": 28617641,
+   "disk": 34174643,
    "shelves": [
     "starter",
     "data"
@@ -327,6 +347,7 @@
    "hash": "sha256:0f84ff49e3fc9dc0e68ab08a0a9427874021aa6c558e66b44dc634a35739b09b",
    "size": 118939,
    "unpacked": 392964,
+   "disk": 867460,
    "shelves": [
     "data"
    ]
@@ -338,6 +359,7 @@
    "hash": "sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
    "size": 37515,
    "unpacked": 103935,
+   "disk": 185087,
    "shelves": [
     "web"
    ]
@@ -349,6 +371,7 @@
    "hash": "sha256:2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55",
    "size": 78784,
    "unpacked": 288016,
+   "disk": 628371,
    "shelves": [
     "web"
    ]
@@ -360,6 +383,7 @@
    "hash": "sha256:6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1",
    "size": 73532,
    "unpacked": 295338,
+   "disk": 634692,
    "shelves": [
     "web"
    ]
@@ -371,6 +395,7 @@
    "hash": "sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7",
    "size": 69750,
    "unpacked": 342777,
+   "disk": 518484,
    "shelves": [
     "web"
    ]
@@ -382,6 +407,7 @@
    "hash": "sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
    "size": 7552,
    "unpacked": 18341,
+   "disk": 36325,
    "shelves": [
     "web"
    ]
@@ -393,6 +419,7 @@
    "hash": "sha256:f38016bef9a4429b6d0792d809be7b65e9781820c674bf7f463999086b6e6323",
    "size": 15330,
    "unpacked": 39859,
+   "disk": 77935,
    "shelves": [
     "data"
    ]
@@ -404,6 +431,7 @@
    "hash": "sha256:c6242fc49e35958c8b15141343aa660db5fc54d4f13a1db01a3f5891b98700ef",
    "size": 16234,
    "unpacked": 46856,
+   "disk": 94779,
    "shelves": [
     "web"
    ]
@@ -415,6 +443,7 @@
    "hash": "sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
    "size": 134899,
    "unpacked": 496892,
+   "disk": 1173707,
    "shelves": [
     "documents",
     "web"
@@ -427,6 +456,7 @@
    "hash": "sha256:3dbbf9f6e4b592a2357b854608e980fe6390d131d7a82f011a377ef2ebef7aba",
    "size": 306115,
    "unpacked": 921902,
+   "disk": 1936753,
    "shelves": [
     "data"
    ]
@@ -438,6 +468,7 @@
    "hash": "sha256:74ad5c3dad54a4641b4c28cd15ded70899d04459c6c7aeacafea716be97cce6d",
    "size": 1477992,
    "unpacked": 5760330,
+   "disk": 5763064,
    "shelves": [
     "starter",
     "data"
@@ -450,6 +481,7 @@
    "hash": "sha256:81307344fdc473cb0755f9162dde016dee27eb33de29066b87c35a2c4b6cc169",
    "size": 5261248,
    "unpacked": 11935398,
+   "disk": 12268139,
    "shelves": [
     "documents"
    ]
@@ -461,6 +493,7 @@
    "hash": "sha256:2e30b19cead1968f391206e184ca67dfe6805c2eb8f383fb07b4dc90f8288075",
    "size": 119551,
    "unpacked": 374955,
+   "disk": 784939,
    "shelves": [
     "documents"
    ]
@@ -472,6 +505,7 @@
    "hash": "sha256:434139499bb20b502ed3baa1f169e618f924a97e7a777fea1a49446d80106cf6",
    "size": 23017,
    "unpacked": 67142,
+   "disk": 89083,
    "shelves": [
     "documents",
     "web"
@@ -484,6 +518,7 @@
    "hash": "sha256:1944895967f87c84c9b4bad29a707b31f5b36df4a3a2339ea1f8ea3ce5105539",
    "size": 9861060,
    "unpacked": 25017006,
+   "disk": 35276615,
    "shelves": [
     "starter",
     "data"
@@ -496,6 +531,7 @@
    "hash": "sha256:a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c",
    "size": 536198,
    "unpacked": 1950197,
+   "disk": 4567951,
    "shelves": [
     "data"
    ]
@@ -507,6 +543,7 @@
    "hash": "sha256:b46b33de7b34d75af41bfcb1e1c4cebf9f0426e2c5d1a72a88e57adae9ffefba",
    "size": 510243,
    "unpacked": 2150004,
+   "disk": 4851126,
    "shelves": [
     "data"
    ]
@@ -518,6 +555,7 @@
    "hash": "sha256:e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0",
    "size": 2142205,
    "unpacked": 7298220,
+   "disk": 16029322,
    "shelves": [
     "data"
    ]
@@ -529,6 +567,7 @@
    "hash": "sha256:824025655df929268bfe6b47ed91a00d14209a6f760847cf150be446829e1ce4",
    "size": 15713899,
    "unpacked": 52765338,
+   "disk": 64580840,
    "shelves": [
     "starter",
     "data"
@@ -541,6 +580,7 @@
    "hash": "sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2",
    "size": 250910,
    "unpacked": 863840,
+   "disk": 1945650,
    "shelves": [
     "documents"
    ]
@@ -552,6 +592,7 @@
    "hash": "sha256:d1250d198381c8e55dc42239e073a9c413cd4149281419971ab766f9e8e2e4b5",
    "size": 65371,
    "unpacked": 213798,
+   "disk": 445027,
    "shelves": [
     "web"
    ]
@@ -563,6 +604,7 @@
    "hash": "sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
    "size": 140049,
    "unpacked": 533676,
+   "disk": 1067039,
    "shelves": [
     "starter",
     "data",
@@ -576,6 +618,7 @@
    "hash": "sha256:8b019b0f4875226840cd5ccaed037214f3498f11a28429b62e0d484686ca194f",
    "size": 11989029,
    "unpacked": 43500788,
+   "disk": 76408910,
    "shelves": [
     "starter",
     "data"
@@ -588,6 +631,7 @@
    "hash": "sha256:d3dbebe8fd5f46e29912d030b63c6268647b59bf788a99e2af28a30234cf357c",
    "size": 233318,
    "unpacked": 751812,
+   "disk": 1570581,
    "shelves": [
     "data"
    ]
@@ -599,6 +643,7 @@
    "hash": "sha256:366585ba97e80dffa8f00cebe303d2f381884d8637af4ce422f1df3ef38111a9",
    "size": 6592252,
    "unpacked": 8552713,
+   "disk": 9408743,
    "shelves": [
     "documents"
    ]
@@ -610,6 +655,7 @@
    "hash": "sha256:81fd7c493ac69a0645a68da49320e4e2cace05d99824439accc7b5b3d955f3bc",
    "size": 60456,
    "unpacked": 196210,
+   "disk": 395310,
    "shelves": [
     "documents"
    ]
@@ -621,6 +667,7 @@
    "hash": "sha256:5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582",
    "size": 7142544,
    "unpacked": 20409373,
+   "disk": 21816527,
    "shelves": [
     "starter",
     "data",
@@ -634,6 +681,7 @@
    "hash": "sha256:51ed86a5e71b0abfe4df9679a1da0564f9e7e93d5dc7cb35d433256b2cfce854",
    "size": 9702562,
    "unpacked": 40443758,
+   "disk": 53572900,
    "shelves": [
     "data"
    ]
@@ -645,6 +693,7 @@
    "hash": "sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec",
    "size": 27082,
    "unpacked": 82101,
+   "disk": 170811,
    "shelves": [
     "web"
    ]
@@ -656,6 +705,7 @@
    "hash": "sha256:892770de126ceb0233e7dee9084c69bd49dd3c8939f90c4a53eb7b5dc735d60f",
    "size": 1031193,
    "unpacked": 4903609,
+   "disk": 9722555,
    "shelves": [
     "data"
    ]
@@ -667,6 +717,7 @@
    "hash": "sha256:4e5aea725db862ebbaf7f54511d0b2a89b40c8e8fcf6b4ba8cd61331579c9ba9",
    "size": 52143061,
    "unpacked": 171566762,
+   "disk": 171567403,
    "shelves": [
     "data"
    ]
@@ -678,6 +729,7 @@
    "hash": "sha256:f71221bbc7707e3fad920d0478db9350791d4714ec445299ee0d56559fbc156c",
    "size": 55038406,
    "unpacked": 171368132,
+   "disk": 175490207,
    "shelves": [
     "data"
    ]
@@ -689,6 +741,7 @@
    "hash": "sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
    "size": 62600,
    "unpacked": 262110,
+   "disk": 555220,
    "shelves": [
     "documents"
    ]
@@ -700,6 +753,7 @@
    "hash": "sha256:653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
    "size": 494865,
    "unpacked": 1990898,
+   "disk": 3930864,
    "shelves": [
     "web"
    ]
@@ -711,6 +765,7 @@
    "hash": "sha256:cbfde3ad127786f1dea1a6cd89a5eb824a16203f24743ad2b4e07506f43bc844",
    "size": 2264332,
    "unpacked": 5404671,
+   "disk": 5579113,
    "shelves": [
     "web"
    ]
@@ -722,6 +777,7 @@
    "hash": "sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
    "size": 1250147,
    "unpacked": 4621166,
+   "disk": 8517123,
    "shelves": [
     "web"
    ]
@@ -733,6 +789,7 @@
    "hash": "sha256:ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4",
    "size": 126420,
    "unpacked": 489016,
+   "disk": 1023306,
    "shelves": [
     "starter",
     "data"
@@ -745,6 +802,7 @@
    "hash": "sha256:5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1",
    "size": 428449,
    "unpacked": 1850273,
+   "disk": 4015805,
    "shelves": [
     "documents"
    ]
@@ -756,6 +814,7 @@
    "hash": "sha256:dc31aea5b0fb9fefc9b537a65f4113980b2c40798445736a7e6565bc85161e37",
    "size": 4020833,
    "unpacked": 8907689,
+   "disk": 9313825,
    "shelves": [
     "documents"
    ]
@@ -767,6 +826,7 @@
    "hash": "sha256:07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
    "size": 411776,
    "unpacked": 1448730,
+   "disk": 3168236,
    "shelves": [
     "web"
    ]
@@ -778,6 +838,7 @@
    "hash": "sha256:a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
    "size": 92853,
    "unpacked": 324297,
+   "disk": 657687,
    "shelves": [
     "starter",
     "data"
@@ -790,6 +851,7 @@
    "hash": "sha256:3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
    "size": 252987,
    "unpacked": 1551294,
+   "disk": 2307150,
    "shelves": [
     "documents"
    ]
@@ -801,6 +863,7 @@
    "hash": "sha256:160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba",
    "size": 472788,
    "unpacked": 1287090,
+   "disk": 2492841,
    "shelves": [
     "documents"
    ]
@@ -812,6 +875,7 @@
    "hash": "sha256:50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794",
    "size": 838459,
    "unpacked": 3012297,
+   "disk": 3270761,
    "shelves": [
     "starter"
    ]
@@ -823,6 +887,7 @@
    "hash": "sha256:1e2f6879aa1c62c329620f2658204a2bf48dd4203d03d2b221b43aa466deb372",
    "size": 2017595,
    "unpacked": 4868375,
+   "disk": 8562053,
    "shelves": [
     "documents"
    ]
@@ -834,6 +899,7 @@
    "hash": "sha256:55e79d6e9b0923f1a978179822bd43d7f5543f45e970a00fe861f43486380aba",
    "size": 9121732,
    "unpacked": 31006153,
+   "disk": 45956826,
    "shelves": [
     "data"
    ]
@@ -845,6 +911,7 @@
    "hash": "sha256:fdaf5ea890a6183d0565f51a61799d67081bd5b1cf03c5f4b3fd3732108625c9",
    "size": 35312578,
    "unpacked": 111865355,
+   "disk": 138190658,
    "shelves": [
     "data"
    ]
@@ -856,6 +923,7 @@
    "hash": "sha256:636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987",
    "size": 294914,
    "unpacked": 1042591,
+   "disk": 2203856,
    "shelves": [
     "data"
    ]
@@ -867,6 +935,7 @@
    "hash": "sha256:03bbb16915c1e13a4746fdc84a97e5999888aae3208516604d7bfc786aba0aef",
    "size": 62119,
    "unpacked": 227895,
+   "disk": 466300,
    "shelves": [
     "documents"
    ]
@@ -878,6 +947,7 @@
    "hash": "sha256:13011ec69ef10051745d25073c74e37192df6049e3d6129e14f94b6fea016528",
    "size": 4687011,
    "unpacked": 18045484,
+   "disk": 27653435,
    "shelves": [
     "web"
    ]
@@ -889,6 +959,7 @@
    "hash": "sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4",
    "size": 80571,
    "unpacked": 275681,
+   "disk": 657947,
    "shelves": [
     "web"
    ]
@@ -900,6 +971,7 @@
    "hash": "sha256:bcaa1e4499697c4e023e5fa6fb04459a34e4f4a449c45ae441992e933bde24db",
    "size": 12055386,
    "unpacked": 41810420,
+   "disk": 59126017,
    "shelves": [
     "data"
    ]
@@ -911,6 +983,7 @@
    "hash": "sha256:e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5",
    "size": 6299353,
    "unpacked": 26841861,
+   "disk": 68785045,
    "shelves": [
     "data"
    ]
@@ -922,6 +995,7 @@
    "hash": "sha256:f1b49c82704d50f13ffae019c727b0fa4f6791a58f48f06a09c45face1be66da",
    "size": 32091,
    "unpacked": 113744,
+   "disk": 198672,
    "shelves": [
     "data"
    ]
@@ -933,6 +1007,7 @@
    "hash": "sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
    "size": 45571,
    "unpacked": 182767,
+   "disk": 348448,
    "shelves": [
     "data",
     "documents",
@@ -946,6 +1021,7 @@
    "hash": "sha256:bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
    "size": 14874,
    "unpacked": 55266,
+   "disk": 91218,
    "shelves": [
     "web"
    ]
@@ -957,6 +1033,7 @@
    "hash": "sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
    "size": 348210,
    "unpacked": 582438,
+   "disk": 585865,
    "shelves": [
     "starter",
     "data"
@@ -969,6 +1046,7 @@
    "hash": "sha256:bee604c5af6e15fb0584913c632b222c09db1048c26fc05053203207c4b9e37d",
    "size": 87457,
    "unpacked": 292954,
+   "disk": 680589,
    "shelves": [
     "web"
    ]
@@ -980,6 +1058,7 @@
    "hash": "sha256:6392e50c78460ba618e5b21f08a71f59c99ce99cdc6cf6e3dd7e6ccca8754fab",
    "size": 228700,
    "unpacked": 774089,
+   "disk": 1679993,
    "shelves": [
     "web"
    ]
@@ -991,6 +1070,7 @@
    "hash": "sha256:8422702e56d027fb0882c5a8e57cff75bdb52f0bfdd9511a7f7fd93e558add1e",
    "size": 248789,
    "unpacked": 1008545,
+   "disk": 1187354,
    "shelves": [
     "data"
    ]
@@ -1002,6 +1082,7 @@
    "hash": "sha256:655bd84020f3edbff5b5b6bd188d0b9865064c999aafccdae63e44d3f9dadf7e",
    "size": 192819,
    "unpacked": 926742,
+   "disk": 1830366,
    "shelves": [
     "documents"
    ]

@@ -524,6 +524,8 @@ describe("tool steps and images (schema step 2)", () => {
       { callId: "c2", name: "read", state: "error" as const, summary: "Could not read the file" },
       // a call the person's Stop cut short: "error" for an older build, marked stopped for this one
       { callId: "c3", name: "shell", state: "error" as const, stopped: true as const, summary: "Searching your library", durationMs: 900 },
+      // the files a shell command made: the cards shown and the count of the rest
+      { callId: "c4", name: "shell", state: "done" as const, summary: "Ran a command", files: [{ path: "chart.png", bytes: 3, kind: "image" as const }], moreFiles: 2 },
     ];
     const m = s.appendMessage({ threadId: t.id, role: "assistant", content: "done", tools, images: ["images/a.png"] });
     const back = s.getThread(t.id).messages[0]!;
@@ -544,6 +546,8 @@ describe("tool steps and images (schema step 2)", () => {
     expect(bad({ tools: [{ callId: "c", name: "sql", state: "done", stopped: true, summary: "s" }] })).toThrow(InvalidInputError);
     expect(bad({ tools: [{ callId: "", name: "sql", state: "done", summary: "s" }] })).toThrow(InvalidInputError);
     expect(bad({ tools: "nope" })).toThrow(InvalidInputError);
+    expect(bad({ tools: [{ callId: "c", name: "shell", state: "done", summary: "s", files: [{ path: "../x", bytes: 1, kind: "text" }] }] })).toThrow();
+    expect(bad({ tools: [{ callId: "c", name: "shell", state: "done", summary: "s", moreFiles: 1.5 }] })).toThrow(InvalidInputError);
     expect(bad({ images: [""] })).toThrow(InvalidInputError);
   });
 

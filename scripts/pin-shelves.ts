@@ -1,15 +1,19 @@
 // Regenerates the pinned package list for one platform from apps/server/src/packages/shelves.json.
-//   node scripts/pin-shelves.ts [--python <python with pip>] [--cache <folder>]
+//   node scripts/pin-shelves.ts [--python <python with pip>] [--cache <folder>] [--disk-only]
 // Resolves every shelf together (one consistent set of versions), then each shelf alone against
 // those versions to learn what it needs. Downloads every file once to measure it and check its
-// checksum, and writes apps/server/src/packages/pins/linux-x64.json. Needs the network, pip and npm.
+// checksum, installs the runtimes and wheels into a store under the cache to measure what they keep
+// with bytecode, and writes apps/server/src/packages/pins/linux-x64.json. Needs the network, pip,
+// npm and the shell's sandbox. --disk-only keeps the current list and measures it again.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readTarGz, readZip, unpackedBytes } from "../apps/server/src/packages/unpack.ts";
-import { PINS_FORMAT, type NpmPin, type Pins, type RuntimePin, type ShelfDef, type WheelPin } from "../apps/server/src/packages/pins.ts";
+import { loadPins, PINS_FORMAT, type NpmPin, type Pins, type RuntimePin, type ShelfDef, type WheelPin } from "../apps/server/src/packages/pins.ts";
+import { openStore } from "../apps/server/src/packages/store.ts";
+import { sandboxCompile } from "../apps/server/src/packages/compile.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const args = process.argv.slice(2);
@@ -41,6 +45,7 @@ async function fetchCached(url: string): Promise<Buffer> {
   return body;
 }
 
+const fetchFromCache: typeof fetch = async input => new Response(new Uint8Array(await fetchCached(String(input))));
 const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
 // ---- Python ----
@@ -158,15 +163,43 @@ async function runtimes(): Promise<{ python: RuntimePin; node: RuntimePin }> {
   };
 }
 
-const { python: pythonRuntime, node: nodeRuntime } = await runtimes();
-const pins: Pins = { format: PINS_FORMAT, platform: PLATFORM.id, pythonTag: PYTHON.tag, python: pythonRuntime, node: nodeRuntime, shelves: defs, wheels: await pinPython(), npm: await pinNode() };
+// ---- Disk ----
+// why: an install compiles Python bytecode beside the files, which the archives' sizes leave out
+async function measureDisk(pins: Pins): Promise<Pins> {
+  const store = openStore({ root: path.join(cache, "measure", pins.platform), pins, fetch: fetchFromCache, compile: sandboxCompile });
+  for (const a of store.all) if (a.kind !== "npm" && !store.current(a)) await store.install(a, AbortSignal.timeout(600_000), () => {});
+  store.collect(pins.shelves.flatMap(s => [{ shelf: s.id, language: "python" as const }, { shelf: s.id, language: "node" as const }]));
+  const kept = (key: string) => {
+    const artifact = store.all.find(a => a.key === key);
+    const bytes = artifact === undefined ? undefined : store.keptBytes(artifact);
+    if (bytes === undefined) throw new Error(`${key} was not kept, so its size on disk is unknown`);
+    return bytes;
+  };
+  return {
+    ...pins,
+    python: { ...pins.python, disk: kept("runtime:python") },
+    node: { ...pins.node, disk: kept("runtime:node") },
+    wheels: pins.wheels.map(w => ({ ...w, disk: kept(`wheel:${w.name}`) })),
+  };
+}
+
 const out = path.join(root, "apps/server/src/packages/pins", `${PLATFORM.id}.json`);
+const listed = (): Pins => {
+  const loaded = loadPins(out);
+  if (!loaded.ok) throw new Error(loaded.message);
+  return { ...loaded.pins, shelves: defs };
+};
+const fresh = async (): Promise<Pins> => {
+  const { python: pythonRuntime, node: nodeRuntime } = await runtimes();
+  return { format: PINS_FORMAT, platform: PLATFORM.id, pythonTag: PYTHON.tag, python: pythonRuntime, node: nodeRuntime, shelves: defs, wheels: await pinPython(), npm: await pinNode() };
+};
+const pins = await measureDisk(args.includes("--disk-only") ? listed() : await fresh());
 mkdirSync(path.dirname(out), { recursive: true });
 writeFileSync(out, JSON.stringify(pins, null, 1) + "\n");
 const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 console.log(`wrote ${path.relative(root, out)}: ${pins.wheels.length} wheels, ${pins.npm.length} npm packages`);
 for (const def of defs) {
-  const py = pins.wheels.filter(w => w.shelves.includes(def.id)).reduce((s, w) => s + w.unpacked, 0);
+  const py = pins.wheels.filter(w => w.shelves.includes(def.id)).reduce((s, w) => s + (w.disk ?? w.unpacked), 0);
   const js = pins.npm.filter(p => p.shelves.includes(def.id)).reduce((s, p) => s + p.unpacked, 0);
   console.log(`${def.label}: python ${mb(py)}, node ${mb(js)}`);
 }

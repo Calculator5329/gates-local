@@ -1,5 +1,37 @@
 # Decisions
 
+## 2026-12-06 · Files a shell command makes show as cards; Packages sizes are what the disk keeps
+
+**Decided:**
+
+- A file a shell command creates or changes in the chat's workspace shows under the reply as a
+  file card, with the same Preview and Save as a file the write tool made. An image card opens
+  the picture, as a written one does. The model is told which files were shown, after the
+  command's output, and the shell tool's description says a file left in /workspace reaches the
+  person this way.
+- Only a command that finishes is looked at: one that fails or is stopped shows no cards.
+- At most eight cards per command, top-level files first, then by name. The rest are counted:
+  "+N" beside the cards, "and N more" to the model.
+- Not shown: anything under a name starting with a dot (`.venv`, `.cache`, `.env`), and anything
+  in `node_modules`, `__pycache__`, `venv` or `site-packages`, since installs and caches fill
+  these as a side effect. A file whose name is not UTF-8, or holds a backslash, is skipped,
+  because a card could not open it by name.
+- A file is "changed" when its size, modified time or inode differ from before the command. An
+  untouched file shows no card. The workspace is listed by metadata only, before and after the
+  command: no file is opened, no link is followed, and a file removed while it is listed is
+  skipped. The workspace size cap is unchanged.
+- An attached file is `/library/<id>`, a file and not a folder. The attachment line says so,
+  and the read tool also accepts `/library/<id>/<the file's own name>`, the path models try
+  first because the read tool's description teaches `/library/<source id>/<relative path>`.
+- On Settings › Packages, every size counts what an install keeps, Python bytecode included:
+  a cell's packages before it is on, and "if all on" with both runtimes. The pinned list
+  carries each runtime's and wheel's size on disk, measured by the pin script installing
+  everything once; a kept package shows its real size. With every shelf on, "if all on" equals
+  the disk total (1,806 MB on Linux x86-64 for this list).
+- The runtimes stay out of the cells. Each language's column header names its runtime and size,
+  which come with that language's first shelf, and the grey part of the disk bar is named as
+  the runtimes, both as tooltips.
+
 ## 2026-12-06 · Package shelves for the shell tool
 
 **Decided:**

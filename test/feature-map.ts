@@ -546,7 +546,7 @@ export const FEATURES: readonly Feature[] = [
     id: "file-cards",
     name: "File card",
     group: "Pages",
-    what: "A file a reply's tools wrote shows as a card with its name, type and size; Preview opens it and Save keeps a copy, as a PDF too in the desktop app.",
+    what: "A file a reply's tools wrote, or a shell command made or changed in the workspace, shows as a card with its name, type and size; Preview opens it and Save keeps a copy, as a PDF too in the desktop app. Past eight from one command, a +N counts the rest.",
     where: "Under the reply that wrote the file.",
     aka: ["workspace files", "file preview", "Save as PDF"],
     window: ["thread/FileCard.tsx", "thread/files.css", "thread/pdf-pages.ts", "thread/markdown-page.ts", "pages/save.ts", "workspace/Apply.tsx"],
@@ -555,7 +555,7 @@ export const FEATURES: readonly Feature[] = [
     calls: [],
     pushes: [],
     specs: ["files.spec.ts", "files-desktop.spec.ts"],
-    testIds: ["chat.file", "chat.file.preview", "chat.file.save", "chat.file.save-pdf"],
+    testIds: ["chat.file", "chat.file.preview", "chat.file.save", "chat.file.save-pdf", "chat.file.more"],
   },
 
   // ---------------------------------------------------------------- Models
@@ -741,7 +741,7 @@ export const FEATURES: readonly Feature[] = [
     calls: ["packages.status", "packages.set", "packages.retry"],
     pushes: ["packages.changed"],
     specs: ["packages.spec.ts"],
-    testIds: ["settings.packages.switch-*", "settings.packages.retry-*", "settings.packages.cell-*", "settings.packages.disk"],
+    testIds: ["settings.packages.switch-*", "settings.packages.retry-*", "settings.packages.cell-*", "settings.packages.disk", "settings.packages.head-python", "settings.packages.head-node", "settings.packages.runtimes"],
   },
   {
     id: "image-generation",

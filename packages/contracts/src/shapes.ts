@@ -51,7 +51,10 @@ export const MessageStats = S.Struct({
 });
 export type MessageStats = typeof MessageStats.Type;
 
-/** One tool call in a turn, shown as a step row. */
+/**
+ * One tool call in a turn, shown as a step row. `file` is what a write or edit left; `files` what
+ * a shell command made or changed, capped, with `moreFiles` counting the rest.
+ */
 export const ToolStep = S.Struct({
   callId: S.String,
   name: S.String,
@@ -62,8 +65,13 @@ export const ToolStep = S.Struct({
   durationMs: S.optional(S.Finite),
   links: S.optional(S.Array(S.String)),
   file: S.optional(FileRef),
+  files: S.optional(S.Array(FileRef)),
+  moreFiles: S.optional(S.Int.check(S.isGreaterThanOrEqualTo(1))),
 });
 export type ToolStep = typeof ToolStep.Type;
+/** The workspace files a step left, as cards: a write's or edit's one, or a shell command's. */
+export const stepFiles = (step: ToolStep): readonly FileRef[] =>
+  step.state !== "done" ? [] : step.file ? [step.file, ...step.files ?? []] : step.files ?? [];
 
 /** Image jobs are durable messages; events carry the same state as the saved card. */
 export const ImageEvent = S.Struct({

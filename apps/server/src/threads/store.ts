@@ -618,6 +618,9 @@ function checkTools(value: unknown): ToolStepRecord[] | undefined {
     if (durationMs !== undefined) step.durationMs = durationMs;
     if (t["links"] !== undefined) step.links = [...S.decodeUnknownSync(S.Array(S.String))(t["links"])];
     if (t["file"] !== undefined) step.file = S.decodeUnknownSync(FileRef)(t["file"]);
+    if (t["files"] !== undefined) step.files = S.decodeUnknownSync(S.Array(FileRef))(t["files"]);
+    const moreFiles = checkCount(`${at}.moreFiles`, t["moreFiles"], true);
+    if (moreFiles !== undefined && moreFiles > 0) step.moreFiles = moreFiles;
     return step;
   });
 }

@@ -24,6 +24,14 @@ describe("the pinned package list", () => {
     expect(pinned().shelves).toEqual(shelves);
   });
 
+  it("carries what each runtime and wheel keeps on disk, bytecode included, so the screen's sizes are real", () => {
+    const pins = pinned();
+    const unmeasured = [pins.python, pins.node, ...pins.wheels]
+      .filter(pin => pin.disk === undefined || pin.disk < pin.unpacked)
+      .map(pin => ("name" in pin ? pin.name : pin.url));
+    expect(unmeasured).toEqual([]);
+  });
+
   it("fetches prebuilt files from the official indexes only", () => {
     const pins = pinned();
     const hosts = new Set([...pins.wheels, ...pins.npm].map(pin => new URL(pin.url).host));

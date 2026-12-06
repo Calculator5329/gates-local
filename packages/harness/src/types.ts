@@ -12,12 +12,16 @@ export interface FileRef {
   bytes: number;
   kind: "html" | "markdown" | "text" | "code" | "image" | "pdf" | "other";
 }
-/** `file`: the workspace file a successful write or edit left; the loop puts it on the step. */
-export interface ToolResult { output: string; summary: string; file?: FileRef; }
+/**
+ * `file`: the workspace file a successful write or edit left. `files`: the ones a shell command
+ * made or changed, at most MADE_FILES_SHOWN, with `moreFiles` counting the rest. The loop puts
+ * them on the step.
+ */
+export interface ToolResult { output: string; summary: string; file?: FileRef; files?: readonly FileRef[]; moreFiles?: number; }
 /**
  * `stopped`, with state "error": the turn's cancel cut the call short, it did not fail.
  * `links` is server-owned provenance, taken from the tool's successful output only.
- * `file` is set on a done write or edit step.
+ * `file` is set on a done write or edit step; `files` and `moreFiles` on a done shell step.
  */
 export interface ToolStep {
   callId: string;
@@ -29,6 +33,8 @@ export interface ToolStep {
   durationMs?: number;
   links?: readonly string[];
   file?: FileRef;
+  files?: readonly FileRef[];
+  moreFiles?: number;
 }
 export interface ModelMessage {
   role: "user" | "assistant" | "system" | "tool";

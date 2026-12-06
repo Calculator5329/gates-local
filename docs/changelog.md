@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-06: a chart the shell tool makes is a card you can open, and Packages sizes are what the disk keeps
+
+- Chat: a file a shell command made (a chart a Python script saved, a CSV it wrote) never reached the reply. Only the write tool's files became cards, so the model had to describe a chart it had drawn. After each finished shell command the app now looks at what changed in the chat's folder, and each new or changed file is a card under the reply, with Preview and Save, like a written file. Past eight, the reply shows eight and "+N", and the model is told the names. Folders like `node_modules`, `__pycache__` and dot-folders are not shown.
+- Chat: a model given an attached file asked for it at `/library/<id>/<name>`, as the read tool's description suggests, got "no such file", then tried again at `/library/<id>`. The attached file's line now says the path is the file itself, and the read tool also accepts the file's own name after its id.
+- Settings › Packages: sizes left out the Python bytecode an install compiles, so with every shelf on the bar said 1,544 MB while the disk held 1,806 MB. Each runtime and wheel now carries its installed size, measured by installing every shelf into a scratch store, and the "if all on" figure is that sum (the store counted 1,805,560,581 bytes; `du` agreed within 0.01%). A cell's size is its packages; the Python and Node headers say what runtime the first shelf brings and its size, and the grey part of the bar names the runtimes kept.
+- Roadmap: what this left open (Windows shelves, `python -m pip install` in the sandbox, switch-off during a running command, installs synced to disk, two store tests, attached files reachable from `/workspace`, bytes against disk blocks) is dated under slice 1.
+- Tests: the read tolerance, the pinned installed sizes and the before-and-after sizes were each watched failing first. One browser step has the test model run a command that makes a file and expects its card.
+
 ## 2026-12-06: the shell tool can use pandas, matplotlib and zod without a network
 
 - Shell tool: a model with tools on had no way to get a package. `pip install pandas` failed, the sandbox has no network, and the machine's Python had whatever the machine had. Settings › Packages now has themed shelves (Starter, Data, Documents, Web and apps, Tools), each switched on per language. A switched-on shelf is downloaded once by the app from PyPI and npm, every file checked against a checksum pinned in the repo, and mounted read-only into the sandbox with the app's own Python 3.13 and Node 24. Inside, `pip install` and `npm install` answer from the shelves; a package on a switched-off shelf names the shelf to switch on.

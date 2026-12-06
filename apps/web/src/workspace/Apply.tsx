@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ApplyItem, ApplyPlan } from "@gates-local/contracts";
+import { type ApplyItem, type ApplyPlan, stepFiles } from "@gates-local/contracts";
 import { call } from "../lib/session/index.ts";
 import { folderDialog } from "../lib/session/platform.ts";
 import { useStore } from "../lib/store/store.ts";
@@ -21,7 +21,7 @@ const TAG: Record<ApplyItem["change"], string> = { new: "New", changed: "Changed
 
 // why: the button shows only once the model made a file, and never where Apply is denied
 export function ApplyButton({ threadId }: { threadId: string }) {
-  const made = useStore((s) => (s.messages[threadId] ?? []).some((m) => m.tools?.some((t) => t.file !== undefined && t.state === "done") === true));
+  const made = useStore((s) => (s.messages[threadId] ?? []).some((m) => m.tools?.some((t) => stepFiles(t).length > 0) === true));
   const allowed = useStore((s) => s.unavailable["workspace.apply"] !== true);
   const [stage, setStage] = useState<Stage | null>(null);
   const close = useCallback(() => setStage(null), []);

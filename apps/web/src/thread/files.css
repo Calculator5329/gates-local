@@ -7,6 +7,7 @@
 .fc-m{flex:none;font-size:12.5px;font-weight:400;color:var(--muted-foreground);font-variant-numeric:tabular-nums;white-space:nowrap}
 .fc .fc-pdf{width:auto;padding:0 6px;font-size:11px;font-weight:600;letter-spacing:.02em}
 .fc>.na{margin-left:6px;font-size:12.5px}
+.fc-more{display:inline-flex;align-items:center;height:38px;padding:0 10px;font-size:12.5px;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
 @media (hover:hover){.fc-main:not(:disabled):hover{background:var(--hover)}}
 
 .fp-meta{font-size:12.5px;color:var(--muted-foreground);font-variant-numeric:tabular-nums;white-space:nowrap}

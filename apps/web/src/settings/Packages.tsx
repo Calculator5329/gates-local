@@ -13,6 +13,10 @@ const mb = (bytes: number) => `${bytes === 0 ? 0 : Math.max(1, Math.round(bytes 
 const cellOf = (status: PackagesStatus, shelf: string, language: PackageLanguage) =>
   status.cells.find((c) => c.shelf === shelf && c.language === language);
 const handle = (c: PackageCell) => `${c.shelf}-${c.language}`;
+const runtimeName = (status: PackagesStatus, language: PackageLanguage) => language === "python" ? `Python ${status.python}` : `Node ${status.node}`;
+// why: a cell's size is its packages only, so the runtime its first shelf brings is named here
+const runtimeTip = (status: PackagesStatus, language: PackageLanguage) =>
+  `${runtimeName(status, language)} runtime, ${mb(status.runtimes[language])}, comes with the first shelf`;
 
 function Cell({ cell, label, colour, locked }: { cell: PackageCell; label: string; colour: string | undefined; locked: boolean }) {
   const [err, run] = useAct();
@@ -61,8 +65,8 @@ function Grid({ status, locked }: { status: PackagesStatus; locked: boolean }) {
   return (
     <div className="pk-grid">
       <div className="pk-h">Shelf</div>
-      <div className="pk-h pk-c">Python {status.python}</div>
-      <div className="pk-h pk-c" data-tip={`On Node ${status.node}`}>TypeScript</div>
+      <div className="pk-h pk-c" data-testid="settings.packages.head-python" data-tip={runtimeTip(status, "python")}>Python {status.python}</div>
+      <div className="pk-h pk-c" data-testid="settings.packages.head-node" data-tip={runtimeTip(status, "node")}>TypeScript</div>
       {status.shelves.flatMap(row)}
     </div>
   );
@@ -72,6 +76,8 @@ function Disk({ status }: { status: PackagesStatus }) {
   const on = status.cells.filter((c) => c.state === "on");
   const all = Math.max(status.allBytes, status.diskBytes, 1);
   const width = (bytes: number): CSSProperties => ({ width: `${(bytes / all) * 100}%` });
+  const kept = LANGUAGES.filter((l) => on.some((c) => c.language === l)).map((l) => runtimeName(status, l));
+  const runtimes = `${kept.length === 0 ? "Runtimes" : `Runtimes: ${kept.join(" and ")}`}, ${mb(status.runtimeBytes)}`;
   return (
     <div className="pk-disk" data-testid="settings.packages.disk">
       <div className="pk-top">
@@ -79,7 +85,7 @@ function Disk({ status }: { status: PackagesStatus }) {
         <span className="pk-num">{mb(status.allBytes)} if all on</span>
       </div>
       <div className="bar pk-bar">
-        {status.runtimeBytes > 0 ? <i className="sw-other" style={width(status.runtimeBytes)} data-tip={`Python ${status.python} and Node ${status.node}`} /> : null}
+        {status.runtimeBytes > 0 ? <i className="sw-other" style={width(status.runtimeBytes)} data-testid="settings.packages.runtimes" data-tip={runtimes} /> : null}
         {on.map((c, i) => c.share > 0 ? <i key={handle(c)} style={{ ...width(c.share), background: COLOURS[i % COLOURS.length] }} /> : null)}
         <i className="sw-free" />
       </div>

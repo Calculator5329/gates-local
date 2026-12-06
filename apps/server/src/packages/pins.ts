@@ -16,7 +16,8 @@ export const ShelfDef = Schema.Struct({
 });
 export type ShelfDef = typeof ShelfDef.Type;
 
-export const RuntimePin = Schema.Struct({ version: Schema.String, url: Schema.String, hash: Hash, size: Schema.Number, unpacked: Schema.Number });
+// why: `disk` is what an install keeps, Python bytecode included; npm files are kept as unpacked
+export const RuntimePin = Schema.Struct({ version: Schema.String, url: Schema.String, hash: Hash, size: Schema.Number, unpacked: Schema.Number, disk: Schema.optionalKey(Schema.Number) });
 export type RuntimePin = typeof RuntimePin.Type;
 
 export const WheelPin = Schema.Struct({
@@ -26,6 +27,7 @@ export const WheelPin = Schema.Struct({
   hash: Hash,
   size: Schema.Number,
   unpacked: Schema.Number,
+  disk: Schema.optionalKey(Schema.Number),
   shelves: Schema.Array(Schema.String),
 });
 export type WheelPin = typeof WheelPin.Type;

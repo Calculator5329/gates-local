@@ -22,10 +22,10 @@ import type {
 } from "./shapes.ts";
 
 const packagesStatus: PackagesStatus = {
-  available: true, python: "3.13", node: "24", runtimeBytes: 0, diskBytes: 0, allBytes: 1_560_000_000,
+  available: true, python: "3.13", node: "24", runtimes: { python: 118_000_000, node: 202_000_000 }, runtimeBytes: 0, diskBytes: 0, allBytes: 1_806_000_000,
   shelves: [{ id: "starter", label: "Starter", python: ["numpy", "pandas"], node: ["typescript", "zod"] }],
   cells: [
-    { shelf: "starter", language: "python", state: "off", bytes: 182_000_000, share: 0 },
+    { shelf: "starter", language: "python", state: "off", bytes: 246_000_000, share: 0 },
     { shelf: "starter", language: "node", state: "failed", bytes: 64_000_000, share: 0, message: "The download could not connect. Check your connection and retry." },
   ],
 };

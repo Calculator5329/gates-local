@@ -5,7 +5,7 @@
 // thread opens with its last turns mounted and adds the older ones when idle.
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import type { AttachedFile, ImageEvent, Message, ToolStep } from "@gates-local/contracts";
+import { type AttachedFile, type FileRef, type ImageEvent, type Message, type ToolStep, stepFiles } from "@gates-local/contracts";
 import { useCopy } from "../lib/ui/copy.ts";
 import { noGpu, replyMeta, replyWait, turnTime } from "../lib/words/format.ts";
 import { Icon } from "../lib/ui/icons.tsx";
@@ -410,14 +410,14 @@ function MadeFiles({ steps, threadId, origin, token }: { steps: readonly ToolSte
   const open = useStore((s) => s.threadId);
   const id = threadId ?? open;
   if (id === null) return null;
-  const seen = new Set<string>();
+  // why: one card per path, where it first appeared, carrying the size of its latest version
+  const cards = new Map<string, FileRef>();
+  for (const f of steps.flatMap(stepFiles)) cards.set(f.path, f);
+  const more = steps.reduce((n, t) => n + (t.moreFiles ?? 0), 0);
   return (
     <div className="fc-row">
-      {steps.map((t) => {
-        if (t.file === undefined || seen.has(t.file.path)) return null;
-        seen.add(t.file.path);
-        return <FileCard key={t.file.path} file={t.file} threadId={id} origin={origin} token={token} />;
-      })}
+      {[...cards.values()].map((f) => <FileCard key={f.path} file={f} threadId={id} origin={origin} token={token} />)}
+      {more > 0 ? <span className="fc-more" data-testid="chat.file.more" aria-label={`${more} more files in the workspace`}>+{more}</span> : null}
     </div>
   );
 }
@@ -641,7 +641,7 @@ function Reply({ msg, live, text, paced, thinking, tools, rounds, secs, allowedL
   const knownStop = note?.kind === "said";
   const notes = useMemo(() => tools.filter((t) => t.name === "note"), [tools]);
   const calls = useMemo(() => (notes.length === 0 ? tools : tools.filter((t) => t.name !== "note")), [tools, notes]);
-  const made = useMemo(() => tools.filter((t) => t.file !== undefined && t.state === "done"), [tools]);
+  const made = useMemo(() => tools.filter((t) => stepFiles(t).length > 0), [tools]);
   const foldTimed = calls.length === 0 && text === "" && thinking !== "";
   const stopSecs = end?.kind === "stopped" ? end.secs : note?.kind === "stopped" ? note.secs : undefined;
   const stop = stopSecs !== undefined ? (foldTimed ? null : stopSecs) : interrupted && note === undefined ? null : undefined;

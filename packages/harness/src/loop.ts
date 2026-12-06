@@ -317,7 +317,8 @@ async function* turn(input: LoopInput, toolPhase: AbortSignal): AsyncGenerator<L
           badCalls = 0;
           output = trimOutput(result.output);
           const links = urlsFromText(output);
-          step = { callId, name: item.name, state: "done", summary: result.summary, durationMs: Date.now() - started, links, ...(result.file ? { file: result.file } : {}) };
+          step = { callId, name: item.name, state: "done", summary: result.summary, durationMs: Date.now() - started, links,
+            ...(result.file ? { file: result.file } : {}), ...(result.files ? { files: result.files } : {}), ...(result.moreFiles ? { moreFiles: result.moreFiles } : {}) };
         } catch (e) {
           if (input.signal.aborted) {
             const cancelled: ToolStep = { ...running, state: "error", stopped: true, durationMs: Date.now() - started };

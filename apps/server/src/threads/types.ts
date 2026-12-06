@@ -32,6 +32,8 @@ export interface ToolStepRecord {
   durationMs?: number;
   links?: readonly string[];
   file?: FileRef;
+  files?: readonly FileRef[];
+  moreFiles?: number;
 }
 
 export const TOOL_STATES: readonly ToolStepRecord["state"][] = ["running", "done", "error"];

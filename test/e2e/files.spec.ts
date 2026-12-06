@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 // Files in and out of a chat, one journey: an attached PDF reaches the model as
-// its text, a reply's write steps show as file cards, Preview opens markdown and
+// its text, a reply's write steps and a file a shell command made show as file
+// cards, Preview opens markdown and
 // a page, small HTML in a reply draws at reply width with the app's theme and
 // fits its height in one jump, and Save hands the browser the file.
 import { readFile } from "node:fs/promises";
@@ -58,6 +59,14 @@ test("a PDF reaches the model as its text; a reply's files preview and save; sma
     await expect(call.locator(".wr-body")).toContainText("--- Page 1 ---");
     await expect(call.locator(".wr-body")).toContainText(PDF_WORDS);
     await page.screenshot({ path: info.outputPath("files-pdf-attached.png") });
+  });
+
+  await test.step("a file a shell command makes is a card too", async () => {
+    await sendMessage(page, "Use the tool to run `echo a,b > made.csv`");
+    const made = page.getByTestId("chat.reply.turn").last().getByTestId("chat.file");
+    await expect(made).toHaveCount(1);
+    await expect(made).toContainText("made.csv");
+    await expect(made).toContainText("CSV ·");
   });
 
   await page.locator(".sb-row", { hasText: "Trip budget" }).click();

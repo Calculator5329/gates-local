@@ -34,12 +34,15 @@ export type PackageShelf = typeof PackageShelf.Type;
 /**
  * The Packages screen. `reason` explains why it is unavailable on this computer. `diskBytes`
  * counts everything kept, runtimes included; `allBytes` is what every shelf on would take.
+ * `runtimes` is each language's runtime size, kept or still to come with its first shelf;
+ * `runtimeBytes` is the part of `diskBytes` the kept runtimes take.
  */
 export const PackagesStatus = S.Struct({
   available: S.Boolean,
   reason: S.optional(S.String),
   python: S.String,
   node: S.String,
+  runtimes: S.Struct({ python: S.Finite, node: S.Finite }),
   runtimeBytes: S.Finite,
   diskBytes: S.Finite,
   allBytes: S.Finite,

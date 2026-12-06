@@ -164,6 +164,14 @@ describe("Library tools", () => {
     await expect(tools.execute({ name: "read", input: { path: "/library/f/x" } }, new AbortController().signal)).rejects.toThrow(new Error("/library/f/x: no such file"));
     expect(realpath).not.toHaveBeenCalled();
   });
+  it("an attached file asked for by its id and then its own name is read, as models given only the id ask", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "gl-attached-"));
+    writeFileSync(path.join(root, "att-1"), "month,revenue\n");
+    const tools = createTools({ sources: [{ id: "sales-csv", label: "sales.csv", path: path.join(root, "att-1"), kind: "file" }] });
+    const read = await tools.execute({ name: "read", input: { path: "/library/sales-csv/sales.csv" } }, new AbortController().signal);
+    expect(read.output).toContain("month,revenue");
+    await expect(tools.execute({ name: "read", input: { path: "/library/sales-csv/other.csv" } }, new AbortController().signal)).rejects.toThrow(new Error("/library/sales-csv/other.csv: no such file"));
+  });
   it("a symlink inside the source that points out is still refused after the disk check", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "gl-link-"));
     const docs = path.join(root, "docs"); mkdirSync(docs);

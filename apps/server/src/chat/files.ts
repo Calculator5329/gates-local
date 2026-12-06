@@ -74,7 +74,8 @@ function pdfWords(pdf: PdfFacts): string {
 
 export function fileLine(file: AttachedFile, entry: FileEntry | undefined): string {
   const facts = [sizeWords(file.size), file.type || undefined, entry?.pdf === undefined ? undefined : pdfWords(entry.pdf)].filter(Boolean).join(", ");
-  const where = entry ? `read it with the read tool at /library/${entry.id}` : "you cannot open it in this reply, because tools are off";
+  // why: told only the path, models took it for a folder and tried /library/<id>/<name> first
+  const where = entry ? `read it with the read tool at /library/${entry.id}, which is the file itself, not a folder` : "you cannot open it in this reply, because tools are off";
   return `[Attached file "${file.name}" (${facts}): ${where}.]`;
 }
 

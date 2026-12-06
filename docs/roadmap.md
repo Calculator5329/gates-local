@@ -7,6 +7,23 @@ never shows a whisper stop, start or restart.
 
 ## Now: slice 1, desktop chat and models
 
+*2026-12-06, left over from package shelves and shell file cards:*
+
+- [ ] <!-- workspace:id=work:26bffb02-2b7c-5020-8a95-0e03ed5c82a4 --> Package shelves for Windows x64: a pinned list, both runtimes and the sandbox mounts.
+      *Accept:* on a Windows x64 run, Starter switched on, and a Python and a TypeScript script import from it.
+- [ ] <!-- workspace:id=work:d107cfb1-f0ce-5cc6-bc8b-f7a4e38a71a7 --> `python -m pip install` is refused by the sandbox itself, not only caught when the output is scanned.
+      *Accept:* `python3 -m pip install requests` in the shell installs nothing and names the shelves, with the output scan off.
+- [ ] <!-- workspace:id=work:e846a06f-2499-51d1-8998-8c189e147b7e --> Switching a shelf off waits for the sandbox commands that are using it before its files are freed.
+      *Accept:* a test that switches a shelf off while a command imports from it, and the command finishes with its files.
+- [ ] <!-- workspace:id=work:4851f76e-64d7-534c-b71b-3f5239878ff3 --> A shelf install is synced to disk before it is recorded, so a power cut cannot leave a half-written package recorded as installed.
+      *Accept:* the store syncs each unpacked folder and the record file, shown by a test with a recording fs.
+- [ ] <!-- workspace:id=work:4b7a348a-30c7-5146-b739-d905e994b57f --> The package store's abort-during-a-wait path and its failed-npm-install cleanup path each have a test.
+      *Accept:* both tests watched failing with the path's code removed.
+- [ ] <!-- workspace:id=work:4c7cbce1-5b16-50ea-8b49-f6f49794f3e9 --> A script reading an attached file by its own name in /workspace finds it. Today the attachment is at `/library/<id>` in the shell, so a model's `pd.read_csv("sales.csv")` fails and it writes a copy by hand.
+      *Accept:* the real chart prompt with sales.csv attached runs its script on the first try.
+- [ ] <!-- workspace:id=work:8cea9d00-71e6-5760-bd81-de1e064ada30 --> The Packages sizes count file bytes; the filesystem's blocks add about 9% (1,970 MB of blocks for 1,806 MB of files with every shelf on). Decide whether "on disk" means blocks.
+      *Accept:* the screen's number and `du` agree within 1%, or the decision says why not.
+
 *2026-12-06, left over from the five-tester QA pass (fixes landed 2813ef55 to 21ba1a3d):*
 
 - [ ] <!-- workspace:id=work:71a2707b-661f-5c33-9e8a-29e255b99784 --> Maths in a reply is typeset (KaTeX bundled in the app, loaded only when a reply has maths). Waits on a decision; today `$$` blocks are set apart as text.

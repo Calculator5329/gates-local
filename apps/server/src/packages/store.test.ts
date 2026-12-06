@@ -172,6 +172,23 @@ describe("the Packages switches", () => {
     again.close();
   });
 
+  it("sizes before a switch are what the install will keep, and with every shelf on the total is the disk", async () => {
+    const { pins, pinsFile, service } = fixture();
+    const [demoa, demob] = pins.wheels as [Pins["wheels"][number], Pins["wheels"][number]];
+    const measured: Pins = { ...pins, python: { ...pins.python, disk: pins.python.unpacked + 500 }, wheels: [{ ...demoa, disk: demoa.unpacked + 70 }, { ...demob, disk: demob.unpacked + 90 }] };
+    writeFileSync(pinsFile, JSON.stringify(measured));
+    const packages = service();
+    const before = packages.handlers["packages.status"]({}, desk);
+    expect(before.cells.find(c => c.shelf === "aye" && c.language === "python")?.bytes).toBe(demoa.unpacked + 70);
+    expect(before.runtimes).toEqual({ python: pins.python.unpacked + 500, node: pins.node.unpacked });
+    expect(before.allBytes).toBe(pins.python.unpacked + 500 + pins.node.unpacked + demoa.unpacked + 70 + demob.unpacked + 90 + pins.npm[0]!.unpacked);
+    for (const cell of before.cells) await packages.handlers["packages.set"]({ shelf: cell.shelf, language: cell.language, on: true }, desk);
+    const all = await settle(packages, s => s.cells.every(c => c.state === "on"));
+    expect(all.allBytes).toBe(all.diskBytes);
+    expect(all.runtimes.python + all.runtimes.node).toBe(all.runtimeBytes);
+    packages.close();
+  });
+
   it("counts what the shell asked for and did not get, nowhere but its own file", async () => {
     const { base, service } = fixture();
     const packages = service();

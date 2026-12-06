@@ -7,7 +7,7 @@ import type { Handlers } from "../ws/server.ts";
 import { createRevisions } from "../ws/revisions.ts";
 import { decode, parseJson } from "../runtime/schemas.ts";
 import type { Compile } from "./compile.ts";
-import { loadPins, type Pins } from "./pins.ts";
+import { loadPins, type Language, type Pins } from "./pins.ts";
 import { cellKey, openStore, StoreError, type Artifact, type Cell, type Store } from "./store.ts";
 
 export interface PackagesDeps {
@@ -62,7 +62,7 @@ type Shared = { promise: Promise<void>; controller: AbortController; waiters: nu
 type Job = { controller: AbortController; done: number; total: number; settled: Promise<void> };
 
 function unavailable(reason: string): PackagesStatus {
-  return { available: false, reason, python: "", node: "", runtimeBytes: 0, diskBytes: 0, allBytes: 0, shelves: [], cells: [] };
+  return { available: false, reason, python: "", node: "", runtimes: { python: 0, node: 0 }, runtimeBytes: 0, diskBytes: 0, allBytes: 0, shelves: [], cells: [] };
 }
 
 const ignore = () => {};
@@ -117,9 +117,9 @@ export function createPackages(deps: PackagesDeps) {
     ...(s.python.length > 0 && !s.pythonIn ? [{ shelf: s.id, language: "python" as const }] : []),
     ...(s.node.length > 0 ? [{ shelf: s.id, language: "node" as const }] : []),
   ]);
-  const packageBytes = (cells: readonly Cell[]) => store.need(cells).filter(a => a.kind !== "runtime").reduce((sum, a) => sum + a.pin.unpacked, 0);
-  const cellBytes = new Map(grid.map(cell => [cellKey(cell), packageBytes([cell])]));
-  const allBytes = packageBytes(grid) + pins.python.unpacked + pins.node.unpacked;
+  // why: a kept artifact's real size wins; before install, the pinned size with bytecode stands in
+  const onDisk = (a: Artifact) => store.keptBytes(a) ?? (a.kind === "npm" ? a.pin.unpacked : a.pin.disk ?? a.pin.unpacked);
+  const sizeOf = (artifacts: readonly Artifact[]) => artifacts.reduce((total, a) => total + onDisk(a), 0);
 
   const stateFile = path.join(deps.dir, "state.json");
   const wanted = new Set((readJson(stateFile, Wanted)?.wanted ?? []).filter(key => grid.some(c => cellKey(c) === key)));
@@ -147,19 +147,21 @@ export function createPackages(deps: PackagesDeps) {
           share += store.keptBytes(a) ?? 0;
         }
       }
-      const base = { ...cell, bytes: cellBytes.get(key) ?? 0, share };
+      const base = { ...cell, bytes: sizeOf(store.need([cell]).filter(a => a.kind !== "runtime")), share };
       if (job) return { ...base, state: "downloading", done: job.done, total: job.total };
       if (message !== undefined) return { ...base, state: "failed", message };
       return { ...base, state: isOn(cell) ? "on" : "off" };
     });
     const runtimes = store.all.filter((a): a is Extract<Artifact, { kind: "runtime" }> => a.kind === "runtime");
+    const runtimeOf = (language: Language) => sizeOf(runtimes.filter(a => a.language === language));
     return {
       available: true,
       python: pins.python.version.split(".").slice(0, 2).join("."),
       node: pins.node.version.split(".")[0] ?? "",
-      runtimeBytes: runtimes.reduce((sum, a) => sum + (store.keptBytes(a) ?? 0), 0),
+      runtimes: { python: runtimeOf("python"), node: runtimeOf("node") },
+      runtimeBytes: runtimes.reduce((total, a) => total + (store.keptBytes(a) ?? 0), 0),
       diskBytes: store.diskBytes(),
-      allBytes,
+      allBytes: sizeOf(store.need(grid)),
       shelves: pins.shelves.map(s => ({ id: s.id, label: s.label, python: s.python, node: s.node, ...(s.pythonIn ? { pythonIn: s.pythonIn } : {}) })),
       cells,
     };

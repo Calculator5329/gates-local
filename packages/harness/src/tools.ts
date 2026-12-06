@@ -5,6 +5,7 @@ import { canonicalPath, containsPath, EITHER_SEPARATOR, isWindowsParent, leavesB
 import { runSandbox, SHELL_TIME_LIMITS, type ShelfMounts } from "./sandbox/index.ts";
 import { editWorkspaceFile, sizeWords, WORKSPACE_LIMITS, writeWorkspaceFile, type WorkspaceLimits, type WorkspaceTarget } from "./workspace.ts";
 import { runSnapshotQuery } from "./sql.ts";
+import { madeFiles, madeFilesNote, snapshotWorkspace } from "./made-files.ts";
 import { MAX_IMAGES_PER_TURN, toolDefinitions } from "./prompt.ts";
 import type { LibraryEntry, ToolCall, ToolResult } from "./types.ts";
 
@@ -94,11 +95,20 @@ export function createTools(deps: ToolsDeps) {
           if (deps.shell === false) throw new TypeError("Run commands is off on this machine; use read");
           const command = text(call.input, "command");
           const timeoutMs = integer(call.input, "timeoutMs", SHELL_TIME_LIMITS.defaultMs, SHELL_TIME_LIMITS.maxMs);
-          const output = await inTurn(signal, () => runSandbox({
+          const sandbox = () => runSandbox({
             command, sources: deps.sources, signal, timeoutMs, shelves: deps.shelves?.(),
             ...(workspace ? { workspace: workspace.root, workspaceLimits: workspace.limits } : {}),
-          }));
-          return { output, summary: workspace ? "Ran a command" : "Searched your library" };
+          });
+          if (!workspace) return { output: await inTurn(signal, sandbox), summary: "Searched your library" };
+          return inTurn(signal, async () => {
+            const before = await snapshotWorkspace(workspace.root);
+            const output = await sandbox();
+            const made = madeFiles(before, await snapshotWorkspace(workspace.root));
+            return {
+              output: output + madeFilesNote(made), summary: "Ran a command",
+              ...(made.files.length > 0 ? { files: made.files } : {}), ...(made.more > 0 ? { moreFiles: made.more } : {}),
+            };
+          });
         }
         case "sql": {
           if (platform !== "win32") throw new TypeError("Use shell and sqlite3 on Linux");
@@ -197,7 +207,8 @@ async function readLibrary(sources: readonly LibraryEntry[], input: Record<strin
     if (!source && sources.some(s => s.id === virtual[1] && s.kind === "sqlite"))
       throw new Error(`${virtual[1]} is a SQLite source; ${platform === "win32" ? `use sql with source "${virtual[1]}"` : `use shell with sqlite3 /data/${virtual[1]}.db`}`);
     if (!source) throw outsideLibrary(requested, sources, platform);
-    const relative = virtual[2] ?? "";
+    // why: given an attached file's id, models still add its name, as /library/<id>/<name>
+    const relative = source.kind === "file" && virtual[2] === source.label ? "" : virtual[2] ?? "";
     // external: Windows reaches out to a UNC path's host the moment the disk is asked about it.
     const refused = shownFsError(`/library/${source.id}${relative === "" ? "" : `/${relative}`}`, { code: "ENOENT" });
     if (leavesByText(relative, platform) || (source.kind === "file" && relative !== "")) throw refused;
