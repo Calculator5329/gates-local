@@ -6,6 +6,7 @@ import { sendSpan } from "../chat/send-times.ts";
 import { createFifoGate, type LoadGate } from "./gate.ts";
 import { canonicalTag } from "../runtime/recommended.ts";
 import type { LoadedModel } from "../runtime/types.ts";
+import { ollamaRuntime } from "../runtime/ollama-engine.ts";
 
 export type Want = { readonly kind: "chat"; readonly model: string; readonly numCtx: number } | { readonly kind: "image"; readonly setup: string };
 
@@ -180,24 +181,8 @@ export function createMemoryOwner(deps: MemoryOwnerDeps): MemoryOwner {
     }
   };
 
-  // external: Ollama unloads a model asked with keep_alive 0 once no request uses it.
-  const unload = async (baseUrl: string, model: string, signal: AbortSignal): Promise<boolean> => {
-    try {
-      const res = await (deps.fetch ?? fetch)(new URL("/api/generate", baseUrl), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ model, keep_alive: 0 }),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-      });
-      await res.arrayBuffer();
-      if (!res.ok) log(`unloading ${model}: Ollama HTTP ${res.status}`);
-      return res.ok;
-    } catch (e) {
-      signal.throwIfAborted();
-      log(`unloading ${model} failed: ${(e as Error).message}`);
-      return false;
-    }
-  };
+  const unload = (baseUrl: string, model: string, signal: AbortSignal): Promise<boolean> =>
+    ollamaRuntime(baseUrl, { log, ...(deps.fetch ? { fetch: deps.fetch } : {}) }).unload(model, signal);
 
   const freeNow = async (signal: AbortSignal) => {
     forgetGpuReadings();

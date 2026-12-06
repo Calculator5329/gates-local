@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-05: every call to the model engine goes through one runtime interface
+
+- Code: nothing a person sees changes. Listing models, the fit readings, loading and unloading, what is loaded, a chat turn (plain and with tools), Measure's warm-up, pull and remove each reached Ollama through their own fetch code, so a second engine would have meant a second copy of each. They now go through one `ModelRuntime` (`runtime/engine.ts`), and Ollama is its first implementation (`runtime/ollama-engine.ts`). Failures keep their words: the chat stream raises typed wire errors and each caller words them as before. Finding and starting Ollama stays outside the interface. The server unit suite passed unchanged, 3,265 tests.
+
 ## 2026-11-24: the past mistakes were put back once more, and the same 8 of 49 get through
 
 - Tests: all 61 rows in `test/mistakes` were replayed on today's code. Of the 49 the run can judge, 8 get through typecheck, lint, the models and the unit suite, down from 19 of 47 at the first reading. The 8 are six places where a screen picks its words inline and two that may not be mistakes; `test/mistakes/through.md` names each. The two rows added this week, a good archive failing to unpack and a one-second poll in a test, are both stopped. No row read as noise.

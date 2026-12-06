@@ -6,7 +6,7 @@ import type { RuntimeMode } from "@gates-local/contracts";
 import { forgetGpuReadings } from "../fit/gpu.ts";
 import { PINNED_OLLAMA, pinnedOllamaFor } from "./manifest.ts";
 import { InstallError, findAnyInstalled, installPinned, isInstalled } from "./install.ts";
-import { listLoaded } from "./models.ts";
+import { ollamaRuntime } from "./ollama-engine.ts";
 import { checkOwnership, clearRecord, listenerPid, readProc, stopOwned, writeRecord, type ProcPlatform, type StopResult, type SyncRunner } from "@gates-local/runtime-files/ownership";
 import {
   type Env,
@@ -102,23 +102,12 @@ const urlFor = (port: number) => `http://127.0.0.1:${port}`;
 async function unloadAll(baseUrl: string): Promise<void> {
   // why: an unreadable /api/ps changes nothing, the kill that follows still ends the server
   try {
-    const models = await listLoaded(baseUrl, 2000);
-    await Promise.all(
-      models.map((m) =>
-        fetch(new URL("/api/generate", baseUrl), {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ model: m.name, keep_alive: 0 }),
-          signal: AbortSignal.timeout(UNLOAD_WAIT_MS),
-        }).then(
-          (res) => res.body?.cancel(),
-          () => undefined,
-        ),
-      ),
-    );
+    const ollama = ollamaRuntime(baseUrl);
+    const models = await ollama.listLoaded({ timeoutMs: 2000 });
+    await Promise.all(models.map((m) => ollama.unload(m.name, AbortSignal.timeout(UNLOAD_WAIT_MS)).catch(() => false)));
     forgetGpuReadings();
     const deadline = Date.now() + UNLOAD_WAIT_MS;
-    while (Date.now() < deadline && (await listLoaded(baseUrl, 2000)).length > 0) await sleep(200);
+    while (Date.now() < deadline && (await ollama.listLoaded({ timeoutMs: 2000 })).length > 0) await sleep(200);
   } catch {}
 }
 

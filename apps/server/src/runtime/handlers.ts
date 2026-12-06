@@ -8,7 +8,8 @@ import type { RegistryLookup } from "./registry-size.ts";
 import { ModelActionError, type ModelLoader } from "./load.ts";
 import type { ModelCatalog } from "./models.ts";
 import type { PullManager } from "./pull.ts";
-import { parseJson } from "./schemas.ts";
+import { RuntimeRefusal } from "./engine.ts";
+import { ollamaRuntime } from "./ollama-engine.ts";
 
 export interface RuntimeHandlerDeps {
   readonly baseUrl: () => string | undefined;
@@ -22,18 +23,12 @@ export interface RuntimeHandlerDeps {
 }
 
 async function deleteModel(baseUrl: string, name: string): Promise<void> {
-  const res = await fetch(new URL("/api/delete", baseUrl), {
-    method: "DELETE",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: name }),
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (res.ok) return;
-  const text = await res.text().catch(() => "");
-  const parsed = parseJson(text);
-  const error = parsed.ok ? (parsed.value as { error?: unknown } | null)?.error : undefined;
-  const message = typeof error === "string" ? error : text || `HTTP ${res.status}`;
-  throw new ModelActionError("remove-failed", `Could not remove ${name}: ${message}`);
+  try {
+    await ollamaRuntime(baseUrl).remove(name);
+  } catch (e) {
+    if (e instanceof RuntimeRefusal) throw new ModelActionError("remove-failed", `Could not remove ${name}: ${e.message}`);
+    throw e;
+  }
 }
 
 export function createRuntimeHandlers(deps: RuntimeHandlerDeps) {

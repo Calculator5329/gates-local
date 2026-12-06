@@ -5,13 +5,10 @@ import type { GpuLease } from "../gpu/lease.ts";
 import { ENGINE_BUSY_NOTE, createLoadedRecord, snapshotWithout, type Handoff, type LoadedSnapshot, type MemoryOwner, type Want } from "../gpu/memory.ts";
 import { canonicalTag } from "./recommended.ts";
 import { sendMark, sendSpan } from "../chat/send-times.ts";
-import { GenerateResponse, decode, parseJson } from "./schemas.ts";
+import { ollamaRuntime } from "./ollama-engine.ts";
 import type { LoadedModel } from "./types.ts";
 
-// external: 5m is Ollama's own keep_alive default, so a preload stays as long as a turn's load
-export const PRELOAD_KEEP_ALIVE = "5m";
-// why: a cold load of a large model from disk can take minutes
-const PRELOAD_TIMEOUT_MS = 10 * 60_000;
+export { PRELOAD_KEEP_ALIVE } from "./ollama-engine.ts";
 
 export type ModelErrorCode = "model-in-use" | "model-removing" | "runtime-not-ready" | "runtime-switching" | "shutting-down" | "remove-failed";
 
@@ -93,21 +90,6 @@ const behindReply = (model: string) => new ModelActionError("model-in-use", `A r
 const withBusyNote = (report: FitReport, handoff: Handoff | undefined): FitReport =>
   report.verdict === "refuse" && handoff?.engine === "busy" ? { ...report, message: `${report.message ?? `${report.model} does not fit.`} ${ENGINE_BUSY_NOTE}` } : report;
 
-async function preload(baseUrl: string, model: string, numCtx: number, signal: AbortSignal): Promise<void> {
-  const res = await fetch(new URL("/api/generate", baseUrl), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model, prompt: "", stream: false, keep_alive: PRELOAD_KEEP_ALIVE, options: { num_ctx: numCtx } }),
-    signal: AbortSignal.any([AbortSignal.timeout(PRELOAD_TIMEOUT_MS), signal]),
-  });
-  const text = await res.text();
-  const json = parseJson(text);
-  const body = json.ok ? decode(GenerateResponse, json.value) : undefined;
-  const error = body?.ok ? body.value.error : undefined;
-  if (error !== undefined) throw new Error(error);
-  if (!res.ok) throw new Error(text.trim() || `HTTP ${res.status}`);
-  if (!body?.ok || body.value.done !== true) throw new Error("Ollama answered without saying the model finished loading.");
-}
 
 type Residency = { readonly ok: true; readonly models: ReadonlyMap<string, LoadedModel> } | { readonly ok: false };
 
@@ -250,7 +232,7 @@ export function createModelLoader(deps: ModelLoaderDeps): ModelLoader {
       memory?.stage(want(numCtx), "loading");
       notice = openNotice(model, numCtx);
       try {
-        await preload(baseUrl, model, numCtx, signal);
+        await ollamaRuntime(baseUrl).load(model, numCtx, signal);
       } catch (e) {
         return finish(stopped() ?? { model, numCtx, state: "error", message: `Could not load ${model}: ${(e as Error).message}` });
       }

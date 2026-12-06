@@ -1,11 +1,10 @@
-import * as S from "effect/Schema";
 import { createTools, runLoop, toolBlock, type LibraryEntry, type ModelEvent, type ModelMessage, type ToolCall, type ToolResult } from "@gates-local/harness";
-import { STREAM_LINE_LIMIT, STREAM_LINE_TOO_LONG, streamTurn, usageFigures, type StreamTurnInput } from "./stream.ts";
+import { streamTurn, turnRuntime, type StreamTurnInput } from "./stream.ts";
 import type { ChatEvent as PlainChatEvent } from "./types.ts";
 import type { ShellStatus } from "@gates-local/contracts";
 import { contextWords, estimateTokens, fitRound, fitToWindow } from "./window.ts";
-import { ollamaSettings } from "../settings/turn.ts";
-import { sendMark, sendSpan } from "./send-times.ts";
+import { ChatWireError, type ModelRuntime } from "../runtime/engine.ts";
+import { sendSpan } from "./send-times.ts";
 type ChatEvent = PlainChatEvent | { type: "tool"; step: import("@gates-local/harness").ToolStep };
 
 export interface ToolTurnInput extends StreamTurnInput {
@@ -18,26 +17,18 @@ export interface ToolTurnInput extends StreamTurnInput {
   read?: false;
   execute?: (call: ToolCall, signal: AbortSignal) => Promise<ToolResult>;
 }
-const decodeShow = S.decodeUnknownSync(S.Struct({ capabilities: S.optional(S.Array(S.String)) }));
-const decodeChunk = S.decodeUnknownSync(S.Struct({
-  message: S.optional(S.Struct({ content: S.optional(S.String), thinking: S.optional(S.String), tool_calls: S.optional(S.Array(S.Unknown)) })),
-  done: S.optional(S.Boolean), done_reason: S.optional(S.String), error: S.optional(S.String),
-  prompt_eval_count: S.optional(S.Finite), eval_count: S.optional(S.Finite), total_duration: S.optional(S.Finite),
-  eval_duration: S.optional(S.Finite), prompt_eval_duration: S.optional(S.Finite),
-}));
 
 export async function* streamToolTurn(input: ToolTurnInput): AsyncGenerator<ChatEvent> {
   if (!Number.isInteger(input.numCtx) || input.numCtx < 1) {
     yield { type: "error", code: "num-ctx-invalid", message: `num_ctx ${input.numCtx} is not a size; no request sent` }; return;
   }
   const signal = input.signal ?? new AbortController().signal;
-  const fetcher = input.fetch ?? fetch;
+  const runtime = turnRuntime(input);
   try {
     signal.throwIfAborted();
-    const response = await sendSpan("tools-show", () => fetcher(new URL("/api/show", input.baseUrl), { method: "POST", body: JSON.stringify({ model: input.model }), headers: { "content-type": "application/json" }, signal }));
-    if (!response.ok) throw new Error(`Model capabilities request failed (HTTP ${response.status})`);
+    const facts = await sendSpan("tools-show", () => runtime.show(input.model, signal));
     // external: Ollama's /api/show lists tools only for a model with native tool calling
-    const native = decodeShow(await response.json()).capabilities?.includes("tools") ?? false;
+    const native = facts.capabilities?.includes("tools") ?? false;
     const windows = (input.platform ?? process.platform) === "win32";
     const shellOff = !windows && input.shell?.state === "off";
     const tools = createTools({ sources: input.sources, platform: input.platform, queueImage: input.queueImage, image: input.image === true, ...(shellOff ? { shell: false } : {}), ...(input.read === false ? { read: false } : {}) });
@@ -66,7 +57,7 @@ export async function* streamToolTurn(input: ToolTurnInput): AsyncGenerator<Chat
       const withTools = native && options?.tools !== false ? fitRound(history, turnStart, input.numCtx, definitionTokens) : undefined;
       const fitted = withTools ?? fitRound(history, turnStart, input.numCtx);
       if (!fitted) return windowFull(input.numCtx);
-      return ollamaStep({ input, fetcher, signal: options?.signal ?? signal, messages: fitted, definitions: withTools ? tools.definitions : undefined });
+      return modelStep({ input, runtime, signal: options?.signal ?? signal, messages: fitted, definitions: withTools ? tools.definitions : undefined });
     };
     for await (const event of runLoop({ messages, stream, execute: input.execute ?? tools.execute, definitions: tools.definitions, signal, native, numCtx: input.numCtx })) {
       if (event.type !== "complete") { yield event; continue; }
@@ -92,48 +83,43 @@ async function* windowFull(numCtx: number): AsyncGenerator<ModelEvent> {
   yield { type: "complete", content: `${windowFullWords(numCtx)} Ask something narrower or pick a model with more context.`, calls: [], stopReason: "stop" };
 }
 
-async function* ollamaStep(deps: { input: ToolTurnInput; fetcher: typeof fetch; signal: AbortSignal; messages: readonly ModelMessage[]; definitions?: ReturnType<typeof createTools>["definitions"] }): AsyncGenerator<ModelEvent> {
-  const { input, fetcher, signal } = deps;
-  sendMark("model-request");
-  const response = await fetcher(new URL("/api/chat", input.baseUrl), {
-    method: "POST", headers: { "content-type": "application/json" }, signal,
-    body: JSON.stringify({ model: input.model, messages: deps.messages.map(({ imageTokens: _costs, ...message }) => message), stream: true, ...ollamaSettings(input.settings, input.numCtx), ...(input.think === undefined ? {} : { think: input.think }), ...(deps.definitions ? { tools: deps.definitions } : {}) }),
-  });
-  if (!response.ok) throw new Error(`Chat request failed (HTTP ${response.status}): ${(await response.text()).slice(0, 500)}`);
-  if (!response.body) throw new Error("Chat response has no body");
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
+const stepWords = (error: ChatWireError): string => {
+  if (error.kind === "http") return `Chat request failed (HTTP ${error.status}): ${error.message.slice(0, 500)}`;
+  if (error.kind === "no-body") return "Chat response has no body";
+  if (error.kind === "ended-early") return "The model stream ended without a done line";
+  return error.cause instanceof Error ? error.cause.message : error.message;
+};
+
+async function* modelStep(deps: { input: ToolTurnInput; runtime: ModelRuntime; signal: AbortSignal; messages: readonly ModelMessage[]; definitions?: ReturnType<typeof createTools>["definitions"] }): AsyncGenerator<ModelEvent> {
+  const { input, signal } = deps;
   let content = "";
   let thinking = "";
   const calls: unknown[] = [];
   try {
-    for (;;) {
+    for await (const part of deps.runtime.chat({
+      model: input.model, messages: deps.messages.map(({ imageTokens: _costs, ...message }) => message), numCtx: input.numCtx, signal,
+      ...(input.settings ? { settings: input.settings } : {}), ...(input.think === undefined ? {} : { think: input.think }), ...(deps.definitions ? { tools: deps.definitions } : {}),
+    })) {
       signal.throwIfAborted();
-      const chunk = await reader.read();
-      buffer += decoder.decode(chunk.value, { stream: !chunk.done });
-      const lines = buffer.split("\n"); buffer = chunk.done ? "" : lines.pop() ?? "";
-      if (buffer.length > STREAM_LINE_LIMIT) throw new Error(STREAM_LINE_TOO_LONG);
-      for (const line of lines) {
-        if (line.length > STREAM_LINE_LIMIT) throw new Error(STREAM_LINE_TOO_LONG);
-        if (!line.trim()) continue;
-        const value = decodeChunk(JSON.parse(line));
-        if (value.error) throw new Error(value.error);
-        if (value.message?.content) { content += value.message.content; yield { type: "delta", text: value.message.content }; }
-        if (value.message?.thinking) { thinking += value.message.thinking; yield { type: "thinking", text: value.message.thinking }; }
-        if (value.message?.tool_calls) calls.push(...value.message.tool_calls);
-        if (value.done) {
-          input.onUsage?.(usageFigures(value));
-          yield { type: "complete", content, thinking, calls, stopReason: value.done_reason ?? "stop", stats: {
-            ...(value.prompt_eval_count === undefined ? {} : { promptTokens: value.prompt_eval_count }),
-            ...(value.eval_count === undefined ? {} : { completionTokens: value.eval_count }),
-            ...(value.total_duration === undefined ? {} : { durationMs: value.total_duration / 1e6 }),
-            ...(value.eval_duration === undefined ? {} : { evalDurationMs: value.eval_duration / 1e6 }),
-            ...(value.prompt_eval_duration === undefined ? {} : { promptEvalDurationMs: value.prompt_eval_duration / 1e6 }),
-          } }; return;
-        }
+      if (part.type === "part") {
+        if (part.content) { content += part.content; yield { type: "delta", text: part.content }; }
+        if (part.thinking) { thinking += part.thinking; yield { type: "thinking", text: part.thinking }; }
+        if (part.calls) calls.push(...part.calls);
+        continue;
       }
-      if (chunk.done) throw new Error("The model stream ended without a done line");
+      const { usage } = part;
+      input.onUsage?.(usage);
+      yield { type: "complete", content, thinking, calls, stopReason: part.stopReason ?? "stop", stats: {
+        ...(usage.promptTokens === undefined ? {} : { promptTokens: usage.promptTokens }),
+        ...(usage.completionTokens === undefined ? {} : { completionTokens: usage.completionTokens }),
+        ...(usage.durationMs === undefined ? {} : { durationMs: usage.durationMs }),
+        ...(usage.evalDurationMs === undefined ? {} : { evalDurationMs: usage.evalDurationMs }),
+        ...(usage.promptEvalDurationMs === undefined ? {} : { promptEvalDurationMs: usage.promptEvalDurationMs }),
+      } };
+      return;
     }
-  } finally { await reader.cancel().catch(() => undefined); }
+  } catch (error) {
+    if (error instanceof ChatWireError) throw new Error(stepWords(error), { cause: error });
+    throw error;
+  }
 }

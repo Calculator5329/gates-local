@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { CHAT_MODELS } from "@gates-local/contracts";
-import { checkFit, fetchPs, findLoaded, formatBytes, measuredFit, readGpu, type FitDeps, type GpuSnapshot } from "../fit/index.ts";
+import { checkFit, findLoaded, formatBytes, measuredFit, readGpu, type FitDeps, type GpuSnapshot } from "../fit/index.ts";
+import { ollamaRuntime } from "../runtime/ollama-engine.ts";
 import { streamTurn } from "./stream.ts";
 
 const prompt = "Reply with one sentence: what is 2+2?";
@@ -22,12 +23,8 @@ function printGpu(label: string, gpu: GpuSnapshot) {
 }
 
 async function unload(baseUrl: string, name: string): Promise<void> {
-  const res = await fetch(new URL("/api/generate", baseUrl), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: name, keep_alive: 0 }),
-  });
-  console.log(`[${stamp()}] unload ${name}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+  const left = await ollamaRuntime(baseUrl, { log: (line) => console.log(`[${stamp()}] ${line}`) }).unload(name, AbortSignal.timeout(60_000));
+  console.log(`[${stamp()}] unload ${name}: ${left ? "asked" : "refused"}`);
 }
 
 export async function realCheck({ baseUrl, model, numCtx }: { baseUrl: string; model: string; numCtx: number }, probes: Pick<FitDeps, "runNvidiaSmi" | "readMeminfo"> = {}): Promise<number> {
@@ -40,7 +37,7 @@ export async function realCheck({ baseUrl, model, numCtx }: { baseUrl: string; m
     console.log("whisper-server is not exactly one GPU tenant; stopping without loading anything.");
     return 1;
   }
-  const psBefore = await fetchPs(baseUrl);
+  const psBefore = await ollamaRuntime(baseUrl).ps();
   console.log(`[${stamp()}] /api/ps before: ${JSON.stringify(psBefore.models.map((m) => ({ name: m.name, size: m.size, size_vram: m.size_vram, context_length: m.context_length })))}`);
   const wasLoaded = findLoaded(psBefore, model) !== undefined;
 
@@ -104,7 +101,7 @@ export async function realCheck({ baseUrl, model, numCtx }: { baseUrl: string; m
 
   if (wasLoaded) console.log(`[${stamp()}] ${model} was loaded before this script; leaving it loaded.`);
   else await unload(baseUrl, model);
-  const psAfter = await fetchPs(baseUrl);
+  const psAfter = await ollamaRuntime(baseUrl).ps();
   console.log(`[${stamp()}] /api/ps after: ${JSON.stringify(psAfter.models.map((m) => m.name))}`);
 
   const gpuAfter = await readGpu(probes.runNvidiaSmi);

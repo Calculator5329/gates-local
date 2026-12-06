@@ -1,5 +1,5 @@
 import type { PullProgress } from "@gates-local/contracts";
-import { parseJson } from "./schemas.ts";
+import { ollamaRuntime } from "./ollama-engine.ts";
 
 export const PULL_PUSH_INTERVAL_MS = 250;
 const RATE_SMOOTHING = 0.3;
@@ -156,42 +156,7 @@ export function createPullManager(options: PullManagerOptions): PullManager {
     } catch {
       sized(job, undefined);
     }
-    const res = await fetch(new URL("/api/pull", baseUrl), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ model: job.name, stream: true }),
-      signal: job.controller.signal,
-    });
-    if (!res.ok || !res.body) {
-      const text = await res.text().catch(() => "");
-      const parsed = parseJson(text);
-      const error = parsed.ok ? (parsed.value as { error?: unknown } | null)?.error : undefined;
-      throw new PullFailure((typeof error === "string" ? error : text) || `HTTP ${res.status}`);
-    }
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for await (const chunk of res.body as AsyncIterable<Uint8Array>) {
-      buffer += decoder.decode(chunk, { stream: true });
-      let nl: number;
-      while ((nl = buffer.indexOf("\n")) >= 0) {
-        const text = buffer.slice(0, nl).trim();
-        buffer = buffer.slice(nl + 1);
-        if (text === "") continue;
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(text);
-        } catch {
-          continue;
-        }
-        if (typeof parsed === "object" && parsed !== null && handleLine(job, parsed as Record<string, unknown>) === "done") return;
-      }
-    }
-    const tail = buffer.trim();
-    if (tail !== "") {
-      const parsed = JSON.parse(tail) as unknown;
-      if (typeof parsed === "object" && parsed !== null && handleLine(job, parsed as Record<string, unknown>) === "done") return;
-    }
-    throw new PullFailure("the download stream ended before Ollama said it was done");
+    await ollamaRuntime(baseUrl).pull(job.name, job.controller.signal, (line) => handleLine(job, line));
   };
 
   const next = () => {

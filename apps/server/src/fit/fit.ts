@@ -11,7 +11,8 @@ import type { GpuBaseline } from "./baseline.ts";
 import { effectiveNumCtx, estimateNeed, parseArchInfo, reportedContextLength, type EstimateOptions } from "./estimate.ts";
 import { formatBytes, formatGb } from "./format.ts";
 import { defaultMeminfo, defaultNvidiaSmi, gpuReadingConflict, readGpu, readMemory, untilAborted } from "./gpu.ts";
-import { fetchPs, fetchShow, fetchTags, findLoaded, isCopyOf, sameModel, type PsEntry, type PsResponse, type ShowResponse, type TagsResponse } from "./ollama.ts";
+import { findLoaded, isCopyOf, sameModel, type PsEntry, type PsResponse, type ShowResponse, type TagsResponse } from "./ollama.ts";
+import { ollamaRuntime } from "../runtime/ollama-engine.ts";
 import { hasPerLayerTable, offCardBytes } from "./off-card.ts";
 import { holdsOneAt } from "./one-model.ts";
 import {
@@ -223,8 +224,8 @@ export async function takeReadings(deps: FitDeps): Promise<Readings> {
     Promise.all([
       readGpu(deps.runNvidiaSmi ?? defaultNvidiaSmi, now, signal, deps.reuseGpuMs),
       readMemory(deps.readMeminfo ?? defaultMeminfo, signal),
-      fetchPs(deps.baseUrl, signal),
-      fetchTags(deps.baseUrl, signal),
+      ollamaRuntime(deps.baseUrl).ps(signal),
+      ollamaRuntime(deps.baseUrl).tags(signal),
     ]),
     signal,
   );
@@ -237,7 +238,7 @@ export function showOf(deps: FitDeps, r: Readings, model: string): Promise<ShowR
   const key = r.tags.models.find((m) => sameModel(m.name, model))?.name ?? model;
   let show = r.shows.get(key);
   if (show === undefined) {
-    show = untilAborted(fetchShow(deps.baseUrl, model, deps.signal), deps.signal);
+    show = untilAborted(ollamaRuntime(deps.baseUrl).show(model, deps.signal), deps.signal);
     r.shows.set(key, show);
     // why: a failed answer is not kept, so the next call asks again.
     show.catch(() => r.shows.delete(key));
@@ -378,7 +379,7 @@ export const blockingModels = async (deps: FitDeps & { model: string; numCtx: nu
 
 export async function measuredFit(deps: FitDeps & { model: string; numCtx: number }): Promise<{ report: FitReport; gpu: GpuSnapshot }> {
   const [ps, gpu] = await untilAborted(
-    Promise.all([fetchPs(deps.baseUrl, deps.signal), readGpu(deps.runNvidiaSmi ?? defaultNvidiaSmi, deps.now ?? Date.now, deps.signal)]),
+    Promise.all([ollamaRuntime(deps.baseUrl).ps(deps.signal), readGpu(deps.runNvidiaSmi ?? defaultNvidiaSmi, deps.now ?? Date.now, deps.signal)]),
     deps.signal,
   );
   const conflict = gpuReadingConflict(gpu.unavailableDetail, ps.models.map(model => model.size_vram));
@@ -401,7 +402,7 @@ export async function checkModels(deps: FitDeps & { numCtx: number; models?: rea
   const checks: FitCheck[] = [];
   for (const name of names) {
     if (deps.models === undefined) {
-      const show = await untilAborted(fetchShow(deps.baseUrl, name, deps.signal), deps.signal);
+      const show = await untilAborted(ollamaRuntime(deps.baseUrl).show(name, deps.signal), deps.signal);
       const embeddingOnly = show.capabilities && !show.capabilities.includes("completion");
       if (embeddingOnly) continue;
     }

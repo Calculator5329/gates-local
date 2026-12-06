@@ -1,77 +1,18 @@
-import { UNREPORTED_MAX_CONTEXT } from "../fit/constants.ts";
-import { reportedContextLength } from "../fit/estimate.ts";
-import { fetchShow } from "../fit/ollama.ts";
-import { httpGet } from "./http.ts";
+import type { CapabilityCache } from "./engine.ts";
+import { ollamaRuntime } from "./ollama-engine.ts";
 import type { ChatPick } from "./pick.ts";
-import { PsResponse, TagsResponse, decode, parseJson } from "./schemas.ts";
 import type { Listener, LoadedModel, ModelInfo } from "./types.ts";
 
-export class RuntimeResponseError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "RuntimeResponseError";
-  }
-}
-
-async function getDecoded<T>(baseUrl: string, route: string, timeoutMs: number, parse: (v: unknown) => { ok: true; value: T } | { ok: false; message: string }, signal?: AbortSignal): Promise<T> {
-  const url = new URL(route, baseUrl).href;
-  const r = await httpGet(url, timeoutMs, signal);
-  if (r.kind !== "response") throw new RuntimeResponseError(`GET ${url} failed: ${r.kind === "error" ? r.code : r.kind}`);
-  if (r.status !== 200) throw new RuntimeResponseError(`GET ${url} gave HTTP ${r.status}`);
-  const json = parseJson(r.body);
-  if (!json.ok) throw new RuntimeResponseError(`GET ${url} did not return JSON`);
-  const d = parse(json.value);
-  if (!d.ok) throw new RuntimeResponseError(`GET ${url} returned an unexpected shape: ${d.message}`);
-  return d.value;
-}
-
-type Described = { capabilities: readonly string[]; maxContext?: number };
-
-export type CapabilityCache = Map<string, Described>;
-
-export const UNKNOWN_CAPABILITIES: readonly string[] = ["unknown"];
-export const UNREPORTED_CAPABILITIES: readonly string[] = ["unknown", "unreported"];
+export type { CapabilityCache } from "./engine.ts";
+export { RuntimeResponseError, UNKNOWN_CAPABILITIES, UNREPORTED_CAPABILITIES } from "./ollama-engine.ts";
 export const capabilitiesUnknown = (m: { readonly capabilities: readonly string[] }): boolean => m.capabilities.includes("unknown");
 
-async function describe(baseUrl: string, m: ModelInfo, timeoutMs: number, cache: CapabilityCache | undefined): Promise<Described> {
-  const known = cache?.get(m.digest);
-  if (known) return known;
-  try {
-    const show = await fetchShow(baseUrl, m.name, AbortSignal.timeout(timeoutMs));
-    const maxContext = reportedContextLength(show.model_info) ?? UNREPORTED_MAX_CONTEXT;
-    if (show.capabilities === undefined) return { capabilities: UNREPORTED_CAPABILITIES, maxContext };
-    const described = { capabilities: show.capabilities, maxContext };
-    cache?.set(m.digest, described);
-    return described;
-  } catch {
-    return { capabilities: UNKNOWN_CAPABILITIES };
-  }
+export function listModels(baseUrl: string, timeoutMs = 5000, cache?: CapabilityCache, stopped?: () => boolean): Promise<ModelInfo[]> {
+  return ollamaRuntime(baseUrl).listModels({ timeoutMs, ...(cache ? { cache } : {}), ...(stopped ? { stopped } : {}) });
 }
 
-export async function listModels(baseUrl: string, timeoutMs = 5000, cache?: CapabilityCache, stopped?: () => boolean): Promise<ModelInfo[]> {
-  const tags = await getDecoded(baseUrl, "/api/tags", timeoutMs, (v) => decode(TagsResponse, v));
-  const models = tags.models
-    .map((m): ModelInfo => {
-      const info: ModelInfo = { name: m.name, digest: m.digest, sizeBytes: m.size, modifiedAt: m.modified_at, capabilities: [] };
-      if (m.details?.family) info.family = m.details.family;
-      if (m.details?.parameter_size) info.parameterSize = m.details.parameter_size;
-      if (m.details?.quantization_level) info.quantization = m.details.quantization_level;
-      return info;
-    })
-    .toSorted((a, b) => a.name.localeCompare(b.name));
-  if (stopped?.() === true) return models;
-  const described = await Promise.all(models.map((m) => describe(baseUrl, m, timeoutMs, cache)));
-  return models.map((m, i) => ({ ...m, capabilities: described[i]?.capabilities ?? [], ...(described[i]?.maxContext === undefined ? {} : { maxContext: described[i].maxContext }) }));
-}
-
-export async function listLoaded(baseUrl: string, timeoutMs = 5000, signal?: AbortSignal): Promise<LoadedModel[]> {
-  const ps = await getDecoded(baseUrl, "/api/ps", timeoutMs, (v) => decode(PsResponse, v), signal);
-  return ps.models.map((m): LoadedModel => {
-    const l: LoadedModel = { name: m.name, sizeBytes: m.size, sizeVramBytes: m.size_vram };
-    if (m.expires_at) l.expiresAt = m.expires_at;
-    if (m.context_length !== undefined) l.contextLength = m.context_length;
-    return l;
-  });
+export function listLoaded(baseUrl: string, timeoutMs = 5000, signal?: AbortSignal): Promise<LoadedModel[]> {
+  return ollamaRuntime(baseUrl).listLoaded({ timeoutMs, ...(signal ? { signal } : {}) });
 }
 
 const key = (models: readonly ModelInfo[]) => JSON.stringify(models);

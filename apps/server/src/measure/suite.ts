@@ -4,6 +4,9 @@ import { streamToolTurn, windowFullWords, type ToolTurnInput } from "../chat/too
 import type { TurnMessage } from "../chat/types.ts";
 import { BUDGET, CASES, SHOP_ID, pageIn, toolCallOf, type AnswerCase, type MeasureCase, type Turn } from "./cases.ts";
 import { partsOf, scoreOf } from "./score.ts";
+import type { ShowResponse } from "../fit/ollama.ts";
+import { ChatWireError, type ModelRuntime } from "../runtime/engine.ts";
+import { ollamaRuntime } from "../runtime/ollama-engine.ts";
 import { turnOf } from "./chat.ts";
 
 // why: slower than a person reads; 250 words a minute is 5.5 tokens a second, and this is twice it.
@@ -79,18 +82,23 @@ export async function measureModel(input: MeasureInput): Promise<Omit<ModelMeasu
   if (shellOnly && (windows || noDatabase)) throw new Error("The shell-only harness needs the Linux shell sandbox, and it is not on here.");
   const sources = noDatabase ? input.sources.filter((s) => s.id !== SHOP_ID) : input.sources;
 
-  const show = await fetcher(new URL("/api/show", input.baseUrl), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: input.model }), signal: input.signal });
-  if (!show.ok) throw new Error(`The model's details could not be read (HTTP ${show.status})`);
-  const details = (await show.json()) as { capabilities?: unknown; system?: unknown };
-  const capabilities = Array.isArray(details.capabilities) ? details.capabilities : undefined;
+  const runtime = ollamaRuntime(input.baseUrl, { fetch: fetcher });
+  let show: ShowResponse;
+  try {
+    show = await runtime.show(input.model, input.signal);
+  } catch (e) {
+    input.signal?.throwIfAborted();
+    throw new Error(`The model's details could not be read (${(e as Error).message})`, { cause: e });
+  }
+  const { capabilities } = show;
   const think = input.think === undefined || (capabilities !== undefined && !capabilities.includes("thinking")) ? undefined : input.think;
-  const system = typeof details.system === "string" && details.system.trim() ? details.system : undefined;
+  const system = show.system?.trim() ? show.system : undefined;
 
   let done = 0;
   let evalCount = 0;
   let evalNs = 0;
   const step = () => input.onStep?.(++done, STEPS, speedOf(evalCount, evalNs));
-  await warmUp(input, fetcher, think);
+  await warmUp(input, runtime, think);
   step();
 
   const firstWords: number[] = [];
@@ -161,7 +169,7 @@ export async function measureModel(input: MeasureInput): Promise<Omit<ModelMeasu
       tokens: meter.used, ...(meter.thought > 0 ? { thinkTokens: meter.thought } : {}), ms: Math.round(now() - meter.start),
       ...(meter.cut ? { cut: true } : {}), ...(meter.cut && meter.cutThinking ? { cutThinking: true } : {}),
     };
-    const noTools = needsTools(c) ? toolsLeftOut(steps) ?? await windowTooSmall(c, answer, turn, details, windows, shellOnly) : undefined;
+    const noTools = needsTools(c) ? toolsLeftOut(steps) ?? await windowTooSmall(c, answer, turn, show, windows, shellOnly) : undefined;
     input.signal.throwIfAborted();
     graded(noTools !== undefined
       ? { id: c.id, kind: c.part, ok: false, state: "skipped", needs: c.needs, why: noTools, ...evidence }
@@ -236,17 +244,19 @@ async function turnEnd(events: ReturnType<typeof streamToolTurn>, watch?: (event
 }
 
 // why: one token, so the model is in memory before the first check is timed.
-async function warmUp(input: MeasureInput, fetcher: typeof fetch, think: boolean | undefined) {
-  const response = await fetcher(new URL("/api/chat", input.baseUrl), {
-    method: "POST", headers: { "content-type": "application/json" }, signal: input.signal,
-    body: JSON.stringify({
-      model: input.model, messages: [{ role: "user", content: "Hi" }], stream: true,
-      options: { ...SAMPLING, num_ctx: input.numCtx, num_predict: 1 },
-      ...(input.keepAlive === undefined ? {} : { keep_alive: input.keepAlive }), ...(think === undefined ? {} : { think: false }),
-    }),
-  });
-  if (!response.ok) throw new Error(`The model did not load (HTTP ${response.status}): ${(await response.text()).slice(0, 300)}`);
-  await response.text();
+async function warmUp(input: MeasureInput, runtime: ModelRuntime, think: boolean | undefined) {
+  try {
+    const parts = runtime.chat({
+      model: input.model, messages: [{ role: "user", content: "Hi" }], numCtx: input.numCtx,
+      settings: { ...SAMPLING, num_predict: 1, ...(input.keepAlive === undefined ? {} : { keep_alive: input.keepAlive }) },
+      ...(think === undefined ? {} : { think: false }), ...(input.signal ? { signal: input.signal } : {}),
+    });
+    while ((await parts.next()).done !== true);
+  } catch (e) {
+    if (e instanceof ChatWireError && e.kind === "http") throw new Error(`The model did not load (HTTP ${e.status}): ${e.message.slice(0, 300)}`, { cause: e });
+    // why: the warm-up only puts the model in memory; what its one token said is not read
+    if (!(e instanceof ChatWireError) || e.kind === "connect" || e.kind === "read") throw e;
+  }
 }
 
 function meterFetch(base: typeof fetch, meter: Meter, now: () => number, counted: (tokens: number, ns: number) => void): typeof fetch {

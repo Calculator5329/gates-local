@@ -8,7 +8,8 @@ import { fitToWindow, OMITTED_IMAGE } from "../chat/window.ts";
 import { offerAfterRefusal, withFree } from "../fit/alternatives.ts";
 import { planLoad } from "../fit/fit.ts";
 import { untilAborted } from "../fit/gpu.ts";
-import { fetchShow, sameModel } from "../fit/ollama.ts";
+import { sameModel } from "../fit/ollama.ts";
+import { ollamaRuntime } from "../runtime/ollama-engine.ts";
 import type { FitReport } from "../fit/types.ts";
 import { catalogModels } from "../runtime/catalog.ts";
 import { AdmitCancelled, ModelActionError, type AdmitContext, type TurnReservation } from "../runtime/load.ts";
@@ -124,7 +125,7 @@ export function createAdmission({ deps, store, runtime, catalog, log, push, said
         }
         const baseUrl = load ? load.baseUrl : runtime.baseUrl();
         if (baseUrl === undefined) throw notReady();
-        const show = images.length || prior.some(m => m.images?.length) ? await fetchShow(baseUrl, model, turn.controller.signal) : undefined;
+        const show = images.length || prior.some(m => m.images?.length) ? await ollamaRuntime(baseUrl).show(model, turn.controller.signal) : undefined;
         const vision = show?.capabilities?.includes("vision") === true;
         if (images.length && !vision) throw new AppError("image-input", `${model} cannot see images. Pick a model that reads images, or remove the attachments.`);
         if (images.length && deps.dataDir === undefined) throw new AppError("image-input", "Image storage is not available.");

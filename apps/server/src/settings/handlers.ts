@@ -1,7 +1,7 @@
 import type { HandlerContext, Handlers } from "../ws/server.ts";
 import type { Push } from "../app/push.ts";
 import type { SettingsStore } from "./store.ts";
-import { fetchShow } from "../fit/ollama.ts";
+import { ollamaRuntime } from "../runtime/ollama-engine.ts";
 
 export interface SettingsHandlerDeps {
   readonly settings: SettingsStore;
@@ -35,7 +35,7 @@ export function createSettingsHandlers(deps: SettingsHandlerDeps) {
     "settings.modelDefaults": async ({ model }) => {
       const baseUrl = deps.baseUrl?.();
       if (baseUrl === undefined) throw new Error("Ollama is not running. Start it to read this model's defaults.");
-      const show = await fetchShow(baseUrl, model);
+      const show = await ollamaRuntime(baseUrl).show(model);
       return { system: show.system ?? "", parameters: show.parameters ?? "" };
     },
   } satisfies Partial<Handlers>;

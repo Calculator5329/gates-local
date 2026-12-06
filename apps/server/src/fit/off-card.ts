@@ -1,4 +1,5 @@
-import { fetchTensors, type TensorsResponse } from "./ollama.ts";
+import type { TensorsResponse } from "./ollama.ts";
+import { ollamaRuntime } from "../runtime/ollama-engine.ts";
 
 // external: Ollama keeps a model's input tables on the processor, so this per-layer table of gemma4's small files (about half of an E2B or E4B file) takes none of the card's memory.
 export const PER_LAYER_TABLE = "per_layer_token_embd.weight";
@@ -48,7 +49,7 @@ export function offCardBytes(baseUrl: string, model: string, fileDigest: string,
   const key = `${baseUrl} ${fileDigest}`;
   let bytes = asked.get(key);
   if (bytes === undefined) {
-    bytes = fetchTensors(baseUrl, model, signal).then(offCardBytesOf);
+    bytes = ollamaRuntime(baseUrl).tensors(model, signal).then(offCardBytesOf);
     asked.set(key, bytes);
     // why: a failed answer is not kept, so the next call asks again.
     bytes.catch(() => asked.delete(key));
