@@ -91,9 +91,9 @@ test("a phone loads the client through Serve's stand-in, sends a message and see
 
 /**
  * The controls each section must at least offer on a phone; a section at 0 shows only read-only rows there.
- * Tools has the two Library rows' links: its switches change settings, which a phone cannot, so they are words there.
+ * Tools has Read files' Library link (Run commands needs no Library): its switches change settings, which a phone cannot, so they are words there.
  */
-const SETTINGS_SECTIONS = [["General", 0], ["Models", 3], ["Instructions", 2], ["Library", 0], ["Tools", 2], ["Image generation", 0], ["Runtime", 1], ["Advanced", 0], ["Shortcuts", 0]] as const;
+const SETTINGS_SECTIONS = [["General", 0], ["Models", 3], ["Instructions", 2], ["Library", 0], ["Tools", 1], ["Image generation", 0], ["Runtime", 1], ["Advanced", 0], ["Shortcuts", 0]] as const;
 
 /** Which requests are still unanswered, and which the server refused as computer-only. */
 function watchRequests(page: Page): { open: Map<string, string>; refused: string[] } {
