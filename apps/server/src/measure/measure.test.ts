@@ -16,6 +16,8 @@ import { contextWords } from "../chat/window.ts";
 import { createMemoryOwner } from "../gpu/memory.ts";
 import { ModelActionError, type TurnReservation } from "../runtime/load.ts";
 import type { LoadedModel } from "../runtime/types.ts";
+import type { ChatRequest, FolderRuntime } from "../runtime/engine.ts";
+import { useFolderRuntime } from "../runtime/route.ts";
 import { MEASURE_VERSION, type FitReport, type MeasureChat, type MeasureRun, type MeasureTurn, type ModelInfo, type ModelMeasure } from "@gates-local/contracts";
 import type { Push } from "../app/push.ts";
 
@@ -46,6 +48,31 @@ function fakeRuntime(capabilities: string[] | undefined, play: (c: MeasureCase |
     return new Response(lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
   }) as typeof fetch;
   return { fetcher, bodies, checks: () => bodies.filter((b) => b.messages.some((m) => CASES.some((c) => c.prompt === m.content))) };
+}
+
+const FILE_MODEL = "made-up-file-Q4_K_M.gguf";
+const refuse = () => Promise.reject(new Error("not in this fake"));
+/**
+ * The models folder's runtime for FILE_MODEL, answering each chat with `play(check, round)` as
+ * llama-server's parts: no wire Measure can read, only the parts and the usage they end with.
+ */
+function fakeFolder(capabilities: string[], play: (c: MeasureCase | undefined, round: number, body: Body) => Answer, requests: ChatRequest[]): FolderRuntime {
+  return {
+    kind: "llama-server", baseUrl: "http://folder", handles: (model) => model === FILE_MODEL, runnerPid: () => undefined,
+    listModels: async () => [], listLoaded: async () => [], tags: async () => ({ models: [] }), ps: async () => ({ models: [] }),
+    show: async () => ({ capabilities }), tensors: refuse, load: refuse, unload: async () => false, remove: refuse, pull: refuse,
+    stop: async () => undefined, killNow: () => undefined,
+    async* chat(request) {
+      requests.push(request);
+      const messages = request.messages.map((m) => ({ role: m.role, content: m.content }));
+      const user = messages.findLastIndex((m) => m.role === "user" && CASES.some((x) => x.prompt === m.content));
+      const c = CASES.find((x) => x.prompt === messages[user]?.content);
+      const a = play(c, messages.slice(user + 1).filter((m) => m.role === "assistant").length, { messages, options: { num_predict: request.settings?.num_predict ?? -1 } });
+      if (a.thinking) yield { type: "part", thinking: a.thinking };
+      yield { type: "part", content: a.content ?? "", ...(a.calls ? { calls: a.calls } : {}) };
+      yield { type: "done", stopReason: a.doneReason ?? "stop", usage: { promptTokens: 30, completionTokens: a.evalCount ?? 60, evalDurationMs: (a.evalNs ?? 1e9) / 1e6, promptEvalDurationMs: undefined, durationMs: undefined } };
+    },
+  };
 }
 
 /** Each check the way a model that gets it right does it: the reference calls, then the answer. */
@@ -598,6 +625,23 @@ describe("measureModel", () => {
     const result = call.slice(call.indexOf(" → ") + 3);
     expect(result).toHaveLength(301);
     expect(result.endsWith("…")).toBe(true);
+  });
+
+  it("measures a model file as it measures the same model on Ollama: its tokens, its speed and its caps", async () => {
+    const onOllama = await run(fakeRuntime(["completion", "tools"], play), { now: () => 5 });
+    const requests: ChatRequest[] = [];
+    useFolderRuntime(fakeFolder(["completion", "tools"], play, requests));
+    try {
+      const fromFile = await run(fakeRuntime(["completion", "tools"], () => ({ content: "Ollama was asked" })), { model: FILE_MODEL, now: () => 5 });
+      expect(fromFile.checks.map((c) => [c.id, c.tokens])).toEqual(onOllama.checks.map((c) => [c.id, c.tokens]));
+      expect(fromFile).toEqual(onOllama);
+      expect(fromFile.tokensPerSecond).toBeGreaterThan(0);
+      // the file's server has no wire to meter, so each check's reply carries its cap
+      const asked = requests.filter((r) => r.messages.some((m) => CASES.some((c) => c.prompt === m.content)));
+      expect(asked.every((r) => r.settings?.num_predict !== undefined && r.settings.num_predict <= CEILING * BUDGET.pages)).toBe(true);
+    } finally {
+      useFolderRuntime(undefined);
+    }
   });
 
   it("skips the database checks when Run commands is off on Linux, and scores the rest", async () => {

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { json, startFakeServer, type FakeServer } from "../fit/fake-http.ts";
 import { ChatWireError, RuntimeRefusal, type ChatPart } from "./engine.ts";
 import { writeGguf } from "./gguf-fixture.ts";
@@ -212,6 +212,33 @@ describe("one process at a time", () => {
     expect(await runtime.unload(PLAIN, signal)).toBe(false);
     expect(await runtime.unload(THINKER, signal)).toBe(true);
     expect([fake.stops(), await runtime.listLoaded(), runtime.runnerPid()]).toEqual([1, [], undefined]);
+  });
+
+  it("unloads when the reply ends at Keep loaded 0", async () => {
+    const { runtime, fake } = engine({ current: thinkingReply });
+    await collect(runtime.chat({ model: THINKER, messages: [], numCtx: 8192, settings: { keep_alive: 0 } }));
+    await vi.waitFor(() => expect(fake.stops()).toBe(1));
+    expect(await runtime.listLoaded()).toEqual([]);
+  });
+
+  it("unloads after Keep loaded idle seconds, a new reply restarts the wait, and no setting keeps it loaded", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { runtime, fake } = engine({ current: thinkingReply });
+      const reply = (settings?: { keep_alive: number }) => collect(runtime.chat({ model: THINKER, messages: [], numCtx: 8192, ...(settings ? { settings } : {}) }));
+      await reply({ keep_alive: 30 });
+      await vi.advanceTimersByTimeAsync(20_000);
+      await reply({ keep_alive: 30 });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect([fake.starts.length, fake.stops()]).toEqual([1, 0]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.waitFor(() => expect(fake.stops()).toBe(1));
+      await reply();
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect([fake.starts.length, fake.stops()]).toEqual([2, 1]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("asks for the binary path before it starts anything, and sends removes and downloads to the folder", async () => {

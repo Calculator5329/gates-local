@@ -291,7 +291,8 @@ export async function fitWithReadings(deps: FitDeps, model: string, requested: n
   }
 
   // external: Ollama replaces a copy loaded at another num_ctx on the next request, and replaces or reuses one whose context it does not state, so what the copy holds counts as free.
-  const reclaim = loaded ? loaded.size_vram : 0;
+  // why: the runner's share past size_vram leaves with the copy, as the offset above assumes
+  const reclaim = held;
   // external: weights Ollama maps from disk are page cache, so above the loaded context only what /api/ps counts outside the GPU frees with the copy.
   const smaller = loadedCtx !== undefined && numCtx <= loadedCtx && atLoaded !== undefined;
   // why: up to the loaded context its own row's share frees too, so a smaller one is never refused.

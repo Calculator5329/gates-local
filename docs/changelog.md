@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-06: Keep loaded works on model files, Measure counts their tokens, and fit judges every context alike
+
+- Model files: Keep loaded was ignored, so a model file stayed on the card after a reply even at 0. Now 0 unloads it when the reply ends, a number of seconds unloads it after that long idle, and a new reply in the meantime starts the wait over. With no setting it stays loaded, as before.
+- Measure: on a model file every check recorded 0 tokens and 0 tok/s, because counting only watched Ollama's replies. Measure now counts what any runtime reports, so a model file's score and speed match the same model on Ollama, and its checks get the same answer caps.
+- Fit: the context you had loaded could say "spills" while larger contexts said "fits". Two causes. A model file's loaded size counted the per-layer table that stays in system memory, so a copy fully on the card read as spilled. And on Ollama, only part of a loaded copy's memory counted as freed when switching context, so smaller contexts looked worse than larger ones. Every context is now judged on the same basis.
+- Tests: a fake model process checks Keep loaded 0, an idle wait that restarts on a new reply, and no setting; Measure on a fake model file matches Ollama; two fit tables check that a smaller context never reads worse than a measured larger one.
+
 ## 2026-12-06: replies keep their numbered steps, maths and line breaks, and failures say what to do
 
 - Replies: a numbered list started again at 1 after a blank line, a code block or a maths line inside a step, and a bullet indented under a step was pulled out to the left and broke the numbering. Steps now keep counting, a list split by a paragraph carries on from its number, and an indented bullet sits under its step.

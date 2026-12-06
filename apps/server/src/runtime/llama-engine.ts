@@ -1,6 +1,7 @@
 import * as S from "effect/Schema";
 import { UNREPORTED_MAX_CONTEXT } from "../fit/constants.ts";
 import { reportedContextLength } from "../fit/estimate.ts";
+import { offCardBytesOf } from "../fit/off-card.ts";
 import type { PsResponse, ShowResponse, TagsResponse, TensorsResponse } from "../fit/ollama.ts";
 import { FitError } from "../fit/types.ts";
 import { sendMark } from "../chat/send-times.ts";
@@ -120,6 +121,14 @@ export function llamaRuntime(options: LlamaRuntimeOptions): FolderRuntime {
   let running: Running | undefined;
   let queue: Promise<unknown> = Promise.resolve();
   let replies = 0;
+  // why: a start or reply bumps the generation, so a queued idle unload stands down
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  let generation = 0;
+  const wake = (): void => {
+    generation++;
+    if (idle !== undefined) clearTimeout(idle);
+    idle = undefined;
+  };
 
   // why: starts and stops run one at a time, so two turns never race two processes onto the card
   const serial = <T>(work: () => Promise<T>): Promise<T> => {
@@ -154,26 +163,47 @@ export function llamaRuntime(options: LlamaRuntimeOptions): FolderRuntime {
   };
 
   const stopNow = async (): Promise<void> => {
+    wake();
     const was = running;
     running = undefined;
     if (was !== undefined) await was.launched.stop();
   };
 
-  const ensure = (model: string, numCtx: number, signal: AbortSignal): Promise<Running> => serial(async () => {
-    const binary = options.binary();
-    if (binary === undefined) throw new RuntimeRefusal(NO_BINARY);
-    const file = await fileOf(model);
-    const args = startArgs(file, numCtx, options.flags(model));
-    const key = JSON.stringify([binary, args]);
-    const now = live();
-    if (now?.key === key) return now;
-    if (now !== undefined && replies > 0) throw new RuntimeRefusal(`${now.model} is still replying; the next model starts when it is done.`);
-    await stopNow();
-    signal.throwIfAborted();
-    const launched = await options.launch({ binary, args, model, signal });
-    running = { model, numCtx, key, file, launched };
-    return running;
-  });
+  // external: Keep loaded is Ollama's keep_alive in seconds: 0 unloads as the last reply ends, N after N idle
+  // seconds, and -1 or no setting keeps the model until something else stops it
+  const rest = (keepAlive: number | undefined, now: Running): void => {
+    if (keepAlive === undefined || keepAlive < 0 || replies > 0) return;
+    wake();
+    const at = generation;
+    idle = setTimeout(() => {
+      idle = undefined;
+      void serial(async () => {
+        if (at !== generation || replies > 0 || running !== now) return;
+        log(`llama-server ${now.model}: unloaded after ${keepAlive} s idle (Keep loaded)`);
+        await stopNow();
+      }).catch((error: unknown) => log(`llama-server ${now.model}: idle unload failed: ${describe(error)}`));
+    }, keepAlive * 1000);
+    idle.unref?.();
+  };
+
+  const ensure = (model: string, numCtx: number, signal: AbortSignal): Promise<Running> => {
+    wake();
+    return serial(async () => {
+      const binary = options.binary();
+      if (binary === undefined) throw new RuntimeRefusal(NO_BINARY);
+      const file = await fileOf(model);
+      const args = startArgs(file, numCtx, options.flags(model));
+      const key = JSON.stringify([binary, args]);
+      const now = live();
+      if (now?.key === key) return now;
+      if (now !== undefined && replies > 0) throw new RuntimeRefusal(`${now.model} is still replying; the next model starts when it is done.`);
+      await stopNow();
+      signal.throwIfAborted();
+      const launched = await options.launch({ binary, args, model, signal });
+      running = { model, numCtx, key, file, launched };
+      return running;
+    });
+  };
 
   const listModels = async (): Promise<ModelInfo[]> => {
     const listed: ModelInfo[] = [];
@@ -205,10 +235,17 @@ export function llamaRuntime(options: LlamaRuntimeOptions): FolderRuntime {
     return listed;
   };
 
+  // external: Ollama leaves the tables it maps from disk for the processor out of a copy's size, and
+  // llama-server keeps gemma4's per-layer table there too; counted in, it would read as spilled
+  const copyBytes = async (now: Running): Promise<number> => {
+    const offCard = await headerOf(now.file).then(offCardBytesOf, () => undefined);
+    return Math.max(0, now.file.sizeBytes - (offCard ?? 0));
+  };
+
   const listLoaded = async (): Promise<LoadedModel[]> => {
     const now = live();
     if (now === undefined) return [];
-    return [{ name: now.model, sizeBytes: now.file.sizeBytes, sizeVramBytes: await heldBytes(now), contextLength: now.numCtx }];
+    return [{ name: now.model, sizeBytes: await copyBytes(now), sizeVramBytes: await heldBytes(now), contextLength: now.numCtx }];
   };
 
   const tags = async (): Promise<TagsResponse> => ({ models: (await files()).map((f) => ({ name: f.name, model: f.name, size: f.sizeBytes, digest: `file:${f.sizeBytes}:${f.modifiedAt}` })) });
@@ -226,7 +263,7 @@ export function llamaRuntime(options: LlamaRuntimeOptions): FolderRuntime {
   const ps = async (): Promise<PsResponse> => {
     const now = live();
     if (now === undefined) return { models: [] };
-    return { models: [{ name: now.model, model: now.model, size: now.file.sizeBytes, size_vram: await heldBytes(now), context_length: now.numCtx }] };
+    return { models: [{ name: now.model, model: now.model, size: await copyBytes(now), size_vram: await heldBytes(now), context_length: now.numCtx }] };
   };
 
   async function* chat(req: ChatRequest): AsyncGenerator<ChatPart, void, undefined> {
@@ -243,6 +280,7 @@ export function llamaRuntime(options: LlamaRuntimeOptions): FolderRuntime {
       yield* reply(req, now, started);
     } finally {
       replies--;
+      rest(boundedModelSettings(req.settings ?? {}).keep_alive, now);
     }
   }
 

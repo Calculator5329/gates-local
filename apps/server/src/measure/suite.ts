@@ -5,7 +5,7 @@ import type { TurnMessage } from "../chat/types.ts";
 import { BUDGET, CASES, SHOP_ID, pageIn, toolCallOf, type AnswerCase, type MeasureCase, type Turn } from "./cases.ts";
 import { partsOf, scoreOf } from "./score.ts";
 import type { ShowResponse } from "../fit/ollama.ts";
-import { ChatWireError, type ModelRuntime } from "../runtime/engine.ts";
+import { ChatWireError, type ModelRuntime, type UsageFigures } from "../runtime/engine.ts";
 import { runtimeAt } from "../runtime/route.ts";
 import { turnOf } from "./chat.ts";
 
@@ -70,8 +70,44 @@ export const RUN_BUDGET = CASES.reduce((sum, c) => sum + BUDGET[c.part], 0);
 export const CEILING = 2;
 export const THINK_BUDGET = 1500;
 
-interface Meter { cap: number; think: number; used: number; thought: number; start: number; firstMs?: number; cut: boolean; cutThinking: boolean }
+// why: pieces, chars and thinkingLast are the model request in flight; a step's usage closes them
+interface Meter {
+  cap: number; think: number; used: number; thought: number; start: number; firstMs?: number; cut: boolean; cutThinking: boolean;
+  pieces: number; chars: number; thinkingLast: boolean; endedThinking: boolean;
+}
 const answered = (m: Meter) => m.used - Math.min(m.thought, m.think);
+
+// why: events and usage look alike on every runtime, so no runtime's wire is read
+function watchTurn(meter: Meter, now: () => number) {
+  return {
+    event(event: TurnEvent) {
+      if (event.type !== "thinking" && event.type !== "delta" && event.type !== "tool") return;
+      meter.firstMs ??= now() - meter.start;
+      if (event.type === "thinking") {
+        meter.pieces += 1;
+        meter.chars += event.text.length;
+      }
+      meter.thinkingLast = event.type === "thinking";
+    },
+    usage(usage: UsageFigures): { count: number; ns: number } {
+      // external: Ollama and llama.cpp count thinking and answer in one completion count
+      const count = usage.completionTokens ?? 0;
+      meter.used += count;
+      // why: a streamed piece is about a token, and so are four characters of it; the larger of the two.
+      meter.thought += Math.min(count, Math.max(meter.pieces, Math.ceil(meter.chars / 4)));
+      meter.endedThinking = meter.thinkingLast;
+      meter.pieces = 0;
+      meter.chars = 0;
+      meter.thinkingLast = false;
+      return { count, ns: (usage.evalDurationMs ?? 0) * 1e6 };
+    },
+    ended(stopReason: string | undefined) {
+      if (stopReason !== "length") return;
+      meter.cut = true;
+      meter.cutThinking = meter.endedThinking;
+    },
+  };
+}
 
 export async function measureModel(input: MeasureInput): Promise<Omit<ModelMeasure, "model" | "digest">> {
   const fetcher = input.fetch ?? fetch;
@@ -120,8 +156,14 @@ export async function measureModel(input: MeasureInput): Promise<Omit<ModelMeasu
     input.onTurn?.(index, live);
     owed -= BUDGET[c.part];
     const cap = Math.max(0, Math.min(CEILING * BUDGET[c.part], runLeft - owed));
-    const meter: Meter = { cap, think: think === true ? THINK_BUDGET : 0, used: 0, thought: 0, start: now(), cut: false, cutThinking: false };
-    const metered = meterFetch(fetcher, meter, now, (count, ns) => { evalCount += count; evalNs += ns; });
+    const meter: Meter = { cap, think: think === true ? THINK_BUDGET : 0, used: 0, thought: 0, start: now(), cut: false, cutThinking: false, pieces: 0, chars: 0, thinkingLast: false, endedThinking: false };
+    const metered = meterFetch(fetcher, meter);
+    const watched = watchTurn(meter, now);
+    const onUsage = (usage: UsageFigures) => {
+      const { count, ns } = watched.usage(usage);
+      evalCount += count;
+      evalNs += ns;
+    };
     const calls: string[] = [];
     // why: Measure never makes a picture; its image tool records the prompt and answers at once.
     const images: string[] = [];
@@ -143,14 +185,19 @@ export async function measureModel(input: MeasureInput): Promise<Omit<ModelMeasu
     const turn: ToolTurnInput = {
       baseUrl: input.baseUrl, model: input.model, messages, numCtx: input.numCtx, signal: input.signal,
       sources, ...offered, ...(input.platform ? { platform: input.platform } : {}), ...(input.shell ? { shell: input.shell } : {}),
-      ...(think === undefined ? {} : { think }), settings: { temperature: SAMPLING.temperature, ...(input.keepAlive === undefined ? {} : { keep_alive: input.keepAlive }) },
+      ...(think === undefined ? {} : { think }),
+      // why: a model file's server has no per-request cap here, so the turn carries one
+      settings: { ...SAMPLING, ...(cap + meter.think > 0 ? { num_predict: cap + meter.think } : {}), ...(input.keepAlive === undefined ? {} : { keep_alive: input.keepAlive }) },
     };
     const onTurn = input.onTurn;
-    const watch = onTurn === undefined ? undefined : (event: TurnEvent) => {
+    const watch = (event: TurnEvent) => {
+      watched.event(event);
+      if (event.type === "done") watched.ended(event.stopReason);
+      if (onTurn === undefined) return;
       live = turnWith(live, event);
       onTurn(index, live);
     };
-    const end = await turnEnd(streamToolTurn({ ...turn, fetch: metered, execute }), watch);
+    const end = await turnEnd(streamToolTurn({ ...turn, fetch: metered, execute, onUsage }), watch);
     input.signal.throwIfAborted();
     if (end.type === "error" && end.code === "context-too-small") {
       graded({ id: c.id, kind: c.part, ok: false, state: "skipped", needs: c.needs, why: end.message });
@@ -161,7 +208,8 @@ export async function measureModel(input: MeasureInput): Promise<Omit<ModelMeasu
     const { answer, steps } = end;
     const queued = [...images];
     live = { ...live, answer, steps };
-    if (meter.firstMs !== undefined) firstWords.push(meter.firstMs);
+    // why: a check the model wrote nothing for has no first word, only the app's own lines
+    if (meter.firstMs !== undefined && meter.used > 0) firstWords.push(meter.firstMs);
     runLeft -= answered(meter);
     const evidence: Evidence = {
       ...(answer ? { reply: headTail(answer) } : {}),
@@ -259,57 +307,15 @@ async function warmUp(input: MeasureInput, runtime: ModelRuntime, think: boolean
   }
 }
 
-function meterFetch(base: typeof fetch, meter: Meter, now: () => number, counted: (tokens: number, ns: number) => void): typeof fetch {
+// why: Ollama's requests get what is left of the check's tokens; none left answers as cut
+function meterFetch(base: typeof fetch, meter: Meter): typeof fetch {
   return async (url, init) => {
     if (!String(url).endsWith("/api/chat") || typeof init?.body !== "string") return base(url, init);
     const answerLeft = meter.cap - answered(meter);
     const thinkLeft = Math.max(0, meter.think - meter.thought);
-    if (answerLeft <= 0) {
-      meter.cut = true;
-      return new Response(`${JSON.stringify({ message: { role: "assistant", content: "" }, done: true, done_reason: "length", eval_count: 0 })}\n`);
-    }
+    if (answerLeft <= 0) return new Response(`${JSON.stringify({ message: { role: "assistant", content: "" }, done: true, done_reason: "length", eval_count: 0 })}\n`);
     const body = JSON.parse(init.body) as { options?: Record<string, unknown> };
     body.options = { ...body.options, ...SAMPLING, num_predict: answerLeft + thinkLeft };
-    const response = await base(url, { ...init, body: JSON.stringify(body) });
-    if (!response.ok || !response.body) return response;
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let pieces = 0;
-    let chars = 0;
-    let thinkingLast = false;
-    const watch = (line: string) => {
-      if (!line.trim()) return;
-      let v: { done?: boolean; done_reason?: string; eval_count?: number; eval_duration?: number; message?: { content?: string; thinking?: string; tool_calls?: unknown[] } };
-      try { v = JSON.parse(line); } catch { return; }
-      if (meter.firstMs === undefined && (v.message?.content || v.message?.thinking || v.message?.tool_calls?.length)) meter.firstMs = now() - meter.start;
-      if (v.message?.thinking) {
-        pieces += 1;
-        chars += v.message.thinking.length;
-        thinkingLast = true;
-      }
-      if (v.message?.content || v.message?.tool_calls?.length) thinkingLast = false;
-      if (!v.done) return;
-      // external: Ollama's eval_count is the thinking and the answer together.
-      const count = v.eval_count ?? 0;
-      meter.used += count;
-      // why: a streamed piece is about a token, and so are four characters of it; the larger of the two.
-      meter.thought += Math.min(count, Math.max(pieces, Math.ceil(chars / 4)));
-      counted(count, v.eval_duration ?? 0);
-      if (v.done_reason === "length") {
-        meter.cut = true;
-        meter.cutThinking = thinkingLast;
-      }
-    };
-    const stream = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, out) {
-        buffer += decoder.decode(chunk, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        lines.forEach(watch);
-        out.enqueue(chunk);
-      },
-      flush() { watch(buffer); },
-    }));
-    return new Response(stream, { status: response.status, statusText: response.statusText, headers: response.headers });
+    return base(url, { ...init, body: JSON.stringify(body) });
   };
 }

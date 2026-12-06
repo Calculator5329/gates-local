@@ -2,9 +2,14 @@
 // the loaded copy's measurement minus the estimate at its context when the copy is wholly on the GPU,
 // zero otherwise. A larger context never needs less, and a smaller context of a loaded model is never
 // refused while the loaded one runs.
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { FitTable } from "@gates-local/contracts";
 import { afterEach, expect, it } from "vitest";
+import { ggufBytes } from "../runtime/gguf-fixture.ts";
+import { llamaRuntime } from "../runtime/llama-engine.ts";
+import { useFolderRuntime } from "../runtime/route.ts";
 import { GIB, MIB } from "./constants.ts";
 import { json, startFakeServer, type FakeServer } from "./fake-http.ts";
 import { createFitTable, TABLE_CONTEXTS } from "./table.ts";
@@ -31,9 +36,9 @@ function card(runnerMib: number, totalMib = 65536): NvidiaSmiRunner {
   };
 }
 
-async function tableFor(m: Model, ps: { models: unknown[] }, smi: NvidiaSmiRunner, memAvailableBytes = 30e9): Promise<FitTable> {
+async function tableFor(m: Model, ps: { models: unknown[] }, smi: NvidiaSmiRunner, memAvailableBytes = 30e9, onOllama = true): Promise<FitTable> {
   const s = await startFakeServer({
-    "GET /api/tags": (_b, res) => json(res, 200, { models: [{ name: m.name, size: m.weights, digest: "d" }] }),
+    "GET /api/tags": (_b, res) => json(res, 200, { models: onOllama ? [{ name: m.name, size: m.weights, digest: "d" }] : [] }),
     "GET /api/ps": (_b, res) => json(res, 200, ps),
     "POST /api/show": (_b, res) => json(res, 200, m.show),
   });
@@ -121,6 +126,38 @@ it("a copy that spills is not measured, even when the runner holds more than the
   // /api/ps says 1.5 GB is in system memory; the runner's 19 GB on the GPU does not make it whole.
   const t = await tableFor(GEMMA, { models: [{ name: GEMMA.name, model: GEMMA.name, size: 20.5e9, size_vram: 19e9, context_length: 16384 }] }, card(Math.round(19e9 / MIB)));
   expect(rowsOf(t, GEMMA.name).find((r) => r.numCtx === 16384), show(t)).toMatchObject({ source: "estimate", verdict: "spills" });
+});
+
+it("the runner's whole share frees with the copy: a smaller context of a measured copy is not slower on a full card", async () => {
+  // size_vram 5.92 GB, the runner 6926 MiB: the 1.3 GB /api/ps leaves out frees with the copy too.
+  const t = await tableFor(QWEN9, { models: [{ name: QWEN9.name, model: QWEN9.name, size: 5.92e9, size_vram: 5.92e9, context_length: 16384 }] }, card(6926, 2202 + 6926 + 600));
+  expect(rowsOf(t, QWEN9.name).find((r) => r.numCtx === 16384), show(t)).toMatchObject({ source: "measured", verdict: "fits" });
+  expect(rowsOf(t, QWEN9.name).find((r) => r.numCtx === 8192)?.verdict, show(t)).toBe("fits");
+});
+
+it("a model file whose per-layer table stays in system memory: its loaded copy is measured, and every context fits a card with room", async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "gl-fit-file-"));
+  const name = "made-up-e4b-Q8_0.gguf";
+  const table = { name: "per_layer_token_embd.weight", type: 8, shape: [256, 64] }; // 17,408 bytes in Q8_0
+  const meta = { "general.architecture": "gemma4", "gemma4.context_length": 131072, "gemma4.embedding_length_per_layer_input": 256 };
+  writeFileSync(path.join(folder, name), Buffer.concat([ggufBytes(meta, [table]), Buffer.alloc(40_000)]));
+  const fileBytes = statSync(path.join(folder, name)).size;
+  // the card holds the file less its table and a little more: wholly on the GPU
+  const held = fileBytes - 17_408 + 4096;
+  const runtime = llamaRuntime({
+    folder: () => folder, binary: () => "/opt/fake/llama-server", flags: () => [], vramOf: async () => held,
+    launch: async () => ({ pid: 47_000, baseUrl: "http://127.0.0.1:1", alive: () => true, stop: async () => undefined }),
+  });
+  useFolderRuntime(runtime);
+  try {
+    await runtime.load(name, 8192, new AbortController().signal);
+    const t = await tableFor({ name, weights: fileBytes, show: {} }, { models: [] }, card(0, 16303), 30e9, false);
+    expect(rowsOf(t, name).find((r) => r.numCtx === 8192), show(t)).toMatchObject({ source: "measured", verdict: "fits" });
+    expect(rowsOf(t, name).map((r) => r.verdict), show(t)).toEqual(rowsOf(t, name).map(() => "fits"));
+  } finally {
+    useFolderRuntime(undefined);
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 it("a model that holds 8k at most has one row, at 8k", async () => {
