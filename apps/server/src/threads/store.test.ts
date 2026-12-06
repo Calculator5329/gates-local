@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { Message } from "@gates-local/contracts";
+import * as S from "effect/Schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -543,6 +545,45 @@ describe("tool steps and images (schema step 2)", () => {
     expect(bad({ tools: [{ callId: "", name: "sql", state: "done", summary: "s" }] })).toThrow(InvalidInputError);
     expect(bad({ tools: "nope" })).toThrow(InvalidInputError);
     expect(bad({ images: [""] })).toThrow(InvalidInputError);
+  });
+
+  it("a damaged optional column loses only that column: the message, its other columns and the thread still read, and delete works", () => {
+    const path = join(dir, "damaged.db");
+    const s = store(path);
+    const t = s.createThread();
+    const full = {
+      threadId: t.id, role: "user" as const, content: "kept", thinking: "hm", model: "m1", contextNotice: "trimmed",
+      stats: { promptTokens: 10, completionTokens: 5, numCtx: 8192 },
+      tools: [{ callId: "c1", name: "read", state: "done" as const, summary: "Read a.md" }],
+      images: ["images/a.png"],
+      files: [{ path: "files/att-00000000-0000-0000-0000-000000000000", name: "a.md", size: 3, type: "text/markdown" }],
+      times: { startedAt: 1, spans: [], callsAt: {}, ended: { reason: "done" as const, at: 2 } },
+    };
+    // why: the table is STRICT, so only the JSON text columns can hold something unreadable
+    const damage: Array<[column: string, value: string, lost: "tools" | "images" | "files" | "times" | "imageJob"]> = [
+      ["tools_json", '{"not":"an array"}', "tools"],
+      ["tools_json", '[{"name":"read"', "tools"],
+      ["images_json", "[1,2]", "images"],
+      ["files_json", "not json", "files"],
+      ["times_json", '{"startedAt":"soon"}', "times"],
+      ["image_job_json", "[", "imageJob"],
+    ];
+    const saved = damage.map(() => s.appendMessage(full));
+    s.close();
+    open.splice(open.indexOf(s), 1);
+    const db = raw(path);
+    damage.forEach(([column, value], i) => db.prepare(`UPDATE messages SET ${column} = ? WHERE id = ?`).run(value, saved[i]!.id));
+    db.close();
+
+    const again = store(path);
+    const { thread, messages } = again.getThread(t.id);
+    const expected = saved.map((m, i) => Object.fromEntries(Object.entries(m).filter(([key]) => key !== damage[i]![2])));
+    expect(messages).toEqual(expected);
+    expect(() => S.decodeUnknownSync(S.Array(Message))(messages)).not.toThrow();
+    expect(again.listThreads()).toEqual([thread]);
+    expect(again.interruptImageJobs()).toEqual([]);
+    again.deleteThread(t.id);
+    expect(again.listThreads()).toEqual([]);
   });
 
   it("migrates a version-1 database with messages and keeps them", () => {

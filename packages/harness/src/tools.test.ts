@@ -172,6 +172,24 @@ describe("Library tools", () => {
     const tools = createTools({ sources: [{ id: "f", label: "Docs", path: docs, kind: "folder" }] });
     await expect(tools.execute({ name: "read", input: { path: "/library/f/escape" } }, new AbortController().signal)).rejects.toThrow(new Error("Symlink leaves your Library source"));
   });
+  it("a read that stops at the cap says so: the row names the part read and the total, the model learns the size and where to go on", async () => {
+    const docs = mkdtempSync(path.join(tmpdir(), "gl-capped-"));
+    writeFileSync(path.join(docs, "big.txt"), "a".repeat(2 * 1024 * 1024));
+    const tools = createTools({ sources: [{ id: "docs", label: "library", path: docs, kind: "folder" }] });
+    const signal = new AbortController().signal;
+    const first = await tools.execute({ name: "read", input: { path: "/library/docs/big.txt" } }, signal);
+    expect(first.summary).toBe("Read the first 49 KB of big.txt (2 MB)");
+    expect(first.output.endsWith("\n[file capped: bytes 0 to 50000 of 2097152; use offset 50000 to read on]")).toBe(true);
+    const next = await tools.execute({ name: "read", input: { path: "/library/docs/big.txt", offset: 50000 } }, signal);
+    expect(next.summary).toBe("Read 49 KB of big.txt from 49 KB on (2 MB)");
+    expect(next.output).toContain("[file capped: bytes 50000 to 100000 of 2097152; use offset 100000 to read on]");
+  });
+  it("a whole read from a Library folder is named by the file, not the folder's label", async () => {
+    const docs = mkdtempSync(path.join(tmpdir(), "gl-named-"));
+    writeFileSync(path.join(docs, "handbook.md"), "23 days");
+    const tools = createTools({ sources: [{ id: "docs", label: "library", path: docs, kind: "folder" }] });
+    expect(await tools.execute({ name: "read", input: { path: "/library/docs/handbook.md" } }, new AbortController().signal)).toEqual({ output: "23 days", summary: "Read handbook.md" });
+  });
   it("accepts a source whose native realpath differs only in case (Windows)", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "gl-case-"));
     const docs = path.join(root, "docs"); mkdirSync(docs);

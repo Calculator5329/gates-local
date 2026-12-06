@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-06: a damaged saved message no longer locks its thread, and `~` paths work in Library and Apply
+
+- Threads: one damaged saved column in a message (a tool step list of the wrong shape, or one cut off mid-way) made the whole thread fail to open, export or delete, and it stayed in the sidebar for good. A damaged image card's column was worse: it broke the thread list itself. Now only that column is dropped: the message and the rest of the thread show, and Export and Delete work.
+- Library and Apply: the Library's folder box shows `~/docs` as its example and the app lists added folders as `~/...`, but a typed `~` path was refused as "nothing is at that path", and Apply refused it as not a full path. Both now take `~` as your home folder, as the model files settings already did.
+- Tools: a read that stopped at its 50,000 byte cap showed the same green "Read x" as a whole read, so neither you nor the model could tell most of the file was unread. The row now says "Read the first 49 KB of x (2 MB)", a later part says where it started, and the model is told the byte range, the file's total size and the offset to read on from.
+- Tools: a read from a Library folder said "Read library" (the folder's label). It names the file now, such as "Read handbook.md".
+- Tools: a command that printed more than the shell's output limit gave the model only "Shell exceeded its output limit", and the model guessed at the rest. It now gets what was printed up to the limit, a note that the command was stopped there, and a hint to use head, tail or grep, or a file in the workspace.
+- Tools: writing a file whose name is past the system's 255 byte limit failed as "could not be read". It now says the name is too long.
+- Library: Chinook showed 984 KB before download and 948 KB after, because the row then showed the app's compacted copy. A downloaded sample now keeps the size its catalog row showed. A sample added before this update shows the new size after its next refresh.
+
 ## 2026-12-06: a refused attachment stands out, a failed reply keeps its words, and held messages say why
 
 - Attach a file: a file over 50 MB got a chip that looked like a good one, and in a strip of several files it could land out of sight while Send went grey with "Remove the file marked not sent". The refused chip now has a dashed red edge and an alert icon in place of the clip, the strip scrolls to show it, and Send's tip names it: "Remove ledger.bin: over 50 MB".

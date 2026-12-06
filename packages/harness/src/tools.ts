@@ -3,7 +3,7 @@ import { open, opendir, stat } from "node:fs/promises";
 import path from "node:path";
 import { canonicalPath, containsPath, EITHER_SEPARATOR, isWindowsParent, leavesByText, samePath, shownFsError, sourceUnavailable, type Realpath } from "./paths.ts";
 import { runSandbox, SHELL_TIME_LIMITS } from "./sandbox/index.ts";
-import { editWorkspaceFile, WORKSPACE_LIMITS, writeWorkspaceFile, type WorkspaceLimits, type WorkspaceTarget } from "./workspace.ts";
+import { editWorkspaceFile, sizeWords, WORKSPACE_LIMITS, writeWorkspaceFile, type WorkspaceLimits, type WorkspaceTarget } from "./workspace.ts";
 import { runSnapshotQuery } from "./sql.ts";
 import { MAX_IMAGES_PER_TURN, toolDefinitions } from "./prompt.ts";
 import type { LibraryEntry, ToolCall, ToolResult } from "./types.ts";
@@ -241,8 +241,20 @@ async function readLibrary(sources: readonly LibraryEntry[], input: Record<strin
     const { bytesRead } = await fsCall(file.read(buffer, 0, limit, offset));
     signal.throwIfAborted();
     const output = buffer.subarray(0, bytesRead).toString("utf8");
-    return { output: output + (offset + bytesRead < info.size ? "\n[file capped; use offset to continue]" : ""), summary: `Read ${source.label}` };
+    // why: an attachment's stored name is an id, so a file source goes by its label
+    const name = source.kind === "file" ? source.label : path.posix.basename(relative);
+    const end = offset + bytesRead;
+    const capped = end < info.size;
+    return {
+      output: output + (capped ? `\n[file capped: bytes ${offset} to ${end} of ${info.size}; use offset ${end} to read on]` : ""),
+      summary: readSummary(name, offset, bytesRead, info.size, capped),
+    };
   } finally { await fsCall(file.close()); }
+}
+
+function readSummary(name: string, offset: number, bytesRead: number, total: number, capped: boolean): string {
+  if (offset > 0) return `Read ${sizeWords(bytesRead)} of ${name} from ${sizeWords(offset)} on (${sizeWords(total)})`;
+  return capped ? `Read the first ${sizeWords(bytesRead)} of ${name} (${sizeWords(total)})` : `Read ${name}`;
 }
 
 const QUOTED_OR_COMMENT = /'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\//g;

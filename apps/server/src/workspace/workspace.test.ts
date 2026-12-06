@@ -76,6 +76,18 @@ describe("Apply", () => {
     expect(readFileSync(path.join(t.target, "mine.txt"), "utf8")).toBe("the owner's own file\n");
     expect(readdirSync(t.target).toSorted()).toEqual(["css", "index.html", "mine.txt", "same.txt"]);
   });
+  it("takes a folder typed with ~ as the folder under home", async () => {
+    const t = await setup();
+    t.put("a.txt", "a\n");
+    vi.stubEnv("HOME", t.base);
+    try {
+      const places = { ...t.places, target: "~/site" };
+      const plan = await planApply(places);
+      expect(plan.target).toBe(t.target);
+      expect(await applyPlan(places, plan.token)).toMatchObject({ written: 1, target: t.target });
+    } finally { vi.unstubAllEnvs(); }
+    expect(readFileSync(path.join(t.target, "a.txt"), "utf8")).toBe("a\n");
+  });
   it("refuses a confirm when the workspace changed after the list was shown", async () => {
     const t = await setup();
     t.put("a.txt", "one\n");

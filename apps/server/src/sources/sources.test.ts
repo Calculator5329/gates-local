@@ -68,6 +68,14 @@ describe("Library registry", () => {
     const docs = path.join(root, "docs"); mkdirSync(docs);
     expect(await sources.add({ kind: "folder", path: docs })).toMatchObject({ state: "ready" });
   });
+  it("adds a folder typed with ~ as the folder under home, the way the box's example shows it", async () => {
+    const { root, sources } = setup();
+    mkdirSync(path.join(root, "docs"));
+    vi.stubEnv("HOME", root);
+    try {
+      expect(await sources.add({ kind: "folder", path: "~/docs" })).toMatchObject({ state: "ready", path: path.join(root, "docs"), label: "docs" });
+    } finally { vi.unstubAllEnvs(); }
+  });
   it("refuses a SQLite database added as a file", async () => {
     const { root, sources } = setup();
     const file = path.join(root, "notes.txt");

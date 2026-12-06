@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLOutputValue, type StatementSync } from "node:sqlite";
-import { AttachedFile, FileRef, ImageChoice, ImageCount, ImageEvent, ReplyTimes } from "@gates-local/contracts";
+import { AttachedFile, FileRef, ImageChoice, ImageCount, ImageEvent, ReplyTimes, ToolStep } from "@gates-local/contracts";
 import * as S from "effect/Schema";
 
 import {
@@ -80,6 +80,9 @@ const opt = (v: SQLOutputValue | undefined) => (typeof v === "number" ? v : unde
 
 type Row = Record<string, SQLOutputValue>;
 
+// why: json_extract throws on damaged text, which would fail every thread list and open
+const readableJson = (column: string): string => `CASE WHEN json_valid(${column}) THEN ${column} END`;
+
 export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}): ThreadStore {
   if (typeof dbPath !== "string" || dbPath.length === 0 || dbPath === ":memory:") {
     throw new InvalidInputError("dbPath", "a file path is required (WAL needs a file)");
@@ -106,8 +109,8 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
     throw err;
   }
 
-  const choiceColumn = `COALESCE(image_choice_json, (SELECT json_extract(m.image_job_json, '$.choice') FROM messages m
-    WHERE m.thread_id = threads.id AND json_extract(m.image_job_json, '$.state') = 'done'
+  const choiceColumn = `COALESCE(image_choice_json, (SELECT json_extract(${readableJson("m.image_job_json")}, '$.choice') FROM messages m
+    WHERE m.thread_id = threads.id AND json_extract(${readableJson("m.image_job_json")}, '$.state') = 'done'
     ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)) AS image_choice_json`;
   const messageColumns = `id, thread_id, role, content, thinking, model, created_at,
               prompt_tokens, completion_tokens, duration_ms, num_ctx,
@@ -141,7 +144,7 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
     stampTimes: db.prepare("UPDATE messages SET times_json = ? WHERE id = ? AND thread_id = ?"),
     insertImageCard: db.prepare("INSERT INTO messages (id, thread_id, role, content, created_at, image_job_json) VALUES (?, ?, 'assistant', ?, ?, ?) ON CONFLICT(id) DO NOTHING"),
     updateImageCard: db.prepare("UPDATE messages SET image_job_json = ?, images_json = ? WHERE id = ? AND thread_id = ?"),
-    unfinishedImages: db.prepare("SELECT image_job_json FROM messages WHERE json_extract(image_job_json, '$.state') IN ('queued', 'running')"),
+    unfinishedImages: db.prepare(`SELECT image_job_json FROM messages WHERE json_extract(${readableJson("image_job_json")}, '$.state') IN ('queued', 'running')`),
     getImageCard: db.prepare("SELECT content, image_job_json FROM messages WHERE id = ? AND thread_id = ? AND image_job_json IS NOT NULL"),
     speeds: db.prepare(SPEED_SQL),
   } satisfies Record<string, StatementSync>;
@@ -460,8 +463,10 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
 
     interruptImageJobs() {
       guard();
-      const events = transaction(() => stmt.unfinishedImages.all().map((row) => {
-        const old = S.decodeUnknownSync(ImageEvent)(JSON.parse(str(row, "image_job_json")));
+      const events = transaction(() => stmt.unfinishedImages.all().flatMap((row) => {
+        const old = readJson(row, "image_job_json", decodeImageJob);
+        // why: an unreadable card already shows without its job; one bad row must not stop the start
+        if (old === undefined) return [];
         if (!old.threadId) throw new Error("Saved image job is missing its thread");
         const event: ImageEvent = { jobId: old.jobId, threadId: old.threadId, state: "error", errorKind: "restarted", message: "The app restarted before this image finished; try again.", ...(old.choice ? { choice: old.choice } : {}), ...(old.sent ? { sent: old.sent } : {}), ...(old.group ? { group: old.group } : {}) };
         stmt.updateImageCard.run(JSON.stringify(event), null, old.jobId, old.threadId);
@@ -697,17 +702,32 @@ function messageFromRow(row: Row): Message {
     promptEvalDurationMs: optNum(row, "prompt_eval_duration_ms"),
   });
   if (stats !== undefined) msg.stats = stats;
-  const tools = optStr(row, "tools_json");
-  if (tools !== undefined) msg.tools = JSON.parse(tools) as ToolStepRecord[];
-  const images = optStr(row, "images_json");
-  if (images !== undefined) msg.images = JSON.parse(images) as string[];
-  const files = optStr(row, "files_json");
-  if (files !== undefined) msg.files = decodeFiles(JSON.parse(files));
+  const tools = readJson(row, "tools_json", decodeTools);
+  if (tools !== undefined) msg.tools = tools;
+  const images = readJson(row, "images_json", decodeImages);
+  if (images !== undefined) msg.images = images;
+  const files = readJson(row, "files_json", decodeFiles);
+  if (files !== undefined) msg.files = files;
   const notice = optStr(row, "context_notice");
   if (notice !== undefined) msg.contextNotice = notice;
-  const job = optStr(row, "image_job_json");
-  if (job !== undefined) msg.imageJob = S.decodeUnknownSync(ImageEvent)(JSON.parse(job));
-  const times = optStr(row, "times_json");
-  if (times !== undefined) msg.times = decodeTimes(JSON.parse(times));
+  const job = readJson(row, "image_job_json", decodeImageJob);
+  if (job !== undefined) msg.imageJob = job;
+  const times = readJson(row, "times_json", decodeTimes);
+  if (times !== undefined) msg.times = times;
   return msg;
+}
+
+const decodeTools = (value: unknown): ToolStepRecord[] => [...S.decodeUnknownSync(S.Array(ToolStep))(value)];
+const decodeImages = (value: unknown): string[] => [...S.decodeUnknownSync(S.Array(S.String))(value)];
+const decodeImageJob = S.decodeUnknownSync(ImageEvent);
+
+// why: a damaged column is dropped alone, so its message and thread still open, export and delete
+function readJson<T>(row: Row, key: string, decode: (value: unknown) => T): T | undefined {
+  const text = optStr(row, key);
+  if (text === undefined) return undefined;
+  try {
+    return decode(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
 }

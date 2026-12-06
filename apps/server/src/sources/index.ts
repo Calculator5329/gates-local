@@ -5,6 +5,7 @@ import { Worker } from "node:worker_threads";
 import * as S from "effect/Schema";
 import { Source, type SyncChange } from "@gates-local/contracts";
 import { createRevisions } from "../ws/revisions.ts";
+import { expandHome } from "../settings/paths.ts";
 import { canonicalPathSync, containsPath } from "@gates-local/harness/paths";
 import type { LibraryEntry } from "@gates-local/harness";
 import { lstatIfAny, openChild, openDir, openEntry, sameFile, unlinkIfAny, type Dir } from "./anchored.ts";
@@ -262,7 +263,9 @@ export function createSources(deps: SourcesDeps): Sources {
     } finally { if (snapshots.placed()) unlinkIfAny(snapshots, pending); }
     const { tables: _older, tableCount: _olderCount, ...rest } = withoutDetail(source);
     const tables = listed === undefined ? {} : { tables: listed.tables, ...(listed.count > listed.tables.length ? { tableCount: listed.count } : {}) };
-    return { ...rest, path: canonical, state: "ready", snapshotAt: now(), sizeBytes: snapshots.lstat(snapshotName(source.id))?.size ?? 0, ...tables };
+    // why: a sample keeps the size its catalog row showed, not the smaller compacted copy's
+    const sizeBytes = source.managed?.kind === "sample" ? statSync(canonical).size : snapshots.lstat(snapshotName(source.id))?.size ?? 0;
+    return { ...rest, path: canonical, state: "ready", snapshotAt: now(), sizeBytes, ...tables };
   };
   const find = (id: string) => {
     const source = sources.find(s => s.id === id);
@@ -296,7 +299,7 @@ export function createSources(deps: SourcesDeps): Sources {
     }).map(s => ({ id: s.id, kind: s.kind, label: s.label, path: s.path, ...(s.kind === "sqlite" ? { snapshotPath: snapshotPath(s.id) } : {}) })),
     async add(input, signal) {
       signal?.throwIfAborted();
-      const canonical = checkPath({ kind: input.kind, path: input.path });
+      const canonical = checkPath({ kind: input.kind, path: expandHome(input.path) });
       return register({ id: randomUUID(), kind: input.kind, path: canonical, label: input.label?.trim() || path.basename(canonical), addedAt: now(), state: "refreshing" }, undefined, signal);
     },
     allocateOwned: () => owned.allocate(),

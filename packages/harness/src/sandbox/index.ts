@@ -371,10 +371,14 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
       }
     };
     if (workspace !== undefined) void watch(workspace);
+    const cap = input.outputCap ?? 100000;
+    // why: settle swaps this for a message that carries the output kept up to the cap
+    const overCapped = new Error("Shell exceeded its output limit");
     const data = (chunk: Buffer) => {
+      const room = cap - bytes;
       bytes += chunk.length;
-      if (bytes > (input.outputCap ?? 100000)) stop(new Error("Shell exceeded its output limit"));
-      else chunks.push(chunk);
+      if (room > 0) chunks.push(room >= chunk.length ? chunk : chunk.subarray(0, room));
+      if (bytes > cap) stop(overCapped);
     };
     child.stdout!.on("data", data); child.stderr!.on("data", data);
     const cleanup = () => { running = false; tally?.close(); clearTimeout(timer); input.signal?.removeEventListener("abort", abort); };
@@ -385,7 +389,8 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
     });
     const settle = (code: number | null, signal: NodeJS.Signals | null) => {
       const output = Buffer.concat(chunks).toString("utf8");
-      if (failure) reject(failure);
+      if (failure === overCapped) reject(new Error(outputCapped(cap, output, workspace !== undefined)));
+      else if (failure) reject(failure);
       else if (!started && (code !== 0 || signal)) reject(setupFailure(input.sources, output, workspace));
       else if (signal || code === 137) reject(new Error(`Shell was killed${signal ? ` (${signal})` : ""}; it may have gone over its 512 MB memory cap: ${output}`));
       else if (code === EXIT_FILE_TOO_LARGE && roomKiB !== undefined) reject(new Error(`Shell exited ${code}: a file reached the ${sizeWords(roomKiB * 1024)} the workspace had left under its ${sizeWords(limits.bytes)} cap: ${output}`));
@@ -397,6 +402,11 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
         () => reject(new Error(`Shell finished, but ${UNMEASURED}\n${output}`)));
     };
   });
+}
+
+function outputCapped(cap: number, output: string, writable: boolean): string {
+  const more = writable ? "pipe it through head or tail, or write it to a file in the workspace and read parts of that" : "pipe it through head, tail or grep";
+  return `Shell was stopped: it printed past its output limit of ${cap} bytes. The start of it is below. To see more, ${more}.\n${output}\n[output stopped at ${cap} bytes; the command did not finish]`;
 }
 
 function requiredSnapshot(source: LibraryEntry): string {

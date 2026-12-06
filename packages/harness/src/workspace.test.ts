@@ -41,6 +41,12 @@ describe("write and edit in the chat workspace", () => {
     expect(edited.file).toEqual({ path: "site/index.html", bytes: 13, kind: "html" });
     expect(readFileSync(path.join(t.ws, "site", "index.html"), "utf8")).toBe("<p>hello</p>\n");
   });
+  it("write refuses a name past the system's limit as too long, not as a file that could not be read", async () => {
+    const t = setup();
+    const name = `${"n".repeat(300)}.md`;
+    expect(await t.refused("write", { path: name, content: "x" })).toBe(`${name}: the name is too long`);
+    expect(readdirSync(t.ws)).toEqual([]);
+  });
   it("edit takes a fenced old block whose last newline the file lacks, and refuses a missing or repeated match", async () => {
     const t = setup();
     await t.run("write", { path: "a.py", content: "x = 1\nx = 1\ny = 2" });

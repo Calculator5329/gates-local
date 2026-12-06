@@ -242,4 +242,11 @@ describe.skipIf(bwrapAbsent)(`real bwrap confinement${probe.available ? "" : ` [
     await vi.waitFor(() => expect(markerProcesses(marker)).toEqual([]), { timeout: 20_000 });
     await expect(runSandbox({ command: "yes", sources, outputCap: 100 })).rejects.toThrow(/output limit/);
   });
+  it("a command stopped at the output limit hands the model what it printed up to the limit, and how to see the rest", async () => {
+    const message = await runSandbox({ command: "seq 1 50000", sources, outputCap: 1000 }).then(() => "ran", (e: Error) => e.message);
+    const lines = Array.from({ length: 50000 }, (_, i) => `${i + 1}\n`).join("").slice(0, 1000);
+    expect(message.startsWith("Shell was stopped: it printed past its output limit of 1000 bytes.")).toBe(true);
+    expect(message).toContain("pipe it through head, tail or grep");
+    expect(message).toContain(`\n${lines}\n[output stopped at 1000 bytes; the command did not finish]`);
+  });
 });

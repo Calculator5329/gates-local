@@ -46,6 +46,7 @@ export function leavesByText(relative: string, platform: NodeJS.Platform): boole
 const FS_WORDS: Readonly<Record<string, string>> = {
   ENOENT: "no such file", EACCES: "permission denied", EPERM: "permission denied",
   ENOTDIR: "not a folder", EISDIR: "is a folder", ELOOP: "symlink not followed",
+  ENAMETOOLONG: "the name is too long",
 };
 /** A filesystem failure as the model reads it: the path it asked for, never the host path Node's message carries. */
 export function shownFsError(shownPath: string, error: unknown, fallback = "could not be read"): Error {

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { SettingsPatch } from "@gates-local/contracts";
 
-const home = (typed: string): string => (typed === "~" || typed.startsWith("~/") ? path.join(os.homedir(), typed.slice(1)) : typed);
+export const expandHome = (typed: string): string => (typed === "~" || typed.startsWith("~/") ? path.join(os.homedir(), typed.slice(1)) : typed);
 
 function kindOf(file: string): "dir" | "file" | undefined {
   try {
@@ -28,13 +28,13 @@ export function checkedPaths<P extends Pick<SettingsPatch, "modelFilesFolder" | 
   let next = patch;
   const folder = patch.modelFilesFolder;
   if (typeof folder === "string") {
-    const full = path.resolve(home(folder));
+    const full = path.resolve(expandHome(folder));
     if (kindOf(full) !== "dir") throw new Error(`${folder} is not a folder.`);
     next = { ...next, modelFilesFolder: full };
   }
   const binary = patch.llamaServerPath;
   if (typeof binary === "string") {
-    const full = path.resolve(home(binary));
+    const full = path.resolve(expandHome(binary));
     if (kindOf(full) !== "file") throw new Error(`${binary} is not a file.`);
     if (!runnable(full)) throw new Error(`${binary} is not a program this computer can run.`);
     next = { ...next, llamaServerPath: full };

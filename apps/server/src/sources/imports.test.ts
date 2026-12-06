@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -330,6 +330,24 @@ describe("a database's tables", () => {
 });
 
 describe("sample downloads", () => {
+  it("a downloaded sample keeps the size its catalog row showed, after adding and after a refresh, though its snapshot is smaller", async () => {
+    const s = setup();
+    const roomy = path.join(s.root, "roomy.db");
+    const db = new DatabaseSync(roomy);
+    db.exec("CREATE TABLE albums (title TEXT); INSERT INTO albums VALUES ('First'); CREATE TABLE junk (b BLOB);");
+    for (let i = 0; i < 50; i++) db.prepare("INSERT INTO junk VALUES (?)").run(new Uint8Array(4096));
+    db.exec("DELETE FROM junk;");
+    db.close();
+    const bytes = readFileSync(roomy);
+    const sample: PinnedSample = { ...s.sample, sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+    const imports = createLibraryImports({ sources: s.sources, samples: [sample], fetch: fake(bytes) });
+    expect(await finished(imports, imports.handlers["sources.downloadSample"]({ id: sample.id }).id)).toMatchObject({ state: "ready" });
+    const source = s.sources.list()[0]!;
+    expect(statSync(s.sources.entries()[0]!.snapshotPath!).size).toBeLessThan(bytes.length);
+    expect(source.sizeBytes).toBe(imports.snapshot().samples[0]?.sizeBytes);
+    expect((await s.sources.refresh(source.id)).sizeBytes).toBe(bytes.length);
+  });
+
   it("does nothing until clicked, checks bytes, uses the ordinary read-only snapshot, deduplicates and removes only its own copy", async () => {
     const s = setup();
     const get = fake(s.bytes);

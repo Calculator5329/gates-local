@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileKind, WORKSPACE_LIMITS } from "@gates-local/harness";
 import type { ApplyItem, ApplyPlan } from "@gates-local/contracts";
 import { lineDiff } from "./diff.ts";
+import { expandHome } from "../settings/paths.ts";
 
 const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
 // why: a fifo opened for reading would wait forever; with this it opens and fstat refuses it
@@ -48,9 +49,10 @@ export async function applyPlan(places: ApplyPlaces, token: string, hooks: Apply
 }
 
 async function canonicalTarget(places: ApplyPlaces): Promise<{ target: string; workspace: string; data: string }> {
-  if (!path.isAbsolute(places.target)) throw new Error("Pick a folder by its full path.");
+  const typed = expandHome(places.target);
+  if (!path.isAbsolute(typed)) throw new Error("Pick a folder by its full path.");
   let target: string;
-  try { target = await realpath(places.target); } catch { throw new Error(`${places.target}: no such folder.`); }
+  try { target = await realpath(typed); } catch { throw new Error(`${places.target}: no such folder.`); }
   if (!(await lstat(target)).isDirectory()) throw new Error(`${places.target}: not a folder.`);
   const workspace = await realpath(places.workspace).catch(() => { throw new Error("This chat has no workspace files yet."); });
   const data = await realpath(places.dataDir);
