@@ -281,7 +281,7 @@ describe("every observation counts against the output budget (T-02)", () => {
   it("four failing 10,000-character commands end with the final-answer request inside the budget and tools off", async () => {
     // What runSandbox rejects with for `printf '%10000s' x; exit 1`.
     const execute = vi.fn(async () => { throw new Error(`Shell exited 1: ${" ".repeat(9999)}x`); });
-    const { requests, complete } = await collect({ execute, numCtx: 16384, replies: [{ calls: Array.from({ length: 4 }, () => ({ name: "shell", arguments: { command: "printf '%10000s' x; exit 1" } })) }, { content: "They all failed." }] });
+    const { requests, complete } = await collect({ execute, numCtx: 16384, replies: [{ calls: Array.from({ length: 4 }, (_, i) => ({ name: "shell", arguments: { command: `printf '%10000s' x; exit 1 # ${i}` } })) }, { content: "They all failed." }] });
     expect(requests).toHaveLength(2);
     expect(requests[1]!.options).toEqual({ tools: false });
     expect(observed(requests[1]!.messages)).toBeLessThanOrEqual(toolOutputBudget(16384));
@@ -551,5 +551,40 @@ describe("saved reply and observations", () => {
     expect(complete.tools[0]!.detail!.length).toBeLessThanOrEqual(DETAIL_LIMIT);
     // the cap itself: 16,000 characters, the last one the ellipsis
     expect(complete.tools[0]!.detail!.length).toBe(16000);
+  });
+});
+
+const offline = async () => { throw new Error("Shell exited 1: ERROR: No matching distribution found for numpy"); };
+const shellDescription = (programs: readonly string[]) => toolDefinitions("linux", { programs }).find(d => d.function.name === "shell")!.function.description;
+
+describe("repeated failures", () => {
+  const pip = { name: "shell", arguments: { command: "pip install numpy" } };
+  it("warns on the second identical failure and ends the turn on the third, in plain words", async () => {
+    const execute = vi.fn(offline);
+    const { requests, complete } = await collect({ execute, replies: [{ calls: [pip] }, { calls: [pip] }, { calls: [pip] }, { content: "never asked" }] });
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(requests).toHaveLength(3);
+    const seen = requests[2]!.messages.filter(m => m.role === "tool").map(m => m.content);
+    expect(seen[0]).not.toContain("already failed the same way");
+    expect(seen[1]).toContain("already failed the same way");
+    expect(complete.content).toBe("Stopped: `pip install numpy` failed the same way 3 times. Ask a follow-up to try another way.");
+    expect(complete.tools.map(t => t.state)).toEqual(["error", "error", "error"]);
+  });
+  it("keeps going when the failures differ, by output or by command", async () => {
+    let n = 0;
+    const changing = vi.fn(async () => { throw new Error(`Shell exited 1: line ${++n}`); });
+    const sameCommand = await collect({ execute: changing, replies: [{ calls: [pip] }, { calls: [pip] }, { calls: [pip] }] });
+    expect(changing).toHaveBeenCalledTimes(3);
+    expect(sameCommand.complete.content).toBe("Finished");
+    const commands = ["pip install numpy", "pip3 install numpy", "python3 -m pip install numpy"].map(command => ({ calls: [{ name: "shell", arguments: { command } }] }));
+    const otherCommands = await collect({ execute: vi.fn(offline), replies: commands });
+    expect(otherCommands.complete.content).toBe("Finished");
+  });
+});
+
+describe("shell description", () => {
+  it("says nothing can be installed and names what is there", () => {
+    expect(shellDescription(["python3", "node"])).toContain("there is no network, and pip, apt and npm cannot fetch packages. Available: python3, node,");
+    expect(shellDescription([])).not.toContain("Available");
   });
 });

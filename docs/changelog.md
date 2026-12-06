@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-06: models stop retrying installs, and a runtime switch keeps a model file the app's own
+
+- Tools: a model asked for a chart would run `pip install` again and again, since the shell's description never said the sandbox has no network. It now says nothing can be installed and names the programs that are there. A call that fails the same way twice gets a note saying so, and the third time ends the reply with "Stopped: `<command>` failed the same way 3 times. Ask a follow-up to try another way." Calls that differ by command or by output still run.
+- Runtime: switching between the system Ollama and the app's own while a GGUF file was loaded left its llama-server running and listed, but the app forgot it had started it, so making room for another model skipped it and the card stayed held until you unloaded it by hand. A switch now keeps the model file in the app's record; closing the app still stops it.
+- Model files: `pnpm llama-check` takes llama-server flags after `--`, as Start flags pass them, and prints the app's memory estimate beside what the card used. A 24 GB mixture-of-experts file at 32K context loaded in 9 s, used about 11 GiB of the card with its experts left in memory, replied at about 100 tokens a second and wrote an HTML file with tools in the app. It needed no Start flags. The app's estimate was about 1.4 GB above what llama.cpp planned, on the safe side.
+- Tests: a browser journey picks a folder's model file in the picker and saves its Start flags.
+
 ## 2026-12-05: a chat's model can write files and run them, and Apply copies them out
 
 - Tools: a model with tools could read the Library and run commands but could not make a file, so "write me a script" ended with code pasted in the reply. Each chat now has its own workspace folder. The model writes and edits files there (on Windows too) and on Linux runs them in the sandbox, which still has no network. The workspace holds up to 512 MiB and a shell call may run up to 120 seconds. The files stay for the next message, and deleting the chat archives them.

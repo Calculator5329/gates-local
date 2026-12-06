@@ -3,6 +3,7 @@ import { withFree } from "../fit/alternatives.ts";
 import { createFifoGate, type LoadGate } from "../gpu/gate.ts";
 import type { GpuLease } from "../gpu/lease.ts";
 import { ENGINE_BUSY_NOTE, createLoadedRecord, snapshotWithout, type Handoff, type LoadedSnapshot, type MemoryOwner, type Want } from "../gpu/memory.ts";
+import { isModelFileName } from "./model-files.ts";
 import { canonicalTag } from "./recommended.ts";
 import { sendMark, sendSpan } from "../chat/send-times.ts";
 import { runtimeAt } from "./route.ts";
@@ -477,6 +478,8 @@ export function createModelLoader(deps: ModelLoaderDeps): ModelLoader {
       generation++;
       forgotten = record.clear();
       memory?.observe([]);
+      // why: the app's own llama-server runs under either runtime, so a switch keeps its model
+      record.restore({ listed: forgotten.listed.filter(isModelFileName), ours: forgotten.ours.filter(([tag]) => isModelFileName(tag)) });
       switching = true;
       current.abort(switched());
       if (!closed) current = new AbortController();

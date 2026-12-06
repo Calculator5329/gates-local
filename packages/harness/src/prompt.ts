@@ -1,5 +1,19 @@
+import { existsSync } from "node:fs";
+
 /** The image tool queues at most this many pictures in one turn; its result says how many went and why the rest did not. */
 export const MAX_IMAGES_PER_TURN = 10;
+
+/** Programs the shell description names when this machine has them; the sandbox mounts the same /usr, read-only. */
+export const SHELL_PROGRAMS = ["python3", "node", "perl", "lua", "gcc", "sqlite3", "jq"] as const;
+let installed: readonly string[] | undefined;
+/** Read once per process: /usr/bin does not change while the app runs. */
+export const installedPrograms = (): readonly string[] => installed ??= SHELL_PROGRAMS.filter(name => existsSync(`/usr/bin/${name}`));
+
+// why: without this, models retried pip and apt for packages that could never arrive
+export function shellNoInstalls(programs: readonly string[]): string {
+  const has = programs.length === 0 ? "" : ` Available: ${programs.join(", ")}, with only the libraries already on this computer.`;
+  return `Nothing can be installed: there is no network, and pip, apt and npm cannot fetch packages.${has}`;
+}
 
 function def(name: string, description: string, properties: Record<string, unknown>, required: string[]) {
   return { type: "function", function: { name, description, parameters: { type: "object", properties, required, additionalProperties: false } } };
@@ -10,8 +24,9 @@ export type ToolDefinition = ReturnType<typeof def>;
  * only when its sandbox probe passed on this machine (`shell: false` leaves it out). `read: false`
  * leaves read out too, for Measure's shell-only comparison; the app always offers read.
  * `workspace`: the chat has a workspace folder, so write and edit are offered and the shell runs there.
+ * `programs`: what the shell description says is installed; tests pass it, the app reads /usr/bin.
  */
-export function toolDefinitions(platform: NodeJS.Platform = process.platform, options: { image?: boolean; shell?: boolean; read?: boolean; workspace?: boolean } = {}): ToolDefinition[] {
+export function toolDefinitions(platform: NodeJS.Platform = process.platform, options: { image?: boolean; shell?: boolean; read?: boolean; workspace?: boolean; programs?: readonly string[] } = {}): ToolDefinition[] {
   const string = { type: "string" };
   const number = { type: "integer", minimum: 1 };
   const where = options.workspace ? " in the chat's workspace, /workspace, kept between messages," : "";
@@ -24,7 +39,7 @@ export function toolDefinitions(platform: NodeJS.Platform = process.platform, op
     ...(platform === "win32"
       ? [def("sql", "Read rows from a SQLite snapshot. source is the SQLite source id from the Library list. No writes or PRAGMA statements.", { source: string, query: string, limit: number }, ["source", "query"])]
       : options.shell === false ? []
-      : [def("shell", `Run a Linux shell command${where} with no home, network or file locks. SQLite snapshots: sqlite3 /data/<source id>.db, with a dot command in quotes (sqlite3 /data/<source id>.db ".schema elements"); files: /library/<source id>.`, { command: string, timeoutMs: number }, ["command"])]),
+      : [def("shell", `Run a Linux shell command${where} with no home or file locks. ${shellNoInstalls(options.programs ?? installedPrograms())} SQLite snapshots: sqlite3 /data/<source id>.db, with a dot command in quotes (sqlite3 /data/<source id>.db ".schema elements"); files: /library/<source id>.`, { command: string, timeoutMs: number }, ["command"])]),
     ...(options.image ? [def("image", `Queue images, one per prompt: write a separate, distinct prompt for each picture asked for. They are made in order after your reply ends and appear in this chat on their own. At most ${MAX_IMAGES_PER_TURN} per message.`, { prompts: { type: "array", items: string, minItems: 1 } }, ["prompts"])] : []),
   ];
 }

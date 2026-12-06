@@ -5,6 +5,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { llamaLogFile, ownedLlamaFile } from "@gates-local/runtime-files/paths";
 import { countRunnerPid, readGpu } from "../fit/gpu.ts";
+import { estimateNeed, parseArchInfo } from "../fit/estimate.ts";
+import { offCardBytesOf } from "../fit/off-card.ts";
 import type { GpuSnapshot } from "../fit/types.ts";
 import type { ChatRequest, FolderRuntime, UsageFigures } from "./engine.ts";
 import { llamaRuntime } from "./llama-engine.ts";
@@ -52,15 +54,17 @@ const ADD_TOOL = {
   },
 };
 
-export async function llamaRealCheck(input: { folder: string; binary: string; model?: string; numCtx: number; dataDir: string; port?: number }): Promise<number> {
+export async function llamaRealCheck(input: { folder: string; binary: string; model?: string; numCtx: number; dataDir: string; port?: number; flags?: readonly string[] }): Promise<number> {
   const failures: string[] = [];
   const check = (ok: boolean, what: string) => { say(`${ok ? "PASS" : "FAIL"} ${what}`); if (!ok) failures.push(what); };
+  const flags = input.flags ?? [];
+  if (flags.length > 0) say(`start flags: ${flags.join(" ")}`);
   const before = await readGpu();
   printGpu("before", before);
   const runtime = llamaRuntime({
     folder: () => input.folder,
     binary: () => input.binary,
-    flags: () => [],
+    flags: () => flags,
     launch: processLauncher({ stateFile: ownedLlamaFile(input.dataDir), logFile: llamaLogFile(input.dataDir), port: input.port, log: say }),
     vramOf: async (pid) => (await readGpu()).tenants.find((t) => t.pid === pid)?.usedBytes,
     log: say,
@@ -72,8 +76,14 @@ export async function llamaRealCheck(input: { folder: string; binary: string; mo
     const model = listed.find((m) => input.model === undefined || m.name === input.model);
     check(model !== undefined && model.runtime === "llama-server", "a folder model is listed, marked llama-server");
     if (model === undefined) return 1;
-    if (before.freeBytes < model.sizeBytes + SPARE_BYTES) {
-      say(`free ${mib(before.freeBytes)} is less than the file ${mib(model.sizeBytes)} plus 1 GB spare; nothing loaded.`);
+    // why: a per-layer table stays in system memory, so a file larger than the card can still fit on it
+    const offCard = offCardBytesOf(await runtime.tensors(model.name)) ?? 0;
+    const onCard = model.sizeBytes - offCard;
+    if (offCard > 0) say(`per-layer table ${mib(offCard)} stays off the card; ${mib(onCard)} of the file goes on it`);
+    // external: llama.cpp's --fit, on unless turned off, keeps its own margin free on the card
+    const spare = /^(-fit|--fit)$/.test(flags[flags.indexOf("off") - 1] ?? "") ? SPARE_BYTES : 0;
+    if (before.freeBytes < onCard + spare) {
+      say(`free ${mib(before.freeBytes)} is less than the file's ${mib(onCard)} on the card${spare ? " plus 1 GB spare" : ""}; nothing loaded.`);
       return 1;
     }
 
@@ -93,6 +103,10 @@ export async function llamaRealCheck(input: { folder: string; binary: string; mo
     check(reply.thinking.length > 0 && reply.content.length > 0, "the reply streams thinking, then an answer");
     check(reply.content.includes("382"), "the answer is right (382)");
     check(tokensPerSecond(reply.usage) !== undefined, "tokens per second is read from the reply");
+    // why: lazily read tensors can grow the runner while it replies, so the card is read again here
+    const replying = await readGpu();
+    const need = estimateNeed(model.name, input.numCtx, onCard, parseArchInfo(model.name, (await runtime.show(model.name)).model_info));
+    say(`after the reply: used ${mib(replying.usedBytes)}, runner ${mib(replying.tenants.find((t) => t.pid === runtime.runnerPid())?.usedBytes)}; the app's estimate ${mib(need.totalBytes)} (weights ${mib(need.weightsBytes)}, cache ${mib(need.kvCacheBytes)}, overhead ${mib(need.overheadBytes)})`);
 
     const ask = { role: "user" as const, content: "Use the add tool to add 2 and 3, then tell me the result." };
     const first = await turn(runtime, { model: model.name, numCtx: input.numCtx, think: false, tools: [ADD_TOOL], messages: [ask] });
@@ -133,14 +147,18 @@ export async function llamaRealCheck(input: { folder: string; binary: string; mo
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [folder, binary, model, numCtx] = process.argv.slice(2);
+  // why: everything after `--` goes to llama-server, as a model's saved Start flags do
+  const args = process.argv.slice(2);
+  const dash = args.indexOf("--");
+  const flags = dash === -1 ? [] : args.slice(dash + 1);
+  const [folder, binary, model, numCtx] = dash === -1 ? args : args.slice(0, dash);
   if (folder === undefined || binary === undefined) {
-    console.error("usage: llama-real-check.ts <models folder> <llama-server path> [model file name] [num_ctx]");
+    console.error("usage: llama-real-check.ts <models folder> <llama-server path> [model file name] [num_ctx] [-- start flags]");
     process.exit(2);
   }
   const dataDir = process.env.GATES_LOCAL_DATA_DIR ?? mkdtempSync(path.join(tmpdir(), "gl-llama-check-"));
   const port = process.env.LLAMA_CHECK_PORT === undefined ? undefined : Number(process.env.LLAMA_CHECK_PORT);
-  llamaRealCheck({ folder, binary, model, numCtx: Number(numCtx ?? 8192), dataDir, port }).then(
+  llamaRealCheck({ folder, binary, model, numCtx: Number(numCtx ?? 8192), dataDir, port, flags }).then(
     (code) => process.exit(code),
     (error: unknown) => {
       console.error(error);

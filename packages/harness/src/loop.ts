@@ -40,6 +40,13 @@ const BUDGET = {
 } as const;
 type Budget = keyof typeof BUDGET;
 const STOPPED_TIME = "Stopped: this turn's tool time budget ran out.";
+// why: models retried dead installs 15 times a turn; a repeat is the same tool, input and output
+export const SAME_FAILURE_LIMIT = 3;
+const SAME_FAILURE_NUDGE = "\n[This exact call already failed the same way. Running it again will fail again: try something different or answer with what you have.]";
+const sameFailureStop = (call: ToolCall) => {
+  const what = typeof call.input.command === "string" ? call.input.command : call.name;
+  return `Stopped: \`${what.length > 80 ? `${what.slice(0, 79)}…` : what}\` failed the same way ${SAME_FAILURE_LIMIT} times. Ask a follow-up to try another way.`;
+};
 const LONGEST_NOTICE = Math.max(NOT_RUN_PER_REPLY.length, STOPPED_TIME.length, ...Object.values(BUDGET).map(t => t.length));
 const CUT_MARK = "\n[cut: this turn's tool output budget ran out]";
 const FINAL_ANSWER = (budget: Budget, cut: boolean) => `This turn's tool ${budget} budget ran out. No more tools: answer now with what you have.`
@@ -172,6 +179,7 @@ async function* turn(input: LoopInput, toolPhase: AbortSignal): AsyncGenerator<L
   let spent: Budget | undefined;
   let final = false;
   let badCalls = 0;
+  const failures = new Map<string, number>();
   let thinking = "";
   const finish = (stopReason = "stop"): Extract<LoopEvent, { type: "complete" }> => ({ type: "complete", content: shown, stopReason, tools, ...(thinking ? { thinking } : {}) });
   const observe = (name: string, raw: string, reserve: number): string => {
@@ -292,6 +300,7 @@ async function* turn(input: LoopInput, toolPhase: AbortSignal): AsyncGenerator<L
       const detail = item.call ? JSON.stringify(item.call) : item.error ?? "Invalid tool call";
       let output: string;
       let step: Omit<ToolStep, "detail">;
+      let repeats = 0;
       if (!item.call) {
         badCalls++;
         output = item.error ?? "Invalid tool call";
@@ -322,7 +331,13 @@ async function* turn(input: LoopInput, toolPhase: AbortSignal): AsyncGenerator<L
           if (invalidArguments) badCalls++;
           else badCalls = 0;
           output = trimOutput(outOfTime ? STOPPED_TIME : (e as Error).message);
-          step = { callId, name: item.name, state: "error", summary: outOfTime ? "Tool budget ran out" : "Tool could not finish", durationMs: Date.now() - started };
+          if (!outOfTime && !invalidArguments) {
+            const key = `${item.name}\n${JSON.stringify(item.call.input)}\n${output}`;
+            repeats = (failures.get(key) ?? 0) + 1;
+            failures.set(key, repeats);
+            if (repeats === SAME_FAILURE_LIMIT - 1) output += SAME_FAILURE_NUDGE;
+          }
+          step ={ callId, name: item.name, state: "error", summary: outOfTime ? "Tool budget ran out" : "Tool could not finish", durationMs: Date.now() - started };
         }
       }
       const callsStillUnanswered = pending.length - index - 1;
@@ -331,6 +346,10 @@ async function* turn(input: LoopInput, toolPhase: AbortSignal): AsyncGenerator<L
       tools.push(done); yield { type: "tool", step: done };
       if (badCalls >= 3) {
         yield* showAsOwnPart("Stopped after three invalid tool calls in a row. Try rephrasing your request.");
+        yield finish(); return;
+      }
+      if (repeats >= SAME_FAILURE_LIMIT && item.call) {
+        yield* showAsOwnPart(sameFailureStop(item.call));
         yield finish(); return;
       }
     }

@@ -296,6 +296,8 @@ StuckHoldRunsOut ==
 \* apps/server/src/runtime/switch.ts setMode() calls beforeSwitch, which is
 \* apps/server/src/runtime/services.ts endTurnsForSwitch(): loader.runtimeChanged() first.
 \* load.ts runtimeChanged(): generation up, the record cleared and kept aside, every turn told to end.
+\* Not modelled: a model file run by the app's own llama-server stays in the record, since that server
+\* is part of whichever runtime is in use and a switch leaves it running.
 SwitchBegins ==
   /\ sw = "idle" /\ switches < MaxSwitches
   /\ sw' = "draining" /\ switches' = switches + 1 /\ gen' = gen + 1

@@ -1,7 +1,7 @@
 // createModelServices wired end to end with fakes: a fake `ollama` binary in
 // the data dir, fake Ollama HTTP servers, fake nvidia-smi and meminfo. The
 // GPU watcher is stopped at once so nothing reads systemd or the real GPU.
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, type AppDeps } from "../app.ts";
@@ -10,7 +10,9 @@ import { json, startFakeServer, type FakeServer, type Route } from "../fit/fake-
 import type { ImageModule } from "../image/module.ts";
 import { openThreadStore } from "../threads/store.ts";
 import { httpGet } from "./http.ts";
-import { appModelsDir, installedBinary } from "@gates-local/runtime-files/paths";
+import { appModelsDir, installedBinary, ownedLlamaFile } from "@gates-local/runtime-files/paths";
+import { writeGguf } from "./gguf-fixture.ts";
+import { listLoaded } from "./models.ts";
 import { createGpuLease, type GpuLease } from "../gpu/lease.ts";
 import { createModelServices, type ModelServices } from "./services.ts";
 import { freePort, freePortRun, removeDir, tmpDir, writeFakeBinary } from "./test-fakes.ts";
@@ -1284,4 +1286,46 @@ describe("the chat model the server picks when none is set", () => {
     const listed = (await s.catalog.refresh({ force: true })).models;
     expect(listed.filter((m) => m.pick !== undefined).map((m) => [m.name, m.pick])).toEqual([["bbb:9b", { numCtx: 16384, verdict: "fits" }]]);
   });
+});
+
+/** A llama-server that only answers /health on the port it is given; SIGTERM ends it. */
+const fakeLlamaServer = () => `#!${process.execPath}
+const http = require("node:http");
+const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
+http.createServer((req, res) => { res.writeHead(req.url === "/health" ? 200 : 404); res.end("{}"); }).listen(port, "127.0.0.1");
+process.on("SIGTERM", () => process.exit(0));
+`;
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+it("a runtime switch with a folder model loaded keeps it listed, owned and stoppable, and app close stops it", async () => {
+  const old = await startFakeServer({
+    "GET /": (_b, res) => { res.writeHead(200, { "content-type": "text/plain" }); res.end("Ollama is running"); },
+    "GET /api/version": (_b, res) => json(res, 200, { version: "0.0.9-fake" }),
+    "GET /api/tags": (_b, res) => json(res, 200, { models: [] }),
+    "GET /api/ps": (_b, res) => json(res, 200, { models: [] }),
+  });
+  servers.push(old);
+  const dataDir = path.join(work, "data");
+  writeFakeBinary(installedBinary(dataDir, VERSION), loadableOllamaScript(MODEL));
+  const folder = path.join(work, "model-files");
+  mkdirSync(folder, { recursive: true });
+  const FILE = "made-up-Q4_K_M.gguf";
+  writeGguf(path.join(folder, FILE), { "general.architecture": "fakearch", "fakearch.context_length": 32768, "tokenizer.chat_template": "{{ messages }}" });
+  const s = await services(dataDir, { appPort: await freePort(), externalBaseUrl: old.baseUrl });
+  s.settings.update({ modelFilesFolder: folder, llamaServerPath: writeFakeBinary(path.join(work, "bin", "llama-server"), fakeLlamaServer()) });
+  expect((await s.runtime.ensure()).state).toBe("ready");
+
+  expect(await s.loader.load(FILE, 8192)).toMatchObject({ state: "ready" });
+  const { pid } = JSON.parse(readFileSync(ownedLlamaFile(dataDir), "utf8")) as { pid: number };
+  expect(alive(pid)).toBe(true);
+
+  expect(await s.runtime.setMode("app")).toMatchObject({ state: "ready" });
+  // the app's own llama-server does not belong to either Ollama, so the switch leaves it running and known
+  expect(alive(pid)).toBe(true);
+  expect((await listLoaded(s.runtime.baseUrl()!)).map((m) => m.name)).toContain(FILE);
+  expect(s.loader.appLoadedModels()).toContain(FILE);
+
+  await s.close({ stopRuntime: true });
+  open.splice(open.indexOf(s), 1);
+  await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5000 });
 });

@@ -599,7 +599,7 @@ export const FEATURES: readonly Feature[] = [
     packages: ["runtime-files"],
     calls: ["models.list", "settings.update"],
     pushes: ["models.changed"],
-    specs: [],
+    specs: ["model-files.spec.ts"],
     testIds: ["settings.runtime.model-files", "models.picker.file-model"],
   },
   {
