@@ -24,7 +24,7 @@
 //   measure           Measure's checks played from their references, two of them wrong (measure-reply.ts);
 //                     measureHold > 0 pauses the first answer of more than a word until /__fake/release
 // A prompt with the word "tool" makes any scenario call the first offered tool
-// once (repeatToolCalls: every round; toolCalls: N, the first N rounds);
+// once (repeatToolCalls: every round; toolCalls: N, the first N rounds; each round a new path);
 // quietToolRounds ends such a round at the call, with no reply text. When that prompt also names
 // a Library source by its label, the call reads that source and the reply quotes it (libraryRead).
 // An "installed": [names] option replaces the scenario's installed set (names
@@ -555,9 +555,12 @@ export async function startFakeOllama(start: StartOptions = {}): Promise<FakeOll
         const fn = field(field(image ?? tools[0], "function"), "name");
         // an attached file's line names where to read it ("read it with the read tool at /library/<id>")
         const attached = /read tool at (\/library\/[\w-]+)/.exec(prompt)?.[1];
+        // why: each round reads a different path (~/docs, ~/docs/2, ...), so a run of failed reads
+        // never trips the harness's stop for the same call failing the same way three times
+        const path = attached ?? (observed === 0 ? "~/docs" : `~/docs/${observed + 1}`);
         line({
           ...base(),
-          message: { role: "assistant", content: "", tool_calls: [{ function: { name: typeof fn === "string" ? fn : "read", arguments: fn === "image" ? { prompt } : { path: attached ?? "~/docs" } } }] },
+          message: { role: "assistant", content: "", tool_calls: [{ function: { name: typeof fn === "string" ? fn : "read", arguments: fn === "image" ? { prompt } : { path } } }] },
           done: false,
         });
       }

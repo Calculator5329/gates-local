@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-06: the two live work-fold journeys run again
+
+- Tests: the two browser journeys that watch the work chip while tool calls run had been red since the repeat-failure stop landed. The test model read the same missing path in every round, so on the third failed read the app did what it should and ended the reply with "failed the same way 3 times", before the journeys saw the calls they wait for. The test model now reads a different path each round (`~/docs`, `~/docs/2`, ...), so the journeys again drive ten and three calls through the chip. The stop itself is unchanged.
+
 ## 2026-12-06: Settings no longer re-reads the models when no model folder is set
 
 - Settings › Runtime: tonight's Model files row read the models again each time Settings opened and each time the window came back, even with no folder set. Each read also replaces the runtime status, so the browser suite's "another program on the port" check saw "Running" instead. With no folder set there is nothing new to find, so the row now reads only when a folder is set.

@@ -48,8 +48,9 @@ never shows a whisper stop, start or restart.
       *Accept:* Regenerate after a finished reply leaves one question and one answer in the stored thread.
 - [ ] <!-- workspace:id=work:bc7526f6-f813-5b19-808b-222698634aae --> The Ollama-missing start screen names a folder of model files as the other way to start.
       *Accept:* the absent-Ollama first screen offers the folder route.
-- [ ] <!-- workspace:id=work:2d09ce4d-1223-52b1-ad86-8aad3cabcb4e --> The fake model's slow-drip scenario repeats the same failed read three times, which trips the repeat-failure stop, so `work-fold.spec.ts` :69 and :120 fail (red before the QA fixes too).
+- [x] <!-- workspace:id=work:2d09ce4d-1223-52b1-ad86-8aad3cabcb4e --> The fake model's slow-drip scenario repeats the same failed read three times, which trips the repeat-failure stop, so `work-fold.spec.ts` :69 and :120 fail (red before the QA fixes too).
       *Accept:* both journeys pass with the stop rule unchanged.
+      *Done 2026-12-06:* confirmed on the page (both replies ended at "3 steps, 3 failed" with the stop line); the fake now reads a new path each round. Both journeys passed 3 of 3 beside the other specs that drive the same scenario, and went red with the fold broken on purpose.
 - [ ] <!-- workspace:id=work:d1abbd99-f071-55da-8624-f4393799445b --> A failed reply offers Retry for model-not-found and num-ctx-invalid, where a retry can only fail again.
       *Accept:* neither failure shows Retry; each names what to change.
 - [ ] <!-- workspace:id=work:11cc2101-744d-5e18-9a1f-e01a3460b715 --> The picker flashes "Couldn't read installed models" while the first models read is still running (the session store has no read-failed state).

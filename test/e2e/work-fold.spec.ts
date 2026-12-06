@@ -16,7 +16,7 @@ import { holds, painted } from "./waits.ts";
 
 test.use({ screenshot: "only-on-failure" });
 
-/** A Library file and tools on, so the fake model is offered a tool to call (its read of ~/docs fails, as a real one outside the Library would). */
+/** A Library file and tools on, so the fake model is offered a tool to call (its reads under ~/docs fail, as real ones outside the Library would; each round reads a new path, so the repeat-failure stop never ends the reply). */
 async function libraryOn(page: Page, info: TestInfo): Promise<void> {
   const server = new URL(page.url()).searchParams.get("server");
   if (!server) throw new Error("No test server");
