@@ -19,10 +19,12 @@ export function ModelFiles() {
   // why: the list the window held when a path was saved; the count is said once a later read lands
   const [saved, setSaved] = useState<{ readonly models: State["models"] }>();
   if (saved !== undefined && models !== saved.models) setSaved(undefined);
-  // oxlint-disable-next-line gates/effect-needs-reason -- files can be added to the folder while the app runs, so opening this row reads the models again
-  useEffect(() => { void refreshModels(); }, []);
-  useDocumentEvent("focus", () => void refreshModels(), { on: "window" });
   const current = settings === NA ? undefined : settings;
+  // why: with no folder there is nothing new to find, and each read also replaces the runtime state
+  const folder = current?.modelFilesFolder;
+  // oxlint-disable-next-line gates/effect-needs-reason -- files can be added to the folder while the app runs, so opening this row reads the models again
+  useEffect(() => { if (folder !== undefined) void refreshModels(); }, [folder]);
+  useDocumentEvent("focus", () => { if (folder !== undefined) void refreshModels(); }, { on: "window" });
   if (current === undefined || locked) return null;
   const save = async (patch: SettingsPatch): Promise<string | null> => {
     const mark = { models: getState().models };

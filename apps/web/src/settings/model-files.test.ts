@@ -55,10 +55,10 @@ const props = (el: FakeElement | null): Record<string, (e: unknown) => void> => 
 };
 const file = { name: "tiny-chat-Q4_K_M.gguf", digest: "f", sizeBytes: 1, modifiedAt: "", capabilities: ["completion"], runtime: "llama-server" };
 
-async function mount() {
+async function mount(settings: { modelFilesFolder?: string } = { modelFilesFolder: "/models" }) {
   store.setState({
     conn: { kind: "open" }, unavailable: {}, models: [] as never,
-    settings: { modelFilesFolder: "/models" } as never,
+    settings: settings as never,
     runtime: { state: "missing", owner: "none", baseUrl: "http://127.0.0.1:9", modelFiles: true } as never,
   });
   act(() => root.render(createElement(ModelFiles)));
@@ -93,5 +93,12 @@ it("opening the row and coming back to the window each ask for a fresh read of t
   expect(calls.refresh).toHaveLength(1);
   await act(async () => { for (const fn of listeners.get("focus") ?? []) fn({}); });
   expect(calls.refresh).toHaveLength(2);
+  act(() => root.render(null));
+});
+
+it("with no folder set, opening Settings and coming back to the window read nothing", async () => {
+  await mount({});
+  await act(async () => { for (const fn of listeners.get("focus") ?? []) fn({}); });
+  expect(calls.refresh).toHaveLength(0);
   act(() => root.render(null));
 });

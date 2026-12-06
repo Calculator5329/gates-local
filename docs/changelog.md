@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-06: Settings no longer re-reads the models when no model folder is set
+
+- Settings › Runtime: tonight's Model files row read the models again each time Settings opened and each time the window came back, even with no folder set. Each read also replaces the runtime status, so the browser suite's "another program on the port" check saw "Running" instead. With no folder set there is nothing new to find, so the row now reads only when a folder is set.
+
 ## 2026-12-06: an empty model folder says only that, and the re-walk's leftovers are on the roadmap
 
 - Settings › Runtime: an empty model folder read "No GGUF files found. They run with or without Ollama.", the second sentence about files that are not there. It now says "No GGUF files found." and keeps the second sentence for a folder that has files.
