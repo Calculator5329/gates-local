@@ -1,5 +1,60 @@
 # Decisions
 
+## 2026-12-06 · Ollama's state stays in Settings while a folder model chats
+
+**Decided:**
+
+- When a folder model can chat, the thread shows no card about Ollama: not installed, not
+  running, set to an address nothing answers, another program on its port, or its start
+  failed. Before, each of these showed its card above the message box (amber for not
+  installed and not running, red for the other two), although the chosen model ran without
+  Ollama. Ollama's state stays on Settings › Runtime.
+- The card comes back in the thread when the owner reaches for Ollama: an Ollama model is
+  the chosen one, or a download was asked for and has not finished. A download in progress
+  for the app's own Ollama still shows, since the owner started it.
+- "Can chat" means the runtime is usable through the folder and the list holds at least one
+  chat model, the same test first run uses for its found screen. An empty folder keeps the
+  cards, since a first download needs Ollama.
+
+## 2026-12-06 · The workspace cap follows file-change events
+
+**Decided:**
+
+- The shell's workspace cap is kept by listening to the workspace's file-change events
+  (inotify) and keeping a running count, re-reading only the names that changed. When the
+  count passes the cap, a full recount confirms it and the run is killed at once. The
+  200 ms walk from the 2026-12-05 row stays as a backstop for events the kernel drops. It
+  is still a soft cap, because writes already inside the kernel when the kill lands still
+  finish.
+- Measured on the development PC (btrfs on NVMe, 64 MiB cap, three runs each), MiB over the
+  cap, before (200 ms walk only) and after:
+
+  | Shape | Before | After |
+  |---|---|---|
+  | one writer, 1 MiB files | 89 to 161 | 1 |
+  | four writers, 1 MiB files | 329 to 929 | 6 to 17 |
+  | four writers, 64 KiB files | 79 to 102 | 2 |
+  | sparse files | 508 to 522 | 1 to 2 |
+  | four writers, nested folders | 106 to 232 | 5 to 6 |
+  | thirty processes, one 60 MiB file each, all at once | 466 to 646 | 41 to 180 |
+  | sixty processes, one 64 MiB file each with 4 MiB writes | 332 | 68 to 236 |
+
+  The last two rows are the worst case: many processes each in the middle of a large write
+  when the kill lands. On tmpfs the shell's 512 MiB memory cap stops those first, at about
+  440 MiB over.
+- Ruled out, each measured or tried: a write-bandwidth limit on the scope (io.max) does not
+  slow buffered writes at all; a CPU quota did not shrink the overshoot; freezing the scope
+  before the recount made it worse, since writers inside the kernel take up to 140 ms to
+  freeze; btrfs quotas need root; a size-limited tmpfs is an exact cap but lives only as
+  long as the sandbox, so the files would be copied in and merged back on every call.
+- Reads in the count are synchronous. Many writers send events faster than the loop takes
+  them, and an awaited read waits behind that whole queue (a 140 ms walk was measured).
+- Names that are not valid UTF-8 are counted, by write and edit as well as the shell. The
+  count used to read names as text, so such a file was skipped and the cap could be filled
+  past with them.
+- The stop message tells the model what to do: remove files with rm, and `du -sh
+  /workspace/*` shows what takes the room.
+
 ## 2026-12-06 · A folder of model files works without Ollama
 
 **Decided:**

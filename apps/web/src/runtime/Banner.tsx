@@ -7,7 +7,7 @@ import { modelNameKey } from "../models/pick.ts";
 import { firstModelOffer } from "./first-offer.ts";
 import { firstPull, openSettings, pull, recheckRuntime } from "../lib/session/index.ts";
 import { NA, type State, useStore, waitingReplies } from "../lib/store/store.ts";
-import { booting, canUseOwn, FAIL_FALLBACK, failWhy, failWords, INSTALL_TITLE, type InstallSize, installStep, Looked, ownCopyNote, portOf, PORT_TAKEN, PORT_TAKEN_BODY, rtOf, searching, STALLED, underTitle, unread, useInstallStall } from "./words.tsx";
+import { booting, canUseOwn, FAIL_FALLBACK, failWhy, failWords, INSTALL_TITLE, type InstallSize, installStep, Looked, ollamaQuiet, ownCopyNote, portOf, PORT_TAKEN, PORT_TAKEN_BODY, rtOf, searching, STALLED, underTitle, unread, useInstallStall } from "./words.tsx";
 
 function Shell({ icon, role, title, children }: { icon: ReactNode; role: "status" | "alert"; title: string; children: ReactNode }) {
   return (
@@ -87,8 +87,11 @@ export function Banner() {
   const boot = useStore(booting);
   const none = useStore(unread);
   const looking = useStore(searching);
+  const quiet = useStore(ollamaQuiet);
   const port = portOf(baseUrl);
   if (firstRun || boot || none) return null;
+  // why: installing stays, since the owner asked for it; offline is the app's own server
+  if (quiet && rt !== "installing" && rt !== "offline") return null;
   switch (rt) {
     case "ready":
       return <FirstModel />;

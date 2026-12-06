@@ -102,4 +102,12 @@ describe("write and edit never reach outside the workspace", () => {
     for (const name of ["c", "d", "e", "f"]) await t.run("write", { path: name, content: "" });
     expect(await t.refused("write", { path: "g", content: "" })).toBe("g: not written; the workspace holds 5 files and folders, its cap is 5.");
   });
+  // why: a name that is not UTF-8 once came back mangled from the listing, so its file went uncounted.
+  it.skipIf(process.platform !== "linux")("count a file whose name is not UTF-8 against the cap, for write and for edit", async () => {
+    const t = setup({ bytes: 64 * 1024, entries: 100 });
+    writeFileSync(Buffer.concat([Buffer.from(`${t.ws}/bad`), Buffer.from([0xff])]), "x".repeat(50_000));
+    await t.run("write", { path: "a.txt", content: "a" });
+    expect(await t.refused("write", { path: "b.txt", content: "b".repeat(20_000) })).toMatch(/^b\.txt: not written; the workspace would hold \d+ KB, past its 64 KB cap/);
+    expect(await t.refused("edit", { path: "a.txt", old: "a", new: "a".repeat(20_000) })).toMatch(/past its 64 KB cap/);
+  });
 });

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-06: the workspace cap stops a fast shell within a few MB, and a folder model's thread is quiet about Ollama
+
+- Tools: the chat workspace's 512 MiB cap was checked every 200 ms, so a shell writing fast got far past it; four writers ended up to 929 MiB over a 64 MiB test cap. The cap now follows the workspace's file-change events and stops the run within about a millisecond of passing it. The same writers now end 6 to 17 MiB over, and small files about 2 MiB over. Many processes each in the middle of one big write can still land up to about 240 MiB over, since writes already under way finish after the kill; decisions.md has the full table.
+- Tools: a file whose name was not valid UTF-8 was left out of the count, so the shell, write and edit could fill past the cap with such names. They are counted now.
+- Tools: the message after a stop now says what to do: "the workspace holds 66 MB, past its cap of 64 MB. Remove files with rm before writing more; du -sh /workspace/* shows what takes the room."
+- Runtime: with a folder model ready to chat, the thread still showed a card about Ollama above the message box (red for another program on its port, amber for not installed or not running). It now stays quiet; Ollama's state is on Settings › Runtime, and the card comes back when you choose an Ollama model or ask for a download.
+- Tests: a browser journey opens first run with a models folder already set, shoots its found screen, then checks the thread in each Ollama-down state.
+
 ## 2026-12-06: a folder of model files chats without Ollama, and model files are named by name
 
 - Runtime: with a models folder and a llama-server set, the app still treated Ollama as the only way to chat, so with Ollama not installed, stopped or unreachable the picker was empty and nothing could be sent. Now the folder's models list, load, chat with tools and unload whatever Ollama's state. First run shows "Model files · N chat models" when the folder holds one. Settings › Runtime shows Ollama's state and the folder's on their own rows, and a download or an Ollama model says plainly that it needs Ollama.

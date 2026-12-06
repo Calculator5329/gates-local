@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
-import { runtimeUsable, type RuntimeStatus } from "@gates-local/contracts";
+import { isModelFile, runtimeUsable, type RuntimeStatus } from "@gates-local/contracts";
+import { canChat } from "../models/pick.ts";
 import { useNow } from "../lib/ui/kit/now.ts";
 import { NBSP, etaText, gb } from "../lib/words/format.ts";
 import { recheckRuntime } from "../lib/session/index.ts";
@@ -37,6 +38,14 @@ export function rtOf(s: RtSource): Rt {
 }
 
 export const usableOf = (s: Pick<State, "conn" | "runtime">): boolean => s.conn.kind === "open" && runtimeUsable(s.runtime);
+
+// decision: docs/decisions.md "Ollama's state stays in Settings while a folder model chats"
+export function ollamaQuiet(s: Pick<State, "conn" | "runtime" | "models" | "model" | "pulls">): boolean {
+  if (rtOf(s) === "ready" || !usableOf(s) || s.models?.some(canChat) !== true) return false;
+  const picksOllama = s.model !== undefined && !isModelFile(s.model);
+  const downloadAsked = Object.values(s.pulls).some((p) => p.state !== "done");
+  return !picksOllama && !downloadAsked;
+}
 
 export function ownCopyNote(s: RtSource): string {
   const rt = rtOf(s);

@@ -6,6 +6,12 @@ import { probeSandbox, runSandbox } from "./index.ts";
 import { createTools } from "../tools.ts";
 import { workspaceUsage, type WorkspaceLimits } from "../workspace.ts";
 
+/**
+ * The most these tests let fast writers pass a 64 MB cap by. Measured worst cases are about 2 MB
+ * and 33 MB; the rest is room for a loaded test machine. The 200 ms poll this replaced went 80 to
+ * 930 MB over on the same shapes.
+ */
+const CAP_OVERSHOOT_TEST_MiB = { smallFiles: 32, oneMegFiles: 64 } as const;
 const made: string[] = [];
 afterAll(() => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
 function setup() {
@@ -111,16 +117,39 @@ describe.skipIf(bwrapAbsent)("the shell in a chat workspace", () => {
     const limits = { bytes: 4 * 1024 * 1024, entries: 1000 };
     const started = Date.now();
     const filling = "for i in $(seq 1 60); do head -c 512K /dev/zero > f$i; sleep 0.05; done";
-    expect(await outcome(shell(t.ws, filling, { workspaceLimits: limits }))).toMatch(/^Shell was stopped: the workspace passed its cap of 4 MB or 1000 files and folders/);
+    expect(await outcome(shell(t.ws, filling, { workspaceLimits: limits }))).toMatch(/^Shell was stopped: the workspace holds (more than )?\d+ MB, past its cap of 4 MB\. Remove files with rm before writing more/);
     expect(Date.now() - started).toBeLessThan(2500);
     const after = await workspaceUsage(t.ws);
     expect(after.bytes).toBeLessThan(limits.bytes + 3 * 1024 * 1024);
     // why: over the cap, the size limit or the watch may refuse first (the watch wins under load); both refuse the write
-    expect(await outcome(shell(t.ws, "head -c 1K /dev/zero > more", { workspaceLimits: limits }))).toMatch(/^(Shell exited 153: a file reached the 0 KB|Shell was stopped: the workspace passed its cap)/);
+    expect(await outcome(shell(t.ws, "head -c 1K /dev/zero > more", { workspaceLimits: limits }))).toMatch(/^(Shell exited 153: a file reached the 0 KB|Shell was stopped: the workspace holds .* past its cap)/);
     const tools = createTools({ sources: [], workspace: t.ws, workspaceLimits: limits });
     await expect(tools.execute({ name: "write", input: { path: "note.md", content: "x" } }, new AbortController().signal)).rejects.toThrow(/past its 4 MB cap/);
     expect(await shell(t.ws, "rm f*; echo cleared", { workspaceLimits: limits })).toBe("cleared\n");
     expect((await tools.execute({ name: "write", input: { path: "note.md", content: "x" } }, new AbortController().signal)).file?.path).toBe("note.md");
+  });
+  it("files whose names are not UTF-8 count against the cap", async () => {
+    const t = setup();
+    const limits = { bytes: 4 * 1024 * 1024, entries: 1000 };
+    const filling = "for i in $(seq 1 60); do head -c 512K /dev/zero > \"$(printf 'f\\377')$i\"; sleep 0.05; done";
+    expect(await outcome(shell(t.ws, filling, { workspaceLimits: limits }))).toMatch(/^Shell was stopped: the workspace holds (more than )?\d+ MB, past its cap of 4 MB/);
+    expect((await workspaceUsage(t.ws)).bytes).toBeLessThan(limits.bytes + 3 * 1024 * 1024);
+  });
+  // why: a per-file size limit misses these two; with a 200 ms poll each passed a 64 MB cap by 80 to 930 MB.
+  const MiB = 1024 * 1024;
+  const fastFill = async (command: string) => {
+    const t = setup();
+    const limits = { bytes: 64 * MiB, entries: 100_000 };
+    expect(await outcome(shell(t.ws, command, { workspaceLimits: limits }))).toMatch(/^Shell was stopped: the workspace holds (more than )?\d+ MB, past its cap of 64 MB\. Remove files with rm/);
+    return (await workspaceUsage(t.ws)).bytes - limits.bytes;
+  };
+  it("four writers making small files as fast as they can stop close to the cap", async () => {
+    const small = "for j in 1 2 3 4; do (i=0; while :; do head -c 65536 /dev/zero > f$j-$i || exit 1; i=$((i+1)); done) & done; wait";
+    expect(await fastFill(small)).toBeLessThan(CAP_OVERSHOOT_TEST_MiB.smallFiles * MiB);
+  });
+  it("four writers making 1 MB files as fast as they can stop close to the cap", async () => {
+    const large = "for j in 1 2 3 4; do (i=0; while :; do head -c 1048576 /dev/zero > f$j-$i || exit 1; i=$((i+1)); done) & done; wait";
+    expect(await fastFill(large)).toBeLessThan(CAP_OVERSHOOT_TEST_MiB.oneMegFiles * MiB);
   });
   it("a fork bomb stays under the task cap, dies at the time limit and leaves nothing running", async () => {
     const t = setup();

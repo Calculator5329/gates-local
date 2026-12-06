@@ -60,8 +60,9 @@ The size cap is 512 MiB or 10,000 files and folders, each counted at its
 allocated size. It is a soft cap because a real one needs root (a loop
 device or a quota), and a tmpfs copied in and out would lose the work on a
 timeout. Write and edit check the total before writing. The shell gets
-`ulimit -f` set to the room left, so one file cannot pass it; a walk every
-200 ms stops the scope when many files do; a walk after the call reports an
+`ulimit -f` set to the room left, so one file cannot pass it; a running
+count kept from inotify events (`sandbox/tally.ts`) stops the scope when
+many files do, with a walk every 200 ms as backstop; a walk after the call reports an
 overshoot, and the next call gets no room, so the model can only remove
 files. A fork bomb meets `TasksMax=64` and the time limit.
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
-import { chmod, lstat, mkdir, open, opendir, realpath, rename, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readdir, realpath, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import { containsPath, EITHER_SEPARATOR, leavesByText, samePath, shownFsError } from "./paths.ts";
 import type { FileRef, ToolResult } from "./types.ts";
@@ -14,12 +14,29 @@ export interface WorkspaceLimits { bytes: number; entries: number }
 export const WORKSPACE_LIMITS: WorkspaceLimits = { bytes: 512 * 1024 * 1024, entries: 10_000 };
 
 /**
- * What the workspace holds. `linkedOut`: every workspace name, relative, of a regular file that
- * also has a hard link outside the workspace. `over`: the walk stopped past a limit.
+ * A workspace-relative name kept as its raw bytes, one character per byte (latin1), with `/`
+ * between parts. A shell can make names that are not UTF-8; read as UTF-8 they would open
+ * nothing and escape the count, so every walk and watch of the workspace goes by bytes.
  */
-export interface WorkspaceUsage { bytes: number; entries: number; linkedOut: string[]; over: boolean }
+export type ByteName = string;
+/** The host path of `relative` under `root`, as bytes for the fs calls. */
+export const bytePath = (root: string, relative: ByteName): Buffer =>
+  Buffer.concat([Buffer.from(root), Buffer.from(relative === "" ? "" : `/${relative}`, "latin1")]);
+/** A ByteName as the model and the person read it. */
+export const shownName = (relative: ByteName): string => Buffer.from(relative, "latin1").toString("utf8");
+/** `name` (a Dirent or watch name read as a Buffer) inside `folder`. */
+export const childName = (folder: ByteName, name: Buffer): ByteName =>
+  folder === "" ? name.toString("latin1") : `${folder}/${name.toString("latin1")}`;
 
-const entryBytes = (info: Stats) => Math.max(info.size, (info.blocks ?? 0) * 512);
+/**
+ * What the workspace holds. `linkedOut`: every workspace name, relative, of a regular file that
+ * also has a hard link outside the workspace. `over`: the walk stopped past a limit, so the
+ * counts are only what it saw by then.
+ */
+export interface WorkspaceUsage { bytes: number; entries: number; linkedOut: ByteName[]; over: boolean }
+
+/** What one entry counts toward the cap. */
+export const entryBytes = (info: Stats) => Math.max(info.size, (info.blocks ?? 0) * 512);
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const OWNER_ALL = 0o700;
 
@@ -37,29 +54,29 @@ export async function workspaceUsage(root: string, stopPast?: WorkspaceLimits, o
   let bytes = 0;
   let entries = 0;
   const links = new Map<string, { nlink: number; names: string[] }>();
-  const folders = [""];
+  const folders: ByteName[] = [""];
   const past = () => stopPast !== undefined && (bytes > stopPast.bytes || entries > stopPast.entries);
-  const reopen = async (at: string, mode: number) => {
+  const reopen = async (at: Buffer, mode: number) => {
     if (options.repair && (mode & OWNER_ALL) !== OWNER_ALL) await chmod(at, (mode & 0o7777) | OWNER_ALL);
   };
-  if (options.repair) await reopen(root, (await lstat(root)).mode);
+  if (options.repair) await reopen(bytePath(root, ""), (await lstat(root)).mode);
   for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
-    let dir;
-    try { dir = await opendir(path.join(root, folder)); } catch (e) {
+    let names: Buffer[];
+    try { names = await readdir(bytePath(root, folder), { encoding: "buffer" }); } catch (e) {
       if (isGone(e)) continue;
       throw e;
     }
-    for await (const entry of dir) {
-      const relative = folder === "" ? entry.name : `${folder}/${entry.name}`;
+    for (const name of names) {
+      const relative = childName(folder, name);
       let info: Stats;
-      try { info = await lstat(path.join(root, relative)); } catch (e) {
+      try { info = await lstat(bytePath(root, relative)); } catch (e) {
         if (isGone(e)) continue;
         throw e;
       }
       entries++;
       bytes += entryBytes(info);
       if (info.isDirectory()) {
-        await reopen(path.join(root, relative), info.mode);
+        await reopen(bytePath(root, relative), info.mode);
         folders.push(relative);
       } else if (info.isFile() && info.nlink > 1) {
         const key = `${info.dev}:${info.ino}`;
@@ -67,7 +84,6 @@ export async function workspaceUsage(root: string, stopPast?: WorkspaceLimits, o
         if (known) known.names.push(relative);
         else links.set(key, { nlink: info.nlink, names: [relative] });
       }
-      // why: leaving a for-await closes the handle; closing it here too would throw.
       if (past()) return { bytes, entries, linkedOut: [], over: true };
     }
   }
@@ -157,8 +173,9 @@ async function resolveInside(root: string, parts: readonly string[], create: boo
 }
 
 // why: renaming a new file over the name never writes through whatever the old name pointed at.
-async function replaceFile(folder: string, target: string, data: Buffer, mode: number, shown: string): Promise<void> {
-  const temp = path.join(folder, `.gates-${randomUUID()}.tmp`);
+async function replaceFile(folder: string | Buffer, target: string | Buffer, data: Buffer, mode: number, shown: string): Promise<void> {
+  const tempName = `.gates-${randomUUID()}.tmp`;
+  const temp = typeof folder === "string" ? path.join(folder, tempName) : Buffer.concat([folder, Buffer.from(`/${tempName}`)]);
   try {
     const handle = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, mode);
     try { await handle.writeFile(data); } finally { await handle.close(); }
@@ -248,12 +265,13 @@ export async function editWorkspaceFile(ws: WorkspaceTarget, input: Record<strin
  */
 export async function detachOutsideLinks(root: string, usage: WorkspaceUsage): Promise<void> {
   for (const relative of usage.linkedOut) {
-    const target = path.join(root, ...relative.split("/"));
+    const target = bytePath(root, relative);
     const handle = await open(target, constants.O_RDONLY | NOFOLLOW).catch(() => undefined);
     if (!handle) continue;
     let data: Buffer;
     let mode: number;
     try { mode = (await handle.stat()).mode & 0o777; data = await handle.readFile(); } finally { await handle.close(); }
-    await replaceFile(path.dirname(target), target, data, mode, relative);
+    const slash = relative.lastIndexOf("/");
+    await replaceFile(bytePath(root, slash < 0 ? "" : relative.slice(0, slash)), target, data, mode, shownName(relative));
   }
 }

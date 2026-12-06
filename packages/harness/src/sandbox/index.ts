@@ -8,6 +8,7 @@ import { canonicalPathSync } from "../paths.ts";
 import type { LibraryEntry } from "../types.ts";
 import { detachOutsideLinks, sizeWords, WORKSPACE_LIMITS, WORKSPACE_MOUNT, workspaceUsage, type WorkspaceLimits } from "../workspace.ts";
 import { isSeccompArch, lockFilter, type SeccompArch } from "./seccomp.ts";
+import { isOver, WorkspaceTally, type WorkspaceCount } from "./tally.ts";
 
 const BWRAP = "/usr/bin/bwrap";
 const SQLITE = "/usr/bin/sqlite3";
@@ -249,9 +250,10 @@ function killScope(pid: number | undefined, unit: string): void {
  * `workspace`: the chat's workspace folder (canonical, existing), bound read-write at
  * /workspace as the working directory. The shell may then write files no larger than the room
  * left under `workspaceLimits` (WORKSPACE_LIMITS when absent), and is stopped if the workspace
- * passes the cap, or cannot be measured, while it runs. The cap is kept by measuring every
- * WORKSPACE_WATCH_MS, so a fast writer can pass it by what it writes in that time (decisions.md
- * gives the measured overshoot). Without it the working directory is /library and nothing but
+ * passes the cap, or cannot be measured, while it runs. The cap is kept by a WorkspaceTally fed
+ * by file-change events, confirmed by a full recount, with a walk every WORKSPACE_WATCH_MS as the
+ * backstop. It is still a soft cap: writes already under way when the scope is killed still land
+ * (decisions.md gives the measured overshoot). Without it the working directory is /library and nothing but
  * /tmp is writable. The call settles only once its scope holds no process.
  */
 export interface SandboxInput {
@@ -266,8 +268,13 @@ export interface SandboxInput {
   launcher?: string;
 }
 
-const overCap = (limits: WorkspaceLimits) =>
-  `the workspace passed its cap of ${sizeWords(limits.bytes)} or ${limits.entries} files and folders. Remove files before writing more.`;
+const ROOM_HINT = "Remove files with rm before writing more; du -sh /workspace/* shows what takes the room.";
+const overCap = (limits: WorkspaceLimits, count: WorkspaceCount, countStoppedEarly = false) => {
+  const atLeast = countStoppedEarly ? "more than " : "";
+  return count.entries > limits.entries
+    ? `the workspace holds ${atLeast}${count.entries} files and folders, past its cap of ${limits.entries}. ${ROOM_HINT}`
+    : `the workspace holds ${atLeast}${sizeWords(count.bytes)}, past its cap of ${sizeWords(limits.bytes)}. ${ROOM_HINT}`;
+};
 // why: a walk that fails cannot show the cap was kept, so the call fails instead of passing.
 const UNMEASURED = "the workspace could not be measured, so its cap could not be kept. Folders made unreadable are opened again before the next call.";
 
@@ -320,7 +327,11 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
   input.signal?.throwIfAborted();
   const args = bwrapArgs(binds, launch(input.command, roomKiB), workspace);
   const unit = `gates-shell-${randomUUID()}`;
-  input.beforeLaunch?.();
+  // why: counted and watched before launch, so the command's first write is already heard.
+  let onTallyOver: (() => void) | undefined;
+  const tally = workspace === undefined ? undefined : new WorkspaceTally(workspace, limits, () => onTallyOver?.());
+  tally?.recount();
+  try { input.beforeLaunch?.(); } catch (e) { tally?.close(); throw e; }
   return new Promise((resolve, reject) => {
     const child = spawnScoped(input.launcher ?? systemdRun(),[...cappedScopeArgs(unit), bwrap(), ...args], writtenFds(probe.arch), 1);
     let started = false;
@@ -338,8 +349,14 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
     const abort = () => stop(new Error("Shell cancelled"));
     input.signal?.addEventListener("abort", abort, { once: true });
     if (input.signal?.aborted) abort();
-    // why: ulimit caps one file at the room left; many files at once are caught by this watch.
     const ended = () => !running;
+    // why: the tally's running count only triggers; a full recount decides before a kill.
+    onTallyOver = () => {
+      if (ended() || failure !== undefined || tally === undefined) return;
+      const count = tally.recount();
+      if (isOver(count, limits)) stop(new Error(`Shell was stopped: ${overCap(limits, count)}`));
+    };
+    // why: the timed walk covers what the tally can miss, and a folder made unreadable.
     const watch = async (folder: string) => {
       for (;;) {
         await new Promise(wake => setTimeout(wake, WORKSPACE_WATCH_MS));
@@ -350,7 +367,7 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
           return;
         }
         if (ended()) return;
-        if (now.over) { stop(new Error(`Shell was stopped: ${overCap(limits)}`)); return; }
+        if (now.over) { stop(new Error(`Shell was stopped: ${overCap(limits, now, true)}`)); return; }
       }
     };
     if (workspace !== undefined) void watch(workspace);
@@ -360,7 +377,7 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
       else chunks.push(chunk);
     };
     child.stdout!.on("data", data); child.stderr!.on("data", data);
-    const cleanup = () => { running = false; clearTimeout(timer); input.signal?.removeEventListener("abort", abort); };
+    const cleanup = () => { running = false; tally?.close(); clearTimeout(timer); input.signal?.removeEventListener("abort", abort); };
     child.on("error", e => { cleanup(); reject(setupFailure(input.sources, e.message, workspace)); });
     child.on("close", (code, signal) => {
       cleanup();
@@ -376,7 +393,7 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
       else if (workspace === undefined) resolve(output);
       // why: files written faster than the watch looks are caught here, and the next call gets no room.
       else void workspaceUsage(workspace, limits).then(
-        now => now.over ? reject(new Error(`Shell finished, but ${overCap(limits)}\n${output}`)) : resolve(output),
+        now => now.over ? reject(new Error(`Shell finished, but ${overCap(limits, now, true)}\n${output}`)) : resolve(output),
         () => reject(new Error(`Shell finished, but ${UNMEASURED}\n${output}`)));
     };
   });
