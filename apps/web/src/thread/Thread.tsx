@@ -717,6 +717,12 @@ const SavedReply = memo(function SavedReply({ msg, last, thread, times, origin, 
 
 const readsThread = (m: Message) => m.imageJob !== undefined || (m.tools ?? NO_TOOLS).some(t => t.name === "image" && t.state === "done");
 
+// why: an unnumbered (rev 0) record is a send pressed in this window, starting or queued
+function sentHere(s: State, threadId: string): string | null {
+  for (const r of s.replies.values()) if (r.rev === 0 && r.threadId === threadId && (r.stage === "starting" || r.stage === "queued")) return r.id;
+  return null;
+}
+
 const LONG_THREAD = 50;
 // why: 40 turns of about 70 px fill 1.7 screens of a 1,600 px window, leaving one to scroll
 const FIRST_TURNS = 40;
@@ -837,6 +843,17 @@ export function Timeline({ threadId }: { threadId: string }) {
     }
     note();
   });
+
+  const sent = useStore((s) => sentHere(s, threadId));
+  // oxlint-disable-next-line gates/effect-needs-reason -- the reader's own send puts the view at its end before paint, and the end is followed from there
+  useLayoutEffect(() => {
+    const el = tl.current;
+    if (sent === null || el === null) return;
+    el.scrollTop = el.scrollHeight;
+    own.current = el.scrollTop;
+    stick.current = true;
+    note();
+  }, [sent, note]);
 
   // oxlint-disable-next-line gates/effect-needs-reason -- the whole window in the DOM lets find-in-page and select-all see every turn; each committed slice schedules the next in the browser's idle time until the window is mounted
   useEffect(() => (first === null || skip <= floorAt ? undefined : whenIdle((timeLeft) => {

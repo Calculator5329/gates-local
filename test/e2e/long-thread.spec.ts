@@ -4,10 +4,10 @@
 // the reader is looking at stays put while idle slices mount the rest of the
 // window above it, and the page holds only that window (chat row 40) until the
 // reader presses Load earlier, which adds the window before it and moves
-// nothing in view. A probe in the page samples after each slice and in the
-// frame after it, and asks for no other frames, so the backfill runs at the
-// browser's own pace.
-import { expect, test, waitReady } from "./fixtures.ts";
+// nothing in view. A send from the top then brings the chat to its end. A probe
+// in the page samples after each slice and in the frame after it, and asks for
+// no other frames, so the backfill runs at the browser's own pace.
+import { expect, sendMessage, stack, test, waitReady } from "./fixtures.ts";
 import { holds } from "./waits.ts";
 
 const TURNS = 2000;
@@ -173,4 +173,16 @@ test("a 2,000-message thread opens at its end as a window, keeps the turn in vie
   await page.screenshot({ path: test.info().outputPath("row40-after-load-earlier.png") });
   await tl.evaluate((n) => { n.scrollTop = 0; });
   await page.screenshot({ path: test.info().outputPath("row40-button.png") });
+
+  // The coordinator's pick, awaiting the owner (docs/decisions.md 2026-12-07): a send from far up
+  // brings the chat to its end, and the new message and its reply are in view there. The reply
+  // comes with no pause between words, so the step costs well under a second.
+  await stack.scenario("models", { tokenDelayMs: 0 });
+  await sendMessage(page, "One more question");
+  await expect(turns).toHaveCount(2 * WINDOW + 2);
+  await expect(turns.nth(-2)).toContainText("One more question");
+  await expect(turns.last()).toHaveClass(/\bdone\b/);
+  await expect(turns.nth(-2)).toBeInViewport();
+  await expect(turns.last()).toBeInViewport();
+  expect(await tl.evaluate((n) => n.scrollHeight - n.scrollTop - n.clientHeight), "the view is at the end").toBeLessThan(2);
 });
