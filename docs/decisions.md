@@ -403,9 +403,10 @@ picks followed:
   file's ending. The pop-up draws the same bytes.
 - **When a drawn file is read.** When its box comes near the screen, at each finished step
   of a running reply, and when a reply ends. Not when a reply starts: nothing has changed
-  then, and that read met the reply's first call and was refused. The window asks for one
-  file at a time, because the server refuses a chat's file while it is reading another, so
-  two drawn files in one chat used to refuse each other at every step.
+  then, and that read met the reply's first call and was refused. The window asked for one
+  file at a time, because the server refused a chat's file while it was reading another, so
+  two drawn files in one chat used to refuse each other at every step (since 2026-12-07 the
+  server lines reads up itself: see the addition below).
 - **Not changed.** Markdown, PDF and text files keep the one-row card and the pop-up.
   Files the person attached are untouched. A picture from the image engine keeps its own
   card.
@@ -445,6 +446,39 @@ script that loads saved items on its first line stopped there.
   null; `window.open` answers null; a download link does nothing; `document.cookie` and
   `indexedDB` throw; `navigator.clipboard.writeText` is refused when called without a
   click (with a click it was not probed).
+
+**Added 2026-12-07 · a read waits behind another read; only a call makes it busy.** On a
+busy test machine a drawn page or picture sometimes said it could not be opened, or never
+appeared, for a file that was there. The server answered busy whenever anything was in the
+chat's call queue, and a read is in that queue itself until its file handle is closed. The
+window asked for the next file the moment the last one's bytes arrived, which on a slow
+server is before that read had left the queue, so reads refused each other with no call
+running. The refusal also carried no cross-origin header, so the window saw a failed
+request, not a busy one, and said the file could not be opened.
+
+- **What changed.** The server counts the reads it has put in a reply's queue, and answers
+  busy only when the queue holds more than those reads: a `write`, `edit` or `shell` call
+  running or waiting. Reads asked for at once all join the queue and go out one after the
+  other. A call that starts during a read still waits for it, and a read while a call runs
+  or waits is still answered busy and reads nothing, so the reason above (no check and open
+  while a call can change the folder) holds unchanged.
+- **The window asks when it needs to.** It no longer holds each request until the one
+  before has arrived; the server lines reads up.
+- **Busy and gone are told apart.** The busy (409) and missing (404) answers carry the same
+  cross-origin header the file does. A busy answer keeps what is drawn; a missing file says
+  it could not be opened.
+- **A busy box is never left empty.** Busy now means a call is running or waiting. That
+  call's end is a finished step, or the reply's end, and the reply ends only once its queue
+  is empty, so the window always reads again after a busy answer. No retry timer.
+- **"Near the screen" is measured against the chat.** The box asks for its file only once it
+  is within 600 px of the visible chat. It measured that against the window with the
+  observer's `scrollMargin`, and in the app's layout Chromium reported a box 30 px under
+  the chat's lower edge as not near, so a page or picture that opened just below the
+  visible part of a reply was never read until someone scrolled. The box now measures
+  against the chat's own scrolling list, which saw the same box as near in the same run.
+- **Not changed.** A read while a call runs is still a refused request, which the browser
+  logs as an error. In the normal flow (a call ends, the window reads, the model writes
+  words) no call is running when the window asks.
 
 ## 2026-11-20 · Usage is day bars, speed a range in the table
 

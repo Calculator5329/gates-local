@@ -157,8 +157,8 @@ export function createTools(deps: ToolsDeps) {
 export interface ToolQueue {
   run<T>(work: () => Promise<T>): Promise<T>;
   idle(): Promise<void>;
-  // why: callers await idle only while pending, so a reply with no workspace call ends at once
-  pending(): boolean;
+  // why: calls and file reads queued or running, counted, so a read tells a read from a call
+  pending(): number;
 }
 
 export function createToolQueue(): ToolQueue {
@@ -172,7 +172,7 @@ export function createToolQueue(): ToolQueue {
       return next;
     },
     idle: () => tail,
-    pending: () => inFlight > 0,
+    pending: () => inFlight,
   };
 }
 
