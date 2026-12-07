@@ -9,7 +9,7 @@ never shows a whisper stop, start or restart.
 
 *2026-12-06, left over from the HTML file drawn in the reply:*
 
-- [ ] <!-- workspace:id=work:8c153bc2-2d0f-52c7-9436-f79b78132c38 --> An HTML file shows under its card as soon as its write step finishes, not only when the reply ends (the owner's pick, 2026-12-06: "drawn as soon as the file is written"). Today the server refuses a chat's files while its reply runs.
+- [x] <!-- workspace:id=work:8c153bc2-2d0f-52c7-9436-f79b78132c38 --> An HTML file shows under its card as soon as its write step finishes, not only when the reply ends (the owner's pick, 2026-12-06: "drawn as soon as the file is written"). Done 2026-12-06 (c27d2a9b): a file read takes one turn in the reply's own tool queue, so it is refused only while a write, edit or shell call runs.
       *Accept:* a browser check with a held reply: the page is drawn while the reply is still running, and is read again when it ends.
 - [ ] <!-- workspace:id=work:b1711ba2-dabd-561c-83e8-2fe3529fc343 --> A file card's first read that is refused at reply end is tried again, instead of "could not be opened" until the next reply.
       *Accept:* a test that refuses the first read and sees the page drawn without a new reply.
