@@ -7,6 +7,17 @@ never shows a whisper stop, start or restart.
 
 ## Now: slice 1, desktop chat and models
 
+*2026-12-06, seen in the first capability clips (chart a spreadsheet on real models):*
+
+- [ ] <!-- workspace:id=work:718b408b-c18f-55c9-ae0c-d7d10b527310 --> A reply that made a chart with the shell does not end with the image-generation hint, say it cannot show the picture, or repeat the file's name as a bare link above its card. The model reads "give me the picture" as a request to generate an image and repeats the image-off line.
+      *Accept:* a lab of real runs with the plain sentence on two models, with the outputs kept; none ends with the hint or a bare file link.
+- [ ] <!-- workspace:id=work:09a4f8ee-1101-552a-bb34-842c3775c216 --> While a model loads, the live line says what it is waiting for instead of only "Waiting" (seen for 6 to 15 s).
+      *Accept:* a browser check with a held load reads the model's name and "loading" on the live line.
+- [ ] <!-- workspace:id=work:7103bec0-3e1e-5a0d-9953-cea02ae1c5b0 --> A reply's time line agrees with the wait the person had from Send, or says what it leaves out (seen: "13.7 s" on a reply that took 29.4 s with a model load).
+      *Accept:* a test with a held load where the line's total is the time from Send to done.
+- [ ] <!-- workspace:id=work:b1083bdd-1251-50bf-bad0-7da9324ffa7f --> An HTML code block a small model typed in a reply opened the side Page panel by itself with a broken picture. Find out whether the panel should open unasked, and stop it if not.
+      *Accept:* a browser check: a reply with an HTML code block leaves the side panel closed until the person opens it.
+
 *2026-12-06, left over from the HTML file drawn in the reply:*
 
 - [x] <!-- workspace:id=work:8c153bc2-2d0f-52c7-9436-f79b78132c38 --> An HTML file shows under its card as soon as its write step finishes, not only when the reply ends (the owner's pick, 2026-12-06: "drawn as soon as the file is written"). Done 2026-12-06 (c27d2a9b): a file read takes one turn in the reply's own tool queue, so it is refused only while a write, edit or shell call runs.
