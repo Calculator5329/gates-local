@@ -1,5 +1,20 @@
 # Decisions
 
+## 2026-12-07 · Sending a message brings the chat to its end
+
+**Decided (the coordinator's pick; waits on the owner):**
+
+- A message sent from this window's composer brings the chat to its end, wherever the reader
+  was, and the view follows the new reply from there. Before, the view stayed where it was when
+  the reader had scrolled up (or a click on a picture had moved it up), so the message and its
+  reply landed below the screen and a page the reply made was too far down to be read.
+- Nothing else changes: a reader who scrolls up during the reply is left where they are, the
+  120 px rule and the stricter rule after opening or closing something still hold, and a reply
+  that starts with no send from this window (another window's send, a queued message going
+  next, a retry) moves nothing.
+- The window knows its own send as a record the server has not numbered yet (`rev` 0); every
+  record the server sends is numbered from 1.
+
 ## 2026-12-06 · Attached files are in the shell's workspace, read-only; the card note goes
 
 **Decided:**

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-07: sending a message brings the chat to its end
+
+- Chat: if you had scrolled up in a chat, or clicked a picture (which moves the view up), and then sent a message, the chat stayed where it was. Your message and the reply landed below the screen, and a page or picture the reply made was too far down to be read and drawn. The view followed new content only while it was already within 120 px of the end, and a send did not bring it back.
+- Now a message you send from the composer brings the chat to its end, and the view follows the reply from there. Scrolling up during the reply still leaves you where you are, and a reply you did not send from this window (another window, a queued message going next, a retry) moves nothing. This is the coordinator's pick and waits on the owner ([decision](decisions.md)).
+- Tests: a window test sends from 2,000 px up and sees the view at the end and following the reply, and sees a record from another window move nothing (watched failing on the old code). The long-thread journey now sends from the top of a 2,000-message chat and sees the message and its reply in view at the end (watched failing on the old build; the step adds about 0.8 s). The file journey, 10 runs each on a 12-core test machine: free, red 1 before and 0 after; held to one core, red 7 before and 8 after. On one core the earlier reply is still running when the journey sends the early page, so that send is queued, and a queued send still moves nothing; the step fails there with the view still above it. Whether a queued send should bring the chat to its end waits on the owner.
+
 ## 2026-12-07: a file a reply made is drawn on a slow machine too
 
 - Chat: on a slow or busy machine a page or picture a reply made sometimes said "This file could not be opened" though the file was there, or never appeared, and the window's console logged a blocked request. The server answered busy whenever its queue for the chat held anything, and a file read sits in that queue itself until its file is closed. The window asked for the next file the moment the last one's bytes arrived, which on a slow server is before that read had left the queue, so two reads refused each other with no call running. The busy answer also had no cross-origin header, so the window saw a failed request and said the file could not be opened.

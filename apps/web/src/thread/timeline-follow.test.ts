@@ -1,6 +1,6 @@
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
-import type { Message } from "@gates-local/contracts";
+import type { Message, Reply } from "@gates-local/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { LiveTurn } from "../lib/store/store.ts";
 import { FakeDocument, FakeElement, FakeIFrame, type FakeNode } from "../../test/fake-dom.ts";
@@ -174,6 +174,9 @@ const toggle = (disclosure: FakeElement, at: number) => {
   fire(one(".col"), "click", { target: disclosure });
 };
 const viewTop = (el: FakeElement) => el.getBoundingClientRect().top;
+/** A send's record: rev 0 is one pressed in this window, a higher rev came from the server. */
+const sent = (threadId: string, rev: number): Reply =>
+  ({ id: `send-${rev}`, threadId, rev, messageId: `asked-${rev}`, text: "Next", at: 1, stage: "starting", attempt: 1, startedAt: 1 });
 
 describe("following the end", () => {
   it("follows new content while the reader is less than 120 px from the end, and stays put from 120 px up", () => {
@@ -205,6 +208,18 @@ describe("following the end", () => {
     frame();
     grows(tl, 300);
     expect(fromEnd(tl), "at the end itself the page follows").toBe(0);
+  });
+
+  it("a send from this window brings the page to the end from far up, and the page follows the reply from there; a send from another window moves nothing", () => {
+    open("sends", finished("sends"));
+    const tl = view(1000, 5000);
+    readerAt(tl, 2000);
+    act(() => store.setState({ replies: new Map([["send-3", sent("sends", 3)]]) }));
+    expect(fromEnd(tl), "a record the server numbered came from another window").toBe(2000);
+    act(() => store.setState({ replies: new Map([["send-0", sent("sends", 0)]]) }));
+    expect(fromEnd(tl), "the send pressed here: the page is at the end").toBe(0);
+    grows(tl, 300);
+    expect(fromEnd(tl), "the reply growing below is followed").toBe(0);
   });
 
   it("a disclosure opened in a reply still being written keeps the page following near the end", () => {
