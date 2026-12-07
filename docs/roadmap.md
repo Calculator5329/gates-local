@@ -7,6 +7,19 @@ never shows a whisper stop, start or restart.
 
 ## Now: slice 1, desktop chat and models
 
+*2026-12-06, left over from the file bar (90a65f48) and its landing:*
+
+- [ ] <!-- workspace:id=work:26880d0b-6e27-5e3c-ae23-a58c93f597e9 --> A file request the server refuses as busy or missing (409, 404) reaches the window as that answer. Today those answers carry no cross-origin header, so the window sees a failed request and cannot tell "busy, try again" from "gone". Fix in `apps/server/src/chat/workspace-files.ts`.
+      *Accept:* a server test reads the header on a 409 and a 404; the window's busy path is reached in a browser step.
+- [ ] <!-- workspace:id=work:febe3273-5d8b-512a-a2f5-8294406e6bd0 --> Two reads of one chat's files at the same moment both succeed. Today the server refuses the second, and the window works around it by asking for one file at a time.
+      *Accept:* a server test with two reads in flight, both answered; the window's one-at-a-time queue is then removed or kept with a stated reason.
+- [ ] <!-- workspace:id=work:86dc4935-33ed-5a08-9c58-c427baaa5e4c --> A drawn picture is not downloaded again in full at every finished step of a long reply when the file has not changed.
+      *Accept:* a test with a picture and three later steps counts one full read.
+- [ ] <!-- workspace:id=work:09106714-9228-5e0f-a4c7-ced17c307faf --> The files journey fits its time budget (13.2 s against 10 s after the bar and picture steps were added).
+      *Accept:* the journey's own budget check passes on the test machine, by trimming or splitting steps.
+- [ ] <!-- workspace:id=work:abaeaaed-65d0-5767-add6-55ca7388a695 --> The performance comparison is run once on a runner held to some cores, now that the limited box picks its cores from the runner's own (3524a88d changed the box, the helper cores and the app's pin; only the unit test was run under a hold).
+      *Accept:* one `perf:compare` under a core hold finishes, and its record names the cores used.
+
 *2026-12-06, seen in the first capability clips (chart a spreadsheet on real models):*
 
 - [ ] <!-- workspace:id=work:718b408b-c18f-55c9-ae0c-d7d10b527310 --> A reply that made a chart with the shell does not end with the image-generation hint, say it cannot show the picture, or repeat the file's name as a bare link above its card. The model reads "give me the picture" as a request to generate an image and repeats the image-off line.
