@@ -86,7 +86,7 @@ describe("the live line says the server's record (decisions 1, 2, 33)", () => {
     expect(says(await live(9000, loading))).toBe("Loading into GPU memory…");
   });
 
-  it("counts thinking and tool time, grows between pushes, and holds still while it writes", async () => {
+  it("counts thinking and tool time, grows between pushes, and shows no seconds while it writes", async () => {
     // loads 0-4 s, thinks 4-6 s, a call 6-9 s, thinks 9-10 s, writes from 10 s
     const thinking = play(sent(), [push(4000, { stage: "thinking", readyAt: 4000 }), [4100, { type: "thinking", text: "Look." }]]);
     // layout B: the seconds' slot comes with the clock, at 0 s, and the words follow it
@@ -95,8 +95,10 @@ describe("the live line says the server's record (decisions 1, 2, 33)", () => {
     const calling = play(thinking, [push(6000, { stage: "tool", readyAt: 4000, workMs: 2000 }), [6000, { type: "tool", step: step("a", "running") }]]);
     expect(says(await live(8000, calling))).toBe("4 s Searching your library");
     const writing = play(calling, [[9000, { type: "tool", step: step("a", "done", 3000) }], push(9000, { stage: "thinking", readyAt: 4000, workMs: 5000 }), push(10_000, { stage: "writing", readyAt: 4000, workMs: 6000, firstTokenAt: 10_000 }), [10_000, { type: "delta", text: "The" }]]);
-    expect(says(await live(10_000, writing))).toBe("6 s Writing");
-    expect(says(await live(40_000, writing)), "the writing is not work").toBe("6 s Writing");
+    // the owner, 2026-12-06: "1 s" held beside Writing read as a frozen clock, so the seconds show only while they grow
+    expect(says(await live(10_000, writing))).toBe("Writing");
+    expect(lineOf(await live(10_000, writing))).not.toContain('class="lv-t"');
+    expect(says(await live(40_000, writing)), "the writing is not work").toBe("Writing");
   });
 
   it("a reply that goes straight to writing has no work to time: the dot and Writing, no seconds, for the whole reply", async () => {
@@ -110,13 +112,13 @@ describe("the live line says the server's record (decisions 1, 2, 33)", () => {
     expect(says(await live(7000, cold))).toBe("Writing");
   });
 
-  it("a reply that writes, then calls a tool, gains its seconds once, at the call, and keeps them", async () => {
+  it("a reply that writes, then calls a tool, shows its seconds during the call and not when it writes again", async () => {
     const wrote = play(sent(), [push(0, { stage: "writing", readyAt: 0, firstTokenAt: 0 }), [0, { type: "delta", text: "Let me look." }]]);
     expect(says(await live(2000, wrote))).toBe("Writing");
     const calling = play(wrote, [push(2000, { stage: "tool", readyAt: 0, firstTokenAt: 0 }), [2000, { type: "tool", step: step("a", "running") }]]);
     expect(says(await live(3000, calling))).toBe("1 s Searching your library");
     const after = play(calling, [[4000, { type: "tool", step: step("a", "done", 2000) }], push(4000, { stage: "writing", readyAt: 0, firstTokenAt: 0, workMs: 2000, toolMs: 2000, callsAt: { a: 2000 } }), [4000, { type: "delta", text: " Found it." }]]);
-    expect(says(await live(9000, after))).toBe("2 s Writing");
+    expect(says(await live(9000, after))).toBe("Writing");
   });
 
   it("a window that opened mid-reply has the same number as the one that sent it", async () => {

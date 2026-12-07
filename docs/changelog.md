@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-06: no held seconds beside Writing
+
+- Chat: a model that thought for a second and then wrote a long reply showed "1 s Writing" for the whole reply. The seconds are the thinking and tool time, which stop when the writing starts, so the number sat still beside a live word and read as a frozen clock. The live line now shows seconds only while they count (Thinking, a running tool call); while the reply is written it says "Writing" alone. The finished line still says how long the model thought.
+
 ## 2026-12-06: a script opens an attached file by its own name, and the card note stays out of replies
 
 - Chat: a model asked to chart an attached `sales.csv` wrote `pd.read_csv("sales.csv")`, which failed (the file was only at `/library/<id>`), so the reply showed a red step, then a step where the model copied the file by hand, and a card for that copy as if the model had made it. Each attached file is now in the shell's `/workspace` under its own name, read-only, for every command. It is never copied there, so it shows no card and does not count toward the workspace's size. Writing to that name fails in the shell, and the write and edit tools refuse it, so the person's file is never changed; two files with one name are `sales.csv` and `sales-2.csv`, and the attached file's line tells the model which.

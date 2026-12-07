@@ -163,9 +163,8 @@ function LiveLine({ turn, tools }: { turn: LiveTurn; tools: readonly ToolStep[] 
   // why: Send gets its turn id at once, so the wait behind a picture keys on the unsaved question
   const imageBusy = useStore((s) => turn.userMessageId === undefined && s.imageStatus !== NA && s.imageStatus?.state === "busy");
   const t = Math.max(now, Date.now());
-  const r = turn.reply;
-  const clocked = stage === "thinking" || stage === "tool" || tools.length > 0 || turn.thinking !== ""
-    || (r !== undefined && (r.workMs > 0 || r.spans.length > 0 || Object.keys(r.callsAt).length > 0));
+  // why: held beside Writing, the seconds read as a frozen clock, so they show only while they grow
+  const clocked = stage === "thinking" || stage === "tool";
   const secs = clocked ? Math.floor((workMsAt(turn, t) ?? 0) / 1000) : 0;
   const words = stage === "loading" ? (cpu ? "Loading into memory…" : "Loading into GPU memory…")
     : stage === "thinking" ? "Thinking"
