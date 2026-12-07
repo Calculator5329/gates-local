@@ -7,6 +7,21 @@ never shows a whisper stop, start or restart.
 
 ## Now: slice 1, desktop chat and models
 
+*2026-12-07, seen on the first capability board (7f896892; 29 runs on two real models):*
+
+- [ ] <!-- workspace:id=work:198a0d3e-c33a-53a1-a3ff-277a6fcc0ef4 --> An app a model writes works where the chat draws it. Today a drawn page cannot submit a form and cannot use storage, so a budget app's Add button did nothing in 4 of 6 runs while the same files worked when opened by themselves.
+      *Accept:* a browser step types into a drawn page whose script uses a form's submit and `localStorage`, and the total changes; the page still cannot reach the network or the app.
+- [ ] <!-- workspace:id=work:7a129976-2068-5ded-a20b-1707d73e9fa3 --> A drawn page whose script or stylesheet was blocked says so instead of showing a blank box (seen: a chart page that loads its library from the web).
+      *Accept:* a drawn page that asks for an outside script shows one line naming what was blocked.
+- [ ] <!-- workspace:id=work:235b7c58-c5cf-5ab0-a023-da819a7092cf --> The model is told which files are already in the chat's folder, and the thread shows the folder when it holds something. Seen: with a script and its failing test in the folder, one model asked for the code 3 of 3 times.
+      *Accept:* a test where the first request of a chat with two files in its folder names them to the model; a browser step sees the folder mark.
+- [ ] <!-- workspace:id=work:d23ec53a-80d4-5021-beea-a1a80a1c730c --> A reply never shows a `file:///workspace/...` link; a path the model writes for a file in the chat's folder becomes that file's card or plain text.
+      *Accept:* a render test with such a link in the reply text.
+- [ ] <!-- workspace:id=work:af073871-ec64-56e2-aff7-e8eb4c211d72 --> Switching model mid-chat says what it is waiting for while the other model loads (it swapped with no word; it worked every time).
+      *Accept:* covered by the "Waiting" item below when the load is a switch.
+- [ ] <!-- workspace:id=work:c04d64ad-e286-5352-98d6-9f103b9c9ffd --> Capability board: record the picture row and the one missing switch run, then the model-files column (never run), and time a whole set from an empty folder with one command.
+      *Accept:* a board with all six rows on two models, and what the model list says for each file in the folder.
+
 *2026-12-06, left over from the file bar (90a65f48) and its landing:*
 
 - [ ] <!-- workspace:id=work:26880d0b-6e27-5e3c-ae23-a58c93f597e9 --> A file request the server refuses as busy or missing (409, 404) reaches the window as that answer. Today those answers carry no cross-origin header, so the window sees a failed request and cannot tell "busy, try again" from "gone". Fix in `apps/server/src/chat/workspace-files.ts`.
