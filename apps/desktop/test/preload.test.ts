@@ -18,6 +18,7 @@ const request = { version: "1.2.3" } as unknown as Parameters<GatesLocalBridge["
 const colors = { color: "#000", symbolColor: "#fff" };
 const file = { name: "report.md", bytes: new Uint8Array([35]) };
 const page = { name: "chart.pdf", url: "http://127.0.0.1:1/pages/0123456789abcdef0123456789abcdef" };
+const chatFile = { threadId: "t1", path: "pages/chart.html" };
 // One row per bridge method: how to call it, the channel and arguments main must receive.
 const rows: Record<Exclude<keyof GatesLocalBridge, "updateApprovalVersion" | "onState">, readonly [(b: GatesLocalBridge) => Promise<unknown>, string, readonly unknown[]]> = {
   syncTitleBar: [b => b.syncTitleBar(colors), IPC.titleBar, [colors]],
@@ -34,6 +35,7 @@ const rows: Record<Exclude<keyof GatesLocalBridge, "updateApprovalVersion" | "on
   showUpdate: [b => b.showUpdate("1.3.0"), IPC.showUpdate, ["1.3.0"]],
   saveFile: [b => b.saveFile(file), IPC.saveFile, [file]],
   savePdf: [b => b.savePdf(page), IPC.savePdf, [page]],
+  openChatFile: [b => b.openChatFile(chatFile), IPC.openChatFile, [chatFile]],
 };
 
 it("covers every method the bridge exposes", () => {

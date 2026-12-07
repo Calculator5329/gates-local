@@ -1,5 +1,9 @@
+import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { type FrameNavigation, type GuardedContents, guardNavigation, isPageFrame, type LinkDeps, openOutside, PAGE_WINDOW, type WindowOpen } from "../src/links.ts";
+import { chatHtmlFile, type FrameNavigation, type GuardedContents, guardNavigation, isPageFrame, type LinkDeps, openChatFile, openOutside, PAGE_WINDOW, type WindowOpen } from "../src/links.ts";
 
 const CLIENT = "gates-local://app";
 
@@ -150,6 +154,104 @@ describe("guardNavigation", () => {
     expect(r.open("file:///etc/passwd")).toEqual({ action: "deny" });
     expect(r.navigate("javascript:alert(1)")).toBe(true);
     expect(r.opened).toEqual([]);
+  });
+});
+
+/** A data folder with two chats: chat-a wrote a page, chat-b wrote nothing; one page sits outside both. */
+async function chats() {
+  const data = await realpath(await mkdtemp(path.join(tmpdir(), "gl-chat-file-")));
+  const mine = path.join(data, "workspaces", "chat-a");
+  await mkdir(path.join(mine, "pages"), { recursive: true });
+  await mkdir(path.join(data, "workspaces", "chat-b"), { recursive: true });
+  await writeFile(path.join(mine, "pages", "chart.html"), "<!doctype html><title>Costs</title>");
+  await writeFile(path.join(mine, "OLD.HTM"), "<!doctype html>");
+  await writeFile(path.join(mine, "notes.txt"), "plain");
+  const outside = path.join(data, "outside.html");
+  await writeFile(outside, "<!doctype html>");
+  return { data, mine, outside };
+}
+
+describe("a chat's HTML file, opened in the system browser", () => {
+  it("is found under that chat's own folder, from the chat's id and the file's name", async () => {
+    const { data, mine } = await chats();
+    expect(await chatHtmlFile(data, { threadId: "chat-a", path: "pages/chart.html" })).toBe(path.join(mine, "pages", "chart.html"));
+    expect(await chatHtmlFile(data, { threadId: "chat-a", path: "OLD.HTM" })).toBe(path.join(mine, "OLD.HTM"));
+  });
+
+  it("refuses a name that climbs out with ..", async () => {
+    const { data } = await chats();
+    for (const climb of ["../outside.html", "../../outside.html", "pages/../../../outside.html", "pages/../chart.html", "./pages/chart.html", "pages//chart.html", "..\\outside.html", "pages\\chart.html"]) {
+      expect(await chatHtmlFile(data, { threadId: "chat-a", path: climb }), climb).toBeUndefined();
+    }
+  });
+
+  it("refuses an absolute path, a drive and a file: address", async () => {
+    const { data, mine, outside } = await chats();
+    const own = path.join(mine, "pages", "chart.html");
+    for (const whole of [outside, own, "/etc/hosts.html", "C:/Users/someone/page.html", "C:page.html", pathToFileURL(own).href, "\0.html"]) {
+      expect(await chatHtmlFile(data, { threadId: "chat-a", path: whole }), whole).toBeUndefined();
+    }
+  });
+
+  it("refuses a link that points outside, and a folder on the way that is a link", async () => {
+    const { data, mine, outside } = await chats();
+    await symlink(outside, path.join(mine, "link.html"));
+    await symlink(data, path.join(mine, "up"));
+    await symlink(path.join(mine, "pages", "chart.html"), path.join(mine, "inside.html"));
+    for (const linked of ["link.html", "up/outside.html", "inside.html"]) {
+      expect(await chatHtmlFile(data, { threadId: "chat-a", path: linked }), linked).toBeUndefined();
+    }
+  });
+
+  it("refuses a chat folder that is itself a link to another chat's", async () => {
+    const { data, mine } = await chats();
+    await symlink(mine, path.join(data, "workspaces", "chat-c"));
+    expect(await chatHtmlFile(data, { threadId: "chat-c", path: "pages/chart.html" })).toBeUndefined();
+  });
+
+  it("refuses another chat's id with this chat's file, and an id that is not one folder name", async () => {
+    const { data } = await chats();
+    expect(await chatHtmlFile(data, { threadId: "chat-b", path: "pages/chart.html" })).toBeUndefined();
+    expect(await chatHtmlFile(data, { threadId: "chat-b", path: "../chat-a/pages/chart.html" })).toBeUndefined();
+    for (const id of ["", ".", "..", "chat-a/pages", "../workspaces/chat-a", "chat-a\\pages", "no-such-chat", 7, null]) {
+      expect(await chatHtmlFile(data, { threadId: id, path: "pages/chart.html" }), String(id)).toBeUndefined();
+    }
+  });
+
+  it("refuses a name that is not .html or .htm, a folder, and anything that is not a chat and a name", async () => {
+    const { data, mine } = await chats();
+    await mkdir(path.join(mine, "folder.html"));
+    for (const name of ["notes.txt", "pages/chart.html.txt", "pages", "folder.html", "pages/chart", "missing.html", "x".repeat(1020) + ".html"]) {
+      expect(await chatHtmlFile(data, { threadId: "chat-a", path: name }), name.slice(0, 40)).toBeUndefined();
+    }
+    for (const input of [undefined, null, "pages/chart.html", { threadId: "chat-a" }, { path: "pages/chart.html" }, { threadId: "chat-a", path: 7 }]) {
+      expect(await chatHtmlFile(data, input)).toBeUndefined();
+    }
+    expect(await chatHtmlFile(path.join(data, "no-such-data"), { threadId: "chat-a", path: "pages/chart.html" })).toBeUndefined();
+  });
+
+  it("hands the shell one file: address, of the file it found, and nothing when it refuses", async () => {
+    const { data, mine } = await chats();
+    const opened: string[] = [];
+    const logged: string[] = [];
+    const deps = { openExternal: (url: string) => { opened.push(url); return Promise.resolve(); }, log: (line: string) => logged.push(line) };
+    expect(await openChatFile(data, { threadId: "chat-a", path: "pages/chart.html" }, deps)).toBe(true);
+    expect(opened).toEqual([pathToFileURL(path.join(mine, "pages", "chart.html")).href]);
+    expect(await openChatFile(data, { threadId: "chat-a", path: "../outside.html" }, deps)).toBe(false);
+    expect(await openChatFile(data, { threadId: "chat-a", path: "notes.txt" }, deps)).toBe(false);
+    expect(opened).toHaveLength(1);
+    // a refusal is logged without the name that was asked for
+    expect(logged).toHaveLength(2);
+    for (const line of logged) expect(line).not.toMatch(/outside|notes|chat-a/);
+  });
+
+  it("says so when the system could not open it, and logs no path", async () => {
+    const { data } = await chats();
+    const logged: string[] = [];
+    const deps = { openExternal: () => Promise.reject(new Error("no handler for text/html")), log: (line: string) => logged.push(line) };
+    expect(await openChatFile(data, { threadId: "chat-a", path: "pages/chart.html" }, deps)).toBe(false);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).not.toMatch(/chart|chat-a|gl-chat-file/);
   });
 });
 

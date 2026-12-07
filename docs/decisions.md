@@ -276,7 +276,8 @@
   `/files/workspaces/<thread>/<path>`: the path must stay inside the folder, no part of it
   may be a symlink, and every file goes out as plain text except images and PDFs, under a
   `sandbox` policy, so a browser never runs a workspace file as a page on the app's origin.
-- **Preview.** HTML runs only through the page route, under the page lockdown; markdown
+- **Preview.** HTML runs only through the page route, under the page lockdown (since
+  2026-12-06 under its card, not in the pop-up: see the addition below); markdown
   draws with the reply renderer; text and code show as text (the first 512 KB); images as
   themselves; PDFs drawn by pdf.js, up to 50 pages.
 - **Save.** The desktop app saves through its own save dialog, which confirms before it
@@ -300,6 +301,44 @@
 - **PDF in.** An attached PDF reaches the model as its text, read by pdf.js once into a copy
   beside the attachment (500 pages at most). The attachment line names the page count, and
   says when a PDF has no text in it (a scan or pictures), which the read tool cannot see.
+
+**Added 2026-12-06 · an HTML file draws in the reply and opens in the browser.** Owner's
+words, to four questions with a pick on each: "yeah do all your picks/reccs".
+
+1. An HTML file both draws in the reply and has one arrow on its card that opens it in the
+   person's own browser.
+2. In the browser the page runs as a normal file from the chat's workspace folder: it can
+   save data and reach the internet.
+3. In the reply it is drawn as soon as the file is written, not folded behind a click.
+4. Images, PDFs, markdown and text keep the pop-up. File cards get no side panel.
+
+- **In the reply.** The page sits under its card at reply width, in a box of one height
+  from its first paint (480 px, 360 px on a phone), and scrolls inside it. It runs through
+  the page route under the page lockdown, as the pop-up did: scripts, no network, no
+  storage, nothing shared with the app. The box asks for the file and its one-time page
+  address only when it is near the screen. The server hands a chat's file out only between
+  replies, so the page appears when the reply that wrote it ends; after each later reply
+  the file is read again and the page is replaced only if its text changed. There are no
+  versions: the card shows the file as it is on disk. A file over 512 KB, or a window
+  whose sandbox is off, shows the source as text in the same box. Clicking the card's name
+  opens nothing; Save and Save as PDF stay on the card line.
+- **Why the frame in the reply stays locked and the browser copy does not.** The reply's
+  frame is inside the app's window, beside the chat, its files and the server's token, and
+  it runs without anyone asking for it. A page there that could read storage or reach a
+  network could carry the chat out. The browser copy is a separate program the person
+  chose to send the file to with a click: a `file:` page there has no way to reach the
+  app, and it is the same thing as saving the file and double-clicking it. The trade is
+  the person's: the page then has what any local HTML file has.
+- **The arrow.** The window sends the chat's id and the file's path inside the workspace,
+  never a path on disk. The desktop app's main process builds the path under that chat's
+  workspace folder and refuses unless every part is a plain name (no `..`, no drive, no
+  backslash), no part of the way is a symlink, the real path is still inside that folder,
+  the name ends `.html` or `.htm`, and it is a regular file. Only then does it hand the
+  system one `file:` address. Nothing else in the app can open a `file:` address outside.
+- **Browser and phone builds have no arrow.** A browser tab can reach the file only through
+  the app's own address, where a model's page would run with the app's origin. So the
+  arrow is absent there, the same way Save as PDF is; Save downloads the file, and the
+  person opens the download.
 
 ## 2026-11-20 · Usage is day bars, speed a range in the table
 

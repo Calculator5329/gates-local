@@ -29,6 +29,7 @@ const bridge: GatesLocalBridge = {
   showUpdate: async (version) => (await ipcRenderer.invoke(IPC.showUpdate, version)) as string | null,
   saveFile: async (file) => (await ipcRenderer.invoke(IPC.saveFile, file)) === true,
   savePdf: async (page) => (await ipcRenderer.invoke(IPC.savePdf, page)) === true,
+  openChatFile: async (file) => (await ipcRenderer.invoke(IPC.openChatFile, file)) === true,
 };
 
 contextBridge.exposeInMainWorld(BRIDGE_KEY, bridge);

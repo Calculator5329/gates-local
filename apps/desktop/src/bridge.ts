@@ -18,6 +18,7 @@ export const IPC = {
   titleBar: "gates-local:title-bar",
   saveFile: "gates-local:save-file",
   savePdf: "gates-local:save-pdf",
+  openChatFile: "gates-local:open-chat-file",
 } as const;
 
 export const BRIDGE_KEY = "gatesLocal";
@@ -71,6 +72,8 @@ export interface GatesLocalBridge {
   // why: true once written, false when the person cancels the save dialog
   saveFile(file: { name: string; bytes: Uint8Array }): Promise<boolean>;
   savePdf(page: { name: string; url: string }): Promise<boolean>;
+  // why: true once the system was asked to open it; the file is named by its chat, never by a path
+  openChatFile(file: { threadId: string; path: string }): Promise<boolean>;
 }
 
 export function serverUrl(port: number, token: string): string {

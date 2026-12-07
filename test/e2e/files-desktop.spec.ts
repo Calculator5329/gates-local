@@ -2,12 +2,15 @@
 // Save as PDF in the desktop app: real Electron main, preload, built client and
 // server; only the runtime/GPU are fakes and the save dialog answers by itself.
 // A page and a markdown file a reply wrote print to PDF in main's hidden window.
+// An HTML file draws under its card, and the card's arrow asks the system to
+// open that chat's own file (the opener is a stand-in; no browser starts).
 import { execFile } from "node:child_process";
 import { copyFile, readFile } from "node:fs/promises";
-import { mkdtempSync, mkdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { _electron as electron } from "@playwright/test";
 import { FAKE_URL, ROOT } from "./env.ts";
@@ -57,6 +60,8 @@ test("desktop: a written page and a markdown file save as PDF through the save d
     await waitReady(page);
     const cards = page.getByTestId("chat.file");
     await expect(cards).toHaveCount(2);
+    // the drawn page under the chart's card pushes the snippet above the window; a frame off screen reports no height
+    await page.getByTestId("chat.inline-html").scrollIntoViewIfNeeded();
     await expect(page.getByTestId("chat.inline-html")).toHaveAttribute("data-fit", "");
     // the snippet draws on the reply's own background: the frame shares the app's colour scheme
     const frame = await page.getByTestId("chat.inline-html.frame").elementHandle();
@@ -64,6 +69,18 @@ test("desktop: a written page and a markdown file save as PDF through the save d
     if (!inside) throw new Error("The inline frame has no page");
     const scheme = await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
     expect(await inside.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(scheme);
+    // the HTML file is drawn under its card: the window's frame guard lets its page address in
+    await expect(page.getByTestId("chat.file.page.frame")).toBeVisible();
+    const drawn = await (await page.getByTestId("chat.file.page.frame").elementHandle())?.contentFrame();
+    if (!drawn) throw new Error("The file's page has no frame");
+    await expect(drawn.getByRole("heading", { name: "Costs by day" })).toBeVisible();
+    // the arrow sends the chat and the file's name; main answers with that chat's own file
+    await app.evaluate(({ shell }) => {
+      shell.openExternal = (url) => { Reflect.set(globalThis, "openedOutside", url); return Promise.resolve(); };
+    });
+    await cards.nth(1).getByTestId("chat.file.open").click();
+    const inWorkspace = pathToFileURL(path.join(realpathSync(data), "workspaces", thread, "pages", "chart.html")).href;
+    await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, "openedOutside") as unknown)).toBe(inWorkspace);
     for (const [n, name] of [[1, "files-save-as.pdf"], [0, "files-save-as-markdown.pdf"]] as const) {
       const to = path.join(work, name);
       await app.evaluate(({ dialog }, filePath) => {

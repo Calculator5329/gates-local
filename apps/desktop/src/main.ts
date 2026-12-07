@@ -17,7 +17,7 @@ import { ownedStateFile } from "@gates-local/runtime-files/paths";
 import { allowsMicrophone } from "./media-permission.ts";
 import { hidesMenu, installWindowKeys } from "./keys.ts";
 import { launchMode, quitOnAllClosed, secondInstanceAction, serverEnv, windowAtStart } from "./launch.ts";
-import { guardNavigation } from "./links.ts";
+import { guardNavigation, openChatFile } from "./links.ts";
 import { clearRunning, writeRunning } from "./running.ts";
 import { approvedHandoffEnv, cannotStartUpdater, cannotUpdate, launchApprovedUpdate, onceUntilFailed, targetKind, updaterLaunch, validUpdateRequest, type UpdaterLaunch } from "./update-launch.ts";
 import { withUpdateControl } from "./update-control.ts";
@@ -336,6 +336,10 @@ function run(start: StartApp = {}): void {
     if (to.canceled || to.filePath === undefined || to.filePath === "") return false;
     await writeFile(to.filePath, pdf);
     return true;
+  });
+  ipcMain.handle(IPC.openChatFile, async (event, input: unknown): Promise<boolean> => {
+    if (!fromOurWindow(event)) throw new Error("refused");
+    return openChatFile(dataDir, input, { openExternal: (url) => shell.openExternal(url), log: (line) => console.error(`[desktop] ${line}`) });
   });
   ipcMain.handle(IPC.openDataFolder, async (event): Promise<string | null> => {
     if (!fromOurWindow(event)) throw new Error("refused");

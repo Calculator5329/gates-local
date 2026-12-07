@@ -20,6 +20,7 @@ interface DesktopBridge {
   showUpdate?(version: string): Promise<string | null>;
   saveFile?(file: { name: string; bytes: Uint8Array }): Promise<boolean>;
   savePdf?(page: { name: string; url: string }): Promise<boolean>;
+  openChatFile?(file: { threadId: string; path: string }): Promise<boolean>;
 }
 
 declare global {
@@ -96,7 +97,13 @@ export const pdfSaver = (): ((page: { name: string; url: string }) => Promise<bo
   return save === undefined ? undefined : (page) => save(page);
 };
 
-export const canShowUpdate = (): boolean => typeof window.gatesLocal?.showUpdate === "function";
+// decision: docs/decisions.md "Files in and out of a chat": only the desktop app opens a chat's HTML file outside
+export const fileOpener = (): ((file: { threadId: string; path: string }) => Promise<boolean>) | undefined => {
+  const open = typeof window === "undefined" ? undefined : window.gatesLocal?.openChatFile;
+  return open === undefined ? undefined : (file) => open(file);
+};
+
+export const canShowUpdate =(): boolean => typeof window.gatesLocal?.showUpdate === "function";
 
 export async function showUpdate(version: string): Promise<string | null> {
   const show = window.gatesLocal?.showUpdate;

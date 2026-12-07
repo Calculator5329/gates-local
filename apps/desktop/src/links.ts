@@ -1,3 +1,7 @@
+import { lstat, realpath } from "node:fs/promises";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { fileKindOf } from "@gates-local/contracts";
 import { externalUrl } from "./client-protocol.ts";
 
 export interface LinkDeps {
@@ -45,6 +49,52 @@ export function openOutside(url: string, deps: Pick<LinkDeps, "openExternal" | "
   }
   const origin = new URL(target).origin;
   deps.openExternal(target).catch((error: unknown) => deps.log(`the system browser did not open a link to ${origin} (${errorName(error)})`));
+}
+
+const CHAT_ID = /^[A-Za-z0-9][\w-]{0,63}$/;
+const FILE_PATH_MAX = 1024;
+// why: a part that could climb, name a drive or hide a separator never reaches the disk
+const BAD_PART = /^\.{0,2}$|[\\:\0]/;
+
+// decision: docs/decisions.md "Files in and out of a chat": the window names a chat and a file, never a path
+export async function chatHtmlFile(dataDir: string, input: unknown): Promise<string | undefined> {
+  if (typeof input !== "object" || input === null) return undefined;
+  const { threadId, path: relative } = input as { threadId?: unknown; path?: unknown };
+  if (typeof threadId !== "string" || !CHAT_ID.test(threadId)) return undefined;
+  if (typeof relative !== "string" || relative.length > FILE_PATH_MAX || fileKindOf(relative) !== "html") return undefined;
+  const parts = relative.split("/");
+  if (parts.some((part) => BAD_PART.test(part))) return undefined;
+  const home = await realpath(dataDir).catch(() => undefined);
+  if (home === undefined) return undefined;
+  const root = path.join(home, "workspaces", threadId);
+  if ((await realpath(root).catch(() => undefined)) !== root) return undefined;
+  let at = root;
+  // why: no part of the way there may be a link, the chat's folder included
+  for (const part of parts) {
+    at = path.join(at, part);
+    const info = await lstat(at).catch(() => undefined);
+    if (info === undefined || info.isSymbolicLink()) return undefined;
+  }
+  const real = await realpath(at).catch(() => undefined);
+  if (real !== at || !real.startsWith(root + path.sep) || fileKindOf(real) !== "html") return undefined;
+  const info = await lstat(real).catch(() => undefined);
+  return info?.isFile() === true ? real : undefined;
+}
+
+// why: the one way a file: address reaches the shell, and only for an address made here
+export async function openChatFile(dataDir: string, input: unknown, deps: Pick<LinkDeps, "openExternal" | "log">): Promise<boolean> {
+  const file = await chatHtmlFile(dataDir, input);
+  if (file === undefined) {
+    deps.log("refused to open a file that is not an HTML file in a chat's own folder");
+    return false;
+  }
+  try {
+    await deps.openExternal(pathToFileURL(file).href);
+    return true;
+  } catch (error) {
+    deps.log(`the system browser did not open a chat's file (${errorName(error)})`);
+    return false;
+  }
 }
 
 function schemeOf(url: string): string {

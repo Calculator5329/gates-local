@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-06: an HTML file a reply wrote is drawn in the reply, and opens in your browser
+
+- Chat: a model that wrote `chart.html` left a card under its reply, and the chart was one click away in a pop-up that covered the chat. The page is now drawn under its card as soon as the reply ends, at reply width, in a box that keeps one height (480 px, 360 px on a phone) and scrolls inside. It runs under the same lock as before: scripts only, no network, no storage. Clicking the card's name opens nothing; Save and Save as PDF are still on the card. Images, PDFs, markdown and text files open in the pop-up as they did.
+- Desktop app: the HTML card has one arrow that opens the file in your own browser, from the chat's workspace folder, as a normal local file that can save data and reach the internet. The window only names the chat and the file; the app works out the path itself and refuses anything outside that chat's folder, behind a symlink, or not an `.html` or `.htm` file. The browser and phone builds show no arrow, because a tab there could only open the file through the app's own address; Save downloads it.
+- A file rewritten by a later reply shows as it is on disk now. A page already on screen stays while a later reply runs and is replaced only if the file changed.
+- Tests: the page drawn with no click, the box the same size before and after the page loads, and the arrow asking the system for that chat's own file were each watched failing first, inside the two existing file journeys. The path check has unit cases for `..`, an absolute path, a symlink out, a linked folder, another chat's id and a non-HTML name.
+
 ## 2026-12-06: the model button's number sits with its name, and the context list has an inside edge
 
 - Composer: the model button showed its name at the left edge and the context size at the right edge of one fixed width, so "Qwen 3.5 9B" and "16k" stood apart with a blank stretch between them. The mark, the name and the size now sit together at the button's right end, beside Send. The button keeps its width, so nothing beside it moves when the model changes.

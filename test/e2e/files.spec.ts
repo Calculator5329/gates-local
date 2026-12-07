@@ -1,9 +1,10 @@
 /// <reference lib="dom" />
 // Files in and out of a chat, one journey: an attached PDF reaches the model as
 // its text, a reply's write steps and a file a shell command made show as file
-// cards, Preview opens markdown and
-// a page, small HTML in a reply draws at reply width with the app's theme and
-// fits its height in one jump, and Save hands the browser the file.
+// cards, an HTML file draws under its card in a box of one size with no click,
+// Preview opens markdown and an image in the pop-up, small HTML in a reply draws
+// at reply width with the app's theme and fits its height in one jump, and Save
+// hands the browser the file.
 import { readFile } from "node:fs/promises";
 import { createClient } from "@gates-local/contracts";
 import type { Page } from "@playwright/test";
@@ -69,11 +70,54 @@ test("a PDF reaches the model as its text; a reply's files preview and save; sma
     await expect(made).toContainText("CSV ·");
   });
 
+  await test.step("an image card still opens the pop-up", async () => {
+    await sendMessage(page, "Use the tool to run `echo x > shot.png`");
+    const shot = page.getByTestId("chat.reply.turn").last().getByTestId("chat.file");
+    await expect(shot).toContainText("shot.png");
+    // the server hands a chat's file out once its reply has ended
+    await expect(page.getByTestId("chat.reply.turn").last()).toHaveClass(/\bdone\b/);
+    await shot.getByTestId("chat.file.preview").click();
+    const body = page.getByTestId("chat.file.preview.body");
+    await expect(body.locator("img")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(body).toHaveCount(0);
+  });
+
+  // the chart's page address waits here, so its box is measured before the page loads
+  const chart: { load?: () => void } = {};
+  const chartHeld = new Promise<void>((go) => { chart.load = go; });
+  await page.route(/\/pages(\?.*)?$/, async (route) => {
+    if (route.request().method() === "POST" && (route.request().postData() ?? "").includes("Costs by day")) await chartHeld;
+    await route.continue();
+  });
   await page.locator(".sb-row", { hasText: "Trip budget" }).click();
   const reply = page.getByTestId("chat.reply.turn").last();
+  const cards = reply.getByTestId("chat.file");
+
+  await test.step("an HTML file is drawn under its card with no click, in a box that keeps its size", async () => {
+    const box = reply.getByTestId("chat.file.page");
+    await expect(box).toBeVisible();
+    await expect(box.locator("iframe")).toHaveCount(0);
+    const held = await box.boundingBox();
+    chart.load?.();
+    const drawn = await (await reply.getByTestId("chat.file.page.frame").elementHandle())?.contentFrame();
+    if (!drawn) throw new Error("The file's page has no frame");
+    await expect(drawn.getByRole("heading", { name: "Costs by day" })).toBeVisible();
+    const loaded = await box.boundingBox();
+    if (held === null || loaded === null) throw new Error("The page's box is not on screen");
+    expect([loaded.width, loaded.height]).toEqual([held.width, held.height]);
+    expect(held.height).toBeGreaterThan(300);
+    // the card is the page's name now: a click on it opens nothing
+    await cards.nth(1).getByText("chart.html").click();
+    await expect(page.getByTestId("ui.dialog.panel")).toHaveCount(0);
+    // a browser cannot open the file outside the app's own origin, so it shows no arrow
+    await expect(reply.getByTestId("chat.file.open")).toHaveCount(0);
+  });
 
   await test.step("small HTML draws at reply width, in the app's theme, with one height jump", async () => {
     const inline = reply.getByTestId("chat.inline-html");
+    // a frame off screen reports no height, and the chart's page under its card makes the reply taller
+    await inline.scrollIntoViewIfNeeded();
     await expect(inline).toHaveAttribute("data-fit", "");
     const frame = inline.getByTestId("chat.inline-html.frame");
     const [frameBox, lineBox] = [await frame.boundingBox(), await reply.getByText("The report and the page are below.").boundingBox()];
@@ -106,6 +150,8 @@ test("a PDF reaches the model as its text; a reply's files preview and save; sma
       await small.getByTestId("chat.inline-html.code").click();
       await expect(small).toHaveAttribute("data-shown", "source");
       const toggle = small.getByTestId("chat.inline-html.code");
+      // the chart's page under its card makes the reply taller than the phone, so bring the toggle to mid-screen
+      await toggle.evaluate((el) => el.scrollIntoView({ block: "center" }));
       const box = await toggle.boundingBox();
       if (box === null) throw new Error("The toggle is not on screen");
       // the topmost element at the toggle's centre is the toggle, not the sticky header
@@ -122,7 +168,6 @@ test("a PDF reaches the model as its text; a reply's files preview and save; sma
     await expect(again.locator("b")).toHaveText("394");
   });
 
-  const cards = reply.getByTestId("chat.file");
   await test.step("each written file is a card", async () => {
     await expect(cards).toHaveCount(2);
     await expect(cards.first()).toContainText("report.md");
@@ -133,17 +178,11 @@ test("a PDF reaches the model as its text; a reply's files preview and save; sma
     await reply.screenshot({ path: info.outputPath("files-card.png") });
   });
 
-  await test.step("Preview opens markdown and a page, and Escape closes it", async () => {
+  await test.step("Preview opens markdown, and Escape closes it", async () => {
     await cards.first().getByTestId("chat.file.preview").click();
     const body = page.getByTestId("chat.file.preview.body");
     await expect(body.getByRole("heading", { name: "Trip budget" })).toBeVisible();
     await page.screenshot({ path: info.outputPath("files-preview.png") });
-    await page.keyboard.press("Escape");
-    await expect(body).toHaveCount(0);
-    await cards.nth(1).getByTestId("chat.file.preview").click();
-    const page2 = await (await page.getByTestId("chat.file.preview.frame").elementHandle())?.contentFrame();
-    if (!page2) throw new Error("The page preview has no frame");
-    await expect(page2.getByRole("heading", { name: "Costs by day" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(body).toHaveCount(0);
   });

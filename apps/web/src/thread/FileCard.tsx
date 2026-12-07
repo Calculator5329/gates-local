@@ -2,9 +2,12 @@ import { useCallback, useState } from "react";
 import { createPortal } from "react-dom";
 import { type FileKind, type FileRef, fileBaseName } from "@gates-local/contracts";
 import { fileUrl } from "../lib/session/index.ts";
+import { fileOpener } from "../lib/session/platform.ts";
+import { runningTurn, useStore } from "../lib/store/store.ts";
 import { Dialog, DialogHead } from "../lib/ui/Panel.tsx";
 import { Icon, type IconId } from "../lib/ui/icons.tsx";
 import { useLoad } from "../lib/ui/kit/async.ts";
+import { useChange } from "../lib/ui/kit/popover.ts";
 import { PAGE_SANDBOX, pageAddress } from "../pages/page-doc.ts";
 import { useSandboxOff } from "../pages/sandbox.ts";
 import { type Saved, canSavePdf, saveAsPdf, saveBytes } from "../pages/save.ts";
@@ -36,21 +39,47 @@ async function fileBlob(url: string): Promise<Blob> {
   return r.blob();
 }
 
-// why: a file the model made in this chat's workspace: its name, type and size, Preview and Save
+// decision: docs/decisions.md "Files in and out of a chat": an HTML file draws under its card, the rest pop up
 export function FileCard({ file, threadId, origin, token }: { file: FileRef; threadId: string } & FileServer) {
   const [open, setOpen] = useState(false);
   const name = fileBaseName(file.path);
   const url = origin === null ? null : fileUrl(origin, token, `workspaces/${threadId}/${file.path}`);
-  return (
+  const drawn = file.kind === "html";
+  const label = (
+    <>
+      <Icon id={KIND_ICON[file.kind]} />
+      <span className="fc-n">{name}</span>
+      <span className="fc-m">{typeOf(file)} · {fileSize(file.bytes)}</span>
+    </>
+  );
+  const card = (
     <div className="fc" data-testid="chat.file" data-kind={file.kind}>
-      <button type="button" className="fc-main" data-testid="chat.file.preview" aria-label={`Preview ${name}`} disabled={url === null} onClick={() => setOpen(true)}>
-        <Icon id={KIND_ICON[file.kind]} />
-        <span className="fc-n">{name}</span>
-        <span className="fc-m">{typeOf(file)} · {fileSize(file.bytes)}</span>
-      </button>
+      {drawn ? <span className="fc-main">{label}</span> : (
+        <button type="button" className="fc-main" data-testid="chat.file.preview" aria-label={`Preview ${name}`} disabled={url === null} onClick={() => setOpen(true)}>
+          {label}
+        </button>
+      )}
       {url === null ? null : <SaveButtons file={file} url={url} name={name} server={{ origin, token }} />}
+      {drawn ? <OpenOutside threadId={threadId} path={file.path} name={name} /> : null}
       {open && url !== null ? createPortal(<FilePreview file={file} url={url} name={name} server={{ origin, token }} onClose={() => setOpen(false)} />, document.body) : null}
     </div>
+  );
+  return drawn ? <div className="fc-html">{card}<FilePage url={url} name={name} threadId={threadId} server={{ origin, token }} /></div> : card;
+}
+
+// why: the desktop app alone can open the file outside the app; a browser build shows no arrow
+function OpenOutside({ threadId, path, name }: { threadId: string; path: string; name: string }) {
+  const [failed, setFailed] = useState(false);
+  const open = fileOpener();
+  if (open === undefined) return null;
+  const press = () => void open({ threadId, path }).catch(() => false).then((ok) => setFailed(!ok));
+  return (
+    <>
+      <button type="button" className="ibtn xs" data-testid="chat.file.open" aria-label={`Open ${name} in your browser`} data-tip="Open in browser" onClick={press}>
+        <Icon id="external" cls="s14" />
+      </button>
+      {failed ? <span className="na" role="status">Couldn&apos;t open</span> : null}
+    </>
   );
 }
 
@@ -103,22 +132,28 @@ function FilePreview({ file, url, name, server, onClose }: { file: FileRef; url:
       <div ref={escape} className={`fp-body fp-${file.kind}`} data-testid="chat.file.preview.body">
         {file.kind === "image" ? <img className="fp-img" src={url} alt={name} />
           : file.kind === "pdf" ? <PdfPreview url={url} />
-          : file.kind === "html" ? <HtmlPreview url={url} name={name} server={server} />
           : <TextPreview url={url} markdown={file.kind === "markdown"} />}
       </div>
     </Dialog>
   );
 }
 
-function useText(url: string): { text: string; cut: number } | "failed" | undefined {
-  return useLoad(url, async () => {
-    try {
-      const text = await (await fileBlob(url)).text();
-      return text.length > TEXT_SHOWN ? { text: text.slice(0, TEXT_SHOWN), cut: text.length } : { text, cut: 0 };
-    } catch {
-      return "failed" as const;
-    }
-  });
+type FileText = { readonly text: string; readonly cut: number } | "failed";
+
+async function readText(url: string): Promise<FileText> {
+  try {
+    const text = await (await fileBlob(url)).text();
+    return text.length > TEXT_SHOWN ? { text: text.slice(0, TEXT_SHOWN), cut: text.length } : { text, cut: 0 };
+  } catch {
+    return "failed";
+  }
+}
+
+const sameText = (a: FileText | undefined, b: FileText): boolean =>
+  a === b || (a !== undefined && a !== "failed" && b !== "failed" && a.text === b.text && a.cut === b.cut);
+
+function useText(url: string): FileText | undefined {
+  return useLoad(url, readText);
 }
 
 function Unreadable() {
@@ -137,18 +172,44 @@ function TextPreview({ url, markdown }: { url: string; markdown: boolean }) {
   );
 }
 
-function HtmlPreview({ url, name, server }: { url: string; name: string; server: FileServer }) {
-  const got = useText(url);
+const NEAR = "600px";
+
+// why: the box keeps one height from its first paint; the page loads once it is near the screen
+function FilePage({ url, name, threadId, server }: { url: string | null; name: string; threadId: string; server: FileServer }) {
+  const [near, setNear] = useState(false);
+  const watch = useCallback((box: HTMLDivElement | null) => {
+    if (box === null) return undefined;
+    if (typeof IntersectionObserver === "undefined") { setNear(true); return undefined; }
+    const margins: IntersectionObserverInit & { scrollMargin?: string } = { rootMargin: NEAR, scrollMargin: NEAR };
+    const seen = new IntersectionObserver((rows) => { if (rows.some((row) => row.isIntersecting)) { setNear(true); seen.disconnect(); } }, margins);
+    seen.observe(box);
+    return () => seen.disconnect();
+  }, []);
+  return (
+    <div ref={watch} className="fc-page" data-testid="chat.file.page">
+      {near && url !== null ? <PageFrame url={url} name={name} threadId={threadId} server={server} /> : null}
+    </div>
+  );
+}
+
+function PageFrame({ url, name, threadId, server }: { url: string; name: string; threadId: string; server: FileServer }) {
+  // why: the server hands a chat's file out only between replies; each ended reply is one read
+  const busy = useStore((s) => runningTurn(s, threadId) !== undefined);
+  const [reads, setReads] = useState(0);
+  useChange(busy, (now) => { if (!now) setReads((n) => n + 1); });
+  const read = useLoad(busy ? null : `${reads}\n${url}`, () => readText(url));
+  // why: the page stays up while a later reply runs, and changes only when the file's text did
+  const [got, setGot] = useState<FileText>();
+  if (read !== undefined && !sameText(got, read)) setGot(read);
   const sandboxOff = useSandboxOff();
   const code = got === undefined || got === "failed" || got.cut > 0 ? null : got.text;
   // why: a model's HTML file runs only through the page route, under the same lockdown as a page
-  const a = useLoad(code !== null && sandboxOff === false ? `${server.origin}\n${url}` : null, () => pageAddress(code ?? "", server));
+  const a = useLoad(code !== null && sandboxOff === false ? `${server.origin}\n${server.token}\n${code}` : null, () => pageAddress(code ?? "", server));
+  if (got === undefined) return null;
   if (got === "failed") return <Unreadable />;
-  if (sandboxOff === true || (got !== undefined && got.cut > 0) || (a !== undefined && "error" in a)) {
-    return <pre className="fp-text"><code>{got === undefined ? "" : got.text}</code></pre>;
-  }
+  if (sandboxOff === true || got.cut > 0 || (a !== undefined && "error" in a)) return <pre className="fp-text"><code>{got.text}</code></pre>;
   return a !== undefined && "url" in a
-    ? <iframe className="fp-frame" data-testid="chat.file.preview.frame" title={name} sandbox={PAGE_SANDBOX} referrerPolicy="no-referrer" allow="" src={a.url} />
+    ? <iframe key={a.url} className="fc-frame" data-testid="chat.file.page.frame" title={name} sandbox={PAGE_SANDBOX} referrerPolicy="no-referrer" allow="" src={a.url} />
     : null;
 }
 
