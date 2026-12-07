@@ -21,9 +21,11 @@ export function pagePolicy(nonce: string): string {
     "frame-src 'none'",
     "child-src 'none'",
     "worker-src 'none'",
+    // why: allow-forms lets a submit reach the page's own handler; this keeps the form from sending.
     "form-action 'none'",
     "base-uri 'none'",
-    "sandbox allow-scripts",
+    // why: never allow-same-origin: the page would get a real origin, its storage and cookies.
+    "sandbox allow-scripts allow-forms",
   ].join("; ");
 }
 
@@ -33,7 +35,17 @@ export const PAGE_NO_REMOTE_SCRIPT = "script-src 'unsafe-inline'";
 export const pageNonce = (): string => randomBytes(16).toString("hex");
 
 const RTC = ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "RTCSessionDescription", "RTCIceCandidate"];
-const head = (nonce: string) => `<script nonce=${nonce}>for(const k of ${JSON.stringify(RTC)}){try{Object.defineProperty(window,k,{value:undefined,writable:false,configurable:false})}catch{}}</script>`;
+// why: the frame has no origin, so real storage throws; this keeps items while the page is open
+const STORAGE_STAND_IN = "for(const name of [\"localStorage\",\"sessionStorage\"]){const kept=new Map();"
+  + "const api={get length(){return kept.size},key:(i)=>[...kept.keys()][i]??null,getItem:(k)=>kept.has(String(k))?kept.get(String(k)):null,"
+  + "setItem:(k,v)=>{kept.set(String(k),String(v))},removeItem:(k)=>{kept.delete(String(k))},clear:()=>{kept.clear()}};"
+  + "const named={get:(t,k)=>typeof k===\"symbol\"||k in t?Reflect.get(t,k):kept.get(k),set:(t,k,v)=>typeof k!==\"symbol\"&&(kept.set(k,String(v)),true),"
+  + "has:(t,k)=>k in t||kept.has(k),deleteProperty:(t,k)=>(kept.delete(String(k)),true),ownKeys:()=>[...kept.keys()],"
+  + "getOwnPropertyDescriptor:(t,k)=>kept.has(k)?{value:kept.get(k),writable:true,enumerable:true,configurable:true}:undefined};"
+  + "try{Object.defineProperty(window,name,{value:new Proxy(api,named),writable:true,configurable:true})}catch{}}";
+// external: Chromium shows its error page in a frame whose form-action refused a form with an action.
+const FORM_STAYS = "window.addEventListener(\"submit\",(e)=>e.preventDefault());";
+const head = (nonce: string) => `<script nonce=${nonce}>for(const k of ${JSON.stringify(RTC)}){try{Object.defineProperty(window,k,{value:undefined,writable:false,configurable:false})}catch{}}${STORAGE_STAND_IN}${FORM_STAYS}</script>`;
 const SCRIPT_TAG = /<script(?=[\s/>])/gi;
 
 export function pageDocument(code: string, nonce: string): string {

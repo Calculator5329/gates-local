@@ -270,7 +270,7 @@ describe("the frame's address", () => {
     await flush();
     const frame = w.document.body.childNodes[0] as FakeElement;
     expect(w.document.body.childNodes).toHaveLength(1);
-    expect([frame.getAttribute("sandbox"), frame.getAttribute("allow")]).toEqual(["allow-scripts", ""]);
+    expect([frame.getAttribute("sandbox"), frame.getAttribute("allow")]).toEqual(["allow-scripts allow-forms", ""]);
     expect(frame).toMatchObject({ referrerPolicy: "no-referrer", title: "A", src: `${SERVER}/pages/${ID}` });
     // the server refuses it: the window says so
     route(401);

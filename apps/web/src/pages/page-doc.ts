@@ -1,5 +1,6 @@
 
-export const PAGE_SANDBOX = "allow-scripts";
+// why: as the page route's policy; never allow-same-origin, which gives the page a real origin
+export const PAGE_SANDBOX = "allow-scripts allow-forms";
 
 export const PAGE_MAX = 2 * 1024 * 1024;
 

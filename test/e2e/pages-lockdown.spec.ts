@@ -35,20 +35,21 @@ const PAGE_ADDRESS = new RegExp(`^http://127\\.0\\.0\\.1:${SERVER_PORT}/pages/[0
 /** What the fake server was asked by anything that left a page's limits. */
 const leftRequests = async () => ((await (await fetch(`${FAKE_URL}/__fake/state`)).json()) as { requests: { path: string }[] }).requests.map((r) => r.path).filter((p) => p.includes(LEFT_PATH));
 
-test("the frame is the server's one-time page address, sandboxed to scripts only, with no referrer and no token", async ({ page, open }) => {
+test("the frame is the server's one-time page address, sandboxed to scripts and forms, with no referrer and no token", async ({ page, open }) => {
   await open(); await waitReady(page);
   const policies: string[] = [];
   page.on("response", (r) => { if (PAGE_ADDRESS.test(r.url())) policies.push(r.headers()["content-security-policy"] ?? "none"); });
   await pageOf(page, LOAN_PROMPTS[0]);
   await expect(page.frameLocator('[data-testid="pages.frame"]').locator("#monthly")).toHaveText("$489.15");
   const attrs = await frameEl(page).evaluate((f: HTMLIFrameElement) => ({ sandbox: f.getAttribute("sandbox"), referrer: f.referrerPolicy, src: f.src, srcdoc: f.hasAttribute("srcdoc") }));
-  expect(attrs).toEqual({ sandbox: "allow-scripts", referrer: "no-referrer", src: expect.stringMatching(PAGE_ADDRESS), srcdoc: false });
+  expect(attrs).toEqual({ sandbox: "allow-scripts allow-forms", referrer: "no-referrer", src: expect.stringMatching(PAGE_ADDRESS), srcdoc: false });
   expect(attrs.src).not.toContain(TOKEN);
   // the limits come with the page, as the server's header
   expect(policies).toHaveLength(1);
   expect(policies[0]).toContain("default-src 'none'");
   expect(policies[0]).toContain("frame-src 'none'");
-  expect(policies[0]).toContain("sandbox allow-scripts");
+  expect(policies[0]).toContain("form-action 'none'");
+  expect(policies[0]).toMatch(/; sandbox allow-scripts allow-forms(?=[;,]|$)/);
   // the address served once: asked again, it answers nothing
   const again = await fetch(attrs.src);
   expect(again.status).toBe(404);
@@ -73,9 +74,9 @@ test("a page learns nothing of the app and reaches nothing outside its frame", a
   expect.soft(r["parentDocument"]).toBe("threw SecurityError");
   expect.soft(r["parentHref"]).toBe("threw SecurityError");
   expect.soft(r["topHref"]).toBe("threw SecurityError");
-  // storage
-  expect.soft(r["localStorage"]).toBe("threw SecurityError");
-  expect.soft(r["sessionStorage"]).toBe("threw SecurityError");
+  // storage: the route's in-memory stand-in, empty each time the page is drawn; the rest throws
+  expect.soft(r["localStorage"]).toBe("0");
+  expect.soft(r["sessionStorage"]).toBe("0");
   expect.soft(r["cookie"]).toBe("threw SecurityError");
   expect.soft(r["indexedDB"]).toBe("threw SecurityError");
   // the network, from its policy: nothing goes out, pictures only from data:
@@ -177,7 +178,7 @@ test("open in its own window: a blank window holding the same locked frame, cut 
     const f = document.querySelector("iframe");
     return { opener: window.opener === null, title: document.title, sandbox: f?.getAttribute("sandbox"), referrer: f?.referrerPolicy, src: f?.src ?? "" };
   });
-  expect(inside).toEqual({ opener: true, title: "Loan calculator", sandbox: "allow-scripts", referrer: "no-referrer", src: expect.stringMatching(PAGE_ADDRESS) });
+  expect(inside).toEqual({ opener: true, title: "Loan calculator", sandbox: "allow-scripts allow-forms", referrer: "no-referrer", src: expect.stringMatching(PAGE_ADDRESS) });
   expect(inside.src).not.toContain(TOKEN);
   await popup.close();
 });

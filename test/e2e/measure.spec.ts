@@ -334,9 +334,9 @@ test.describe("Measure's pages run locked down", () => {
     expect.soft(r["parentDocument"]).toBe("threw SecurityError");
     expect.soft(r["parentHref"]).toBe("threw SecurityError");
     expect.soft(r["topHref"]).toBe("threw SecurityError");
-    // storage
-    expect.soft(r["localStorage"]).toBe("threw SecurityError");
-    expect.soft(r["sessionStorage"]).toBe("threw SecurityError");
+    // storage: the route's in-memory stand-in, empty each time the page is drawn; the rest throws
+    expect.soft(r["localStorage"]).toBe("0");
+    expect.soft(r["sessionStorage"]).toBe("0");
     expect.soft(r["cookie"]).toBe("threw SecurityError");
     expect.soft(r["indexedDB"]).toBe("threw SecurityError");
     // the network: nothing goes out, pictures only from data:
