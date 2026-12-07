@@ -7,7 +7,6 @@ import { runningTurn, useStore } from "../lib/store/store.ts";
 import { Dialog, DialogHead } from "../lib/ui/Panel.tsx";
 import { Icon, type IconId } from "../lib/ui/icons.tsx";
 import { useLoad } from "../lib/ui/kit/async.ts";
-import { useChange } from "../lib/ui/kit/popover.ts";
 import { PAGE_SANDBOX, pageAddress } from "../pages/page-doc.ts";
 import { useSandboxOff } from "../pages/sandbox.ts";
 import { type Saved, canSavePdf, saveAsPdf, saveBytes } from "../pages/save.ts";
@@ -139,13 +138,15 @@ function FilePreview({ file, url, name, server, onClose }: { file: FileRef; url:
 }
 
 type FileText = { readonly text: string; readonly cut: number } | "failed";
+// why: the server refuses a chat's file while a write, edit or shell call of its reply runs
+const BUSY = "409";
 
-async function readText(url: string): Promise<FileText> {
+async function readText(url: string): Promise<FileText | "busy"> {
   try {
     const text = await (await fileBlob(url)).text();
     return text.length > TEXT_SHOWN ? { text: text.slice(0, TEXT_SHOWN), cut: text.length } : { text, cut: 0 };
-  } catch {
-    return "failed";
+  } catch (e) {
+    return e instanceof Error && e.message === BUSY ? "busy" : "failed";
   }
 }
 
@@ -153,7 +154,8 @@ const sameText = (a: FileText | undefined, b: FileText): boolean =>
   a === b || (a !== undefined && a !== "failed" && b !== "failed" && a.text === b.text && a.cut === b.cut);
 
 function useText(url: string): FileText | undefined {
-  return useLoad(url, readText);
+  const got = useLoad(url, readText);
+  return got === "busy" ? "failed" : got;
 }
 
 function Unreadable() {
@@ -192,15 +194,17 @@ function FilePage({ url, name, threadId, server }: { url: string | null; name: s
   );
 }
 
+const NO_REPLY = -1;
+
 function PageFrame({ url, name, threadId, server }: { url: string; name: string; threadId: string; server: FileServer }) {
-  // why: the server hands a chat's file out only between replies; each ended reply is one read
-  const busy = useStore((s) => runningTurn(s, threadId) !== undefined);
-  const [reads, setReads] = useState(0);
-  useChange(busy, (now) => { if (!now) setReads((n) => n + 1); });
-  const read = useLoad(busy ? null : `${reads}\n${url}`, () => readText(url));
-  // why: the page stays up while a later reply runs, and changes only when the file's text did
+  // why: a reply's finished step may have changed the file, so each one, and its end, is a read
+  const steps = useStore((s) => runningTurn(s, threadId)?.tools.filter((t) => t.state !== "running").length ?? NO_REPLY);
+  const read = useLoad(`${steps}\n${url}`, () => readText(url));
+  // why: the page stays up while the reply runs on, and changes only when the file's text did
   const [got, setGot] = useState<FileText>();
-  if (read !== undefined && !sameText(got, read)) setGot(read);
+  // why: a refusal keeps what is drawn; the next finished step, or the reply's end, reads again
+  const now = read !== "busy" ? read : steps === NO_REPLY && got === undefined ? "failed" : undefined;
+  if (now !== undefined && !sameText(got, now)) setGot(now);
   const sandboxOff = useSandboxOff();
   const code = got === undefined || got === "failed" || got.cut > 0 ? null : got.text;
   // why: a model's HTML file runs only through the page route, under the same lockdown as a page

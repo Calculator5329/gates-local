@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-06: an HTML file is drawn as soon as it is written, while the reply goes on
+
+- Chat: a model wrote `chart.html`, then kept going for a minute (more steps, a closing paragraph), and the box under the card stayed empty until the reply ended. The page is now drawn when the step that wrote the file finishes, while the reply is still running. If the reply writes the file again, the page is replaced when that step finishes, and the file is read once more when the reply ends. The box keeps its one height, so nothing moves when the page arrives. A file a shell command made is drawn the same way, when the command has ended.
+- Chat: Preview and Save on a file card also work while a reply is running, between its steps. During a step that writes, edits or runs a command they are still refused, as before.
+- Why it waited before: the server refused a chat's files for the whole of a running reply, so it could never hand out a half-written file or follow a link a command had just put in the way. It still cannot: a file request now takes a turn in the same queue as the reply's write, edit and shell steps, is refused while one of them runs, and makes the next one wait while it reads.
+- Tests: one browser step in the file journey holds the test model's reply open after its write step and finds the page drawn, the box the same size before and after, and the same frame still there after the reply ends; it was watched failing first. A unit test of the server rule (a finished file handed out, a file mid-write refused, a step that starts during a read made to wait) was watched failing with each half of the rule switched off.
+
 ## 2026-12-06: an HTML file a reply wrote is drawn in the reply, and opens in your browser
 
 - Chat: a model that wrote `chart.html` left a card under its reply, and the chart was one click away in a pop-up that covered the chat. The page is now drawn under its card as soon as the reply ends, at reply width, in a box that keeps one height (480 px, 360 px on a phone) and scrolls inside. It runs under the same lock as before: scripts only, no network, no storage. Clicking the card's name opens nothing; Save and Save as PDF are still on the card. Images, PDFs, markdown and text files open in the pop-up as they did.

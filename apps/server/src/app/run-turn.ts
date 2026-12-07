@@ -1,5 +1,5 @@
 import type { Message, TurnEnded, WordsPart } from "@gates-local/contracts";
-import { createToolQueue, type LibraryEntry } from "@gates-local/harness";
+import type { LibraryEntry } from "@gates-local/harness";
 import { PAGE_RULE } from "../chat/pages.ts";
 import { sendTimesLine } from "../chat/send-times.ts";
 import { streamTurn, type UsageFigures } from "../chat/stream.ts";
@@ -34,9 +34,7 @@ export interface TurnRunnerDeps extends Pick<AppContext, "deps" | "store" | "log
 
 export function createTurnRunner({ deps, store, log, push, said, pushReply, draftEveryMs, replies, pushSpeeds, queueImageFor }: TurnRunnerDeps): RunTurn {
   const runTurn = async (turn: Turn, end: () => void, baseUrl: string, model: string, numCtx: number, messages: TurnMessage[], load?: TurnLoad, options: TurnOptions = {}) => {
-    const { turnId, threadId, controller } = turn;
-    // why: a reply ends only once its last workspace call, shell included, has stopped
-    const toolQueue = createToolQueue();
+    const { turnId, threadId, controller, toolQueue } = turn;
     let counted = false;
     const question = () => replies.question(turnId);
     const emit = (event: Exclude<TurnEvent, TurnEnd | { type: "reply" | "start" }>) => {
@@ -243,6 +241,7 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
       }
     } finally {
       load?.end();
+      // why: a reply ends only once its last workspace call, shell included, has stopped
       if (toolQueue.pending()) await toolQueue.idle();
       end();
     }

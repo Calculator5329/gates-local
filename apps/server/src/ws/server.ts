@@ -28,7 +28,7 @@ import {
 } from "@gates-local/contracts";
 import { type WebSocket, WebSocketServer } from "ws";
 import { serveImage } from "../image/files.ts";
-import { isWorkspaceFileRequest, serveWorkspaceFile } from "../chat/workspace-files.ts";
+import { type WorkspaceTurn, isWorkspaceFileRequest, serveWorkspaceFile } from "../chat/workspace-files.ts";
 import { createPageRoute } from "../pages/route.ts";
 import { isThumbnailRequest, serveThumbnail } from "../pictures/serve.ts";
 import { SECURITY_HEADERS, phoneGate } from "../web/phone.ts";
@@ -62,8 +62,8 @@ export interface WsServerOptions {
   readonly windowGraceMs?: number;
   readonly leavingGraceMs?: number;
   readonly dataDir?: string;
-  // why: a workspace file is not read while the chat's reply may be writing it
-  readonly workspaceBusy?: (threadId: string) => boolean;
+  // why: a workspace file is not read while a call of the chat's reply may be writing it
+  readonly workspaceTurn?: WorkspaceTurn;
   readonly thumbnails?: (jobId: string) => Promise<Buffer | undefined>;
   readonly phone?: PhoneListenerOptions;
 }
@@ -159,7 +159,7 @@ export async function startWsServer(options: WsServerOptions): Promise<WsServer>
       if (!verdict.ok) { res.writeHead(verdict.status).end(); return; }
       const fail = () => { if (!res.headersSent) res.writeHead(500).end(); };
       if (isThumbnailRequest(req)) { void serveThumbnail(req, res, options.thumbnails ?? (async () => undefined)).catch(fail); return; }
-      if (isWorkspaceFileRequest(req)) { void serveWorkspaceFile(req, res, options.dataDir, options.workspaceBusy).catch(fail); return; }
+      if (isWorkspaceFileRequest(req)) { void serveWorkspaceFile(req, res, options.dataDir, options.workspaceTurn).catch(fail); return; }
       void serveImage(req, res, options.dataDir).catch(fail);
       return;
     }
@@ -220,7 +220,7 @@ export async function startWsServer(options: WsServerOptions): Promise<WsServer>
       if ((req.url ?? "").startsWith("/files/")) {
         if (options.dataDir === undefined) { res.writeHead(404, { "Content-Length": 0 }).end(); return; }
         if (isThumbnailRequest(req)) { void serveThumbnail(req, res, options.thumbnails ?? (async () => undefined)).catch(fail); return; }
-        if (isWorkspaceFileRequest(req)) { void serveWorkspaceFile(req, res, options.dataDir, options.workspaceBusy).catch(fail); return; }
+        if (isWorkspaceFileRequest(req)) { void serveWorkspaceFile(req, res, options.dataDir, options.workspaceTurn).catch(fail); return; }
         void serveImage(req, res, options.dataDir).catch(fail);
         return;
       }

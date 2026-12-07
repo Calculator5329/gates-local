@@ -2,6 +2,7 @@
 // Files in and out of a chat, one journey: an attached PDF reaches the model as
 // its text, a reply's write steps and a file a shell command made show as file
 // cards, an HTML file draws under its card in a box of one size with no click,
+// and as soon as its write step ends while the reply is still running,
 // Preview opens markdown and an image in the pop-up, small HTML in a reply draws
 // at reply width with the app's theme and fits its height in one jump, and Save
 // hands the browser the file.
@@ -9,10 +10,17 @@ import { readFile } from "node:fs/promises";
 import { createClient } from "@gates-local/contracts";
 import type { Page } from "@playwright/test";
 import { textPdf } from "../../apps/server/test/text-pdf.ts";
-import { expect, sendMessage, test, waitReady } from "./fixtures.ts";
+import { FAKE_URL } from "./env.ts";
+import { expect, sendMessage, stack, test, waitReady } from "./fixtures.ts";
 import { MADE_REPORT } from "./seed.ts";
 
 const PDF_WORDS = "Rooms cost three hundred and ten.";
+
+/** The reply the fake holds after its first words writes on to its end. */
+async function release(): Promise<void> {
+  const r = await fetch(`${FAKE_URL}/__fake/release`, { method: "POST", body: "{}" });
+  expect(r.ok).toBe(true);
+}
 
 function client(page: Page) {
   const server = new URL(page.url()).searchParams.get("server");
@@ -74,13 +82,48 @@ test("a PDF reaches the model as its text; a reply's files preview and save; sma
     await sendMessage(page, "Use the tool to run `echo x > shot.png`");
     const shot = page.getByTestId("chat.reply.turn").last().getByTestId("chat.file");
     await expect(shot).toContainText("shot.png");
-    // the server hands a chat's file out once its reply has ended
     await expect(page.getByTestId("chat.reply.turn").last()).toHaveClass(/\bdone\b/);
     await shot.getByTestId("chat.file.preview").click();
     const body = page.getByTestId("chat.file.preview.body");
     await expect(body.locator("img")).toHaveCount(1);
     await page.keyboard.press("Escape");
     await expect(body).toHaveCount(0);
+  });
+
+  await test.step("an HTML file is drawn once its write step ends, while the reply is still running", async () => {
+    // the fake calls write, then stops four words into its answer until released
+    await stack.scenario("models", { holdAfterTokens: 4, quietToolRounds: 1 });
+    // the page's address waits, so the box is measured before the page arrives
+    const early: { load?: () => void } = {};
+    const earlyHeld = new Promise<void>((go) => { early.load = go; });
+    await page.route(/\/pages(\?.*)?$/, async (route) => {
+      if (route.request().method() === "POST" && (route.request().postData() ?? "").includes("Early page")) await earlyHeld;
+      await route.continue();
+    });
+    await sendMessage(page, "Use the tool to write `early.html` with `<h1>Early page</h1>`");
+    const turn = page.getByTestId("chat.reply.turn").last();
+    const box = turn.getByTestId("chat.file.page");
+    await expect(box).toBeVisible();
+    await expect(box.locator("iframe")).toHaveCount(0);
+    const held = await box.boundingBox();
+    early.load?.();
+    const frame = turn.getByTestId("chat.file.page.frame");
+    await expect(frame.contentFrame().getByRole("heading", { name: "Early page" })).toBeVisible();
+    await expect(turn).not.toHaveClass(/\bdone\b/);
+    await expect(page.locator(".composer button.send")).toHaveAccessibleName("Stop");
+    const loaded = await box.boundingBox();
+    if (held === null || loaded === null) throw new Error("The page's box is not on screen");
+    expect([loaded.width, loaded.height]).toEqual([held.width, held.height]);
+    await turn.screenshot({ path: info.outputPath("files-early-page.png") });
+    // the reply's end reads the file again; the same text keeps the frame it has
+    await frame.evaluate((el) => { el.dataset["early"] = ""; });
+    const readAgain = page.waitForResponse((r) => r.url().includes("/files/workspaces/") && r.url().includes("early.html"));
+    await release();
+    await expect(turn).toHaveClass(/\bdone\b/);
+    await readAgain;
+    await expect(frame).toHaveAttribute("data-early", "");
+    await page.unroute(/\/pages(\?.*)?$/);
+    await stack.scenario("models");
   });
 
   // the chart's page address waits here, so its box is measured before the page loads

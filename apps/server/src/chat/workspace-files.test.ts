@@ -2,8 +2,9 @@ import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { openWorkspaceFile, servedType, serveWorkspaceFile, workspaceDir } from "./workspace-files.ts";
+import { createToolQueue } from "@gates-local/harness";
+import { describe, expect, it, vi } from "vitest";
+import { openWorkspaceFile, servedType, serveWorkspaceFile, workspaceDir, workspaceTurns } from "./workspace-files.ts";
 
 async function workspace() {
   const dataDir = await mkdtemp(path.join(tmpdir(), "gl-workspace-"));
@@ -43,21 +44,42 @@ describe("workspace files", () => {
     expect(await read(dataDir, "thread-2", "out/report.md")).toBeUndefined();
   });
 
-  it("answers busy, reading nothing, while the chat's reply runs", async () => {
+  it("hands a file out between a running reply's workspace calls, and never during one", async () => {
     const { dataDir } = await workspace();
-    const status = async (busy: boolean) => {
+    const queue = createToolQueue();
+    const state = { deleting: false };
+    const order: string[] = [];
+    const turn = workspaceTurns({ calls: (threadId) => threadId === "thread-1" ? queue : undefined, deleting: () => state.deleting });
+    const ask = async () => {
       const answer = { status: 0, headersSent: false };
       const res = {
         get headersSent() { return answer.headersSent; },
         writeHead(code: number) { answer.status = code; answer.headersSent = true; return res; },
-        end() { return res; },
+        end() { order.push(`answered ${answer.status}`); return res; },
       };
       const req = { method: "GET", url: "/files/workspaces/thread-1/out/report.md", headers: {} };
-      await serveWorkspaceFile(req as unknown as IncomingMessage, res as unknown as ServerResponse, dataDir, (threadId) => busy && threadId === "thread-1");
+      await serveWorkspaceFile(req as unknown as IncomingMessage, res as unknown as ServerResponse, dataDir, turn);
       return answer.status;
     };
-    expect(await status(true)).toBe(409);
-    expect(await status(false)).toBe(200);
+    // the reply runs and no call is under way: the finished file goes out
+    expect(await ask()).toBe(200);
+    // a write under way: refused, and nothing is read
+    const write: { done?: () => void } = {};
+    const writing = queue.run(() => new Promise<void>((done) => { write.done = done; }));
+    expect(await ask()).toBe(409);
+    await vi.waitFor(() => expect(write.done).toBeDefined());
+    write.done?.();
+    await writing;
+    expect(await ask()).toBe(200);
+    // a call that starts while a file is going out waits for the read to end
+    order.length = 0;
+    const goingOut = ask();
+    await queue.run(async () => { order.push("call ran"); });
+    expect(order).toEqual(["answered 200", "call ran"]);
+    expect(await goingOut).toBe(200);
+    // a chat being deleted hands out nothing
+    state.deleting = true;
+    expect(await ask()).toBe(409);
   });
 
   it("serves HTML and SVG as plain text, so they never run as a page", () => {

@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { suggestedList, type Payload } from "@gates-local/contracts";
+import { createToolQueue } from "@gates-local/harness";
 import { fileLifecycle } from "./chat/files.ts";
 import { imageLifecycle } from "./chat/image-lifecycle.ts";
 import { createReplies, type Replies } from "./chat/replies.ts";
 import type { Rules } from "./chat/reply.ts";
 import { turnClock } from "./chat/times.ts";
+import { workspaceTurns } from "./chat/workspace-files.ts";
 import { sameModel } from "./fit/ollama.ts";
 import { createFitTable } from "./fit/table.ts";
 import { createMeasure } from "./measure/handlers.ts";
@@ -182,6 +184,7 @@ export function createApp(deps: AppDeps, rules?: Rules): App {
       text: "",
       thinking: "",
       steps: new Map(),
+      toolQueue: createToolQueue(),
     };
     turns.set(turn.turnId, turn);
     byThread.set(threadId, turn);
@@ -222,7 +225,7 @@ export function createApp(deps: AppDeps, rules?: Rules): App {
     },
     thumbnail: async (jobId) => (deps.dataDir && imageFiles ? readThumbnail(deps.dataDir, jobId, imageFiles.queue) : undefined),
     activeTurns: () => turns.size,
-    workspaceBusy: (threadId) => byThread.has(threadId) || deleting.has(threadId),
+    workspaceTurn: workspaceTurns({ calls: (threadId) => byThread.get(threadId)?.toolQueue, deleting: (threadId) => deleting.has(threadId) }),
     windowGone(window) {
       replies.windowGone(window);
       pump();

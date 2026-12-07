@@ -1,4 +1,5 @@
 import type { AttachedFile, BlockingTurn, FitOffer, FitReport, ImageChoice, ImageCount, Message, ToolStep, TurnEnded } from "@gates-local/contracts";
+import type { ToolQueue } from "@gates-local/harness";
 import type { fileLifecycle } from "../chat/files.ts";
 import type { imageLifecycle } from "../chat/image-lifecycle.ts";
 import type { Replies } from "../chat/replies.ts";
@@ -114,6 +115,8 @@ export interface Turn {
   text: string;
   thinking: string;
   readonly steps: Map<string, ToolStep>;
+  // why: the reply's write, edit and shell calls, and each read of its chat's files, take turns here
+  readonly toolQueue: ToolQueue;
 }
 
 export interface AppContext {

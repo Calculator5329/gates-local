@@ -28,6 +28,7 @@
 // quietToolRounds ends such a round at the call, with no reply text. When that prompt also names
 // a Library source by its label, the call reads that source and the reply quotes it (libraryRead).
 // When it says "run `<command>`" and the shell is offered, the call runs that command.
+// When it says "write `<path>` with `<text>`" and write is offered, the call writes that file.
 // An "installed": [names] option replaces the scenario's installed set (names
 // from models.ts; no-models stays empty).
 // GET /__fake/state returns installed and loaded models and the request log.
@@ -551,10 +552,14 @@ export async function startFakeOllama(start: StartOptions = {}): Promise<FakeOll
       const echo = library !== undefined && observed > 0 && toolResult !== undefined ? `From ${library.label}: ${toolResult.trim().slice(0, 300)}`.match(/\s*\S+/g) ?? [] : undefined;
       // a prompt that says "run `<command>`" with the shell offered runs that command
       const command = offered.includes("shell") ? /\brun `([^`]+)`/.exec(prompt)?.[1] : undefined;
+      // a prompt that says "write `<path>` with `<text>`" with write offered writes that file
+      const written = offered.includes("write") ? /\bwrite `([^`]+)` with `([^`]+)`/.exec(prompt) : null;
       if (calls && library !== undefined) {
         line({ ...base(), message: { role: "assistant", content: "", tool_calls: [{ function: library.call }] }, done: false });
       } else if (calls && command !== undefined) {
         line({ ...base(), message: { role: "assistant", content: "", tool_calls: [{ function: { name: "shell", arguments: { command } } }] }, done: false });
+      } else if (calls && written !== null) {
+        line({ ...base(), message: { role: "assistant", content: "", tool_calls: [{ function: { name: "write", arguments: { path: written[1], content: written[2] } } }] }, done: false });
       } else if (calls) {
         const image = /\b(draw|image|ship)\b/i.test(prompt) ? tools.find((tool) => field(field(tool, "function"), "name") === "image") : undefined;
         const fn = field(field(image ?? tools[0], "function"), "name");

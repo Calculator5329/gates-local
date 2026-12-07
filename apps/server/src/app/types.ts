@@ -1,4 +1,5 @@
 import type { ImageChoice, Message, ShellStatus } from "@gates-local/contracts";
+import type { WorkspaceTurn } from "../chat/workspace-files.ts";
 import type { FitDeps } from "../fit/fit.ts";
 import type { FitTableSource } from "../fit/table.ts";
 import type { GpuLease } from "../gpu/lease.ts";
@@ -75,7 +76,7 @@ export interface AppDeps {
 export interface App {
   readonly handlers: AppHandlers;
   activeTurns(): number;
-  workspaceBusy(threadId: string): boolean;
+  readonly workspaceTurn: WorkspaceTurn;
   windowGone(window: number): void;
   started(id: string): { readonly turnId: string; readonly admission: Promise<Message>; readonly ended: Promise<void> } | undefined;
   readonly fitTable: Pick<FitTableSource, "changed" | "load">;

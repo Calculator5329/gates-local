@@ -210,7 +210,8 @@
   and Apply on the whole workspace. Neither is a tool the model can call, and Apply is
   refused from the phone and while the chat's reply is running.
 - Races are closed by taking turns, not by file handles (Node has no `openat`). Preview and
-  Save answer busy while the chat's reply runs. A reply's `write`, `edit` and `shell` calls
+  Save answer busy while a call of the chat's reply runs (the whole reply until 2026-12-06;
+  see "A file goes out between a reply's steps"). A reply's `write`, `edit` and `shell` calls
   run one at a time, and the reply counts as ended only once its shell's last process has
   gone. Apply holds the chat's workspace from its first read to its last write: a message
   sent meanwhile starts after it, and deleting the chat waits for it before archiving.
@@ -316,9 +317,10 @@ words, to four questions with a pick on each: "yeah do all your picks/reccs".
   from its first paint (480 px, 360 px on a phone), and scrolls inside it. It runs through
   the page route under the page lockdown, as the pop-up did: scripts, no network, no
   storage, nothing shared with the app. The box asks for the file and its one-time page
-  address only when it is near the screen. The server hands a chat's file out only between
-  replies, so the page appears when the reply that wrote it ends; after each later reply
-  the file is read again and the page is replaced only if its text changed. There are no
+  address only when it is near the screen. The page appears when the step that wrote the
+  file finishes, while the reply is still running (see "A file goes out between a reply's
+  steps" below). After every later finished step, and at each reply's end, the file is
+  read again and the page is replaced only if its text changed. There are no
   versions: the card shows the file as it is on disk. A file over 512 KB, or a window
   whose sandbox is off, shows the source as text in the same box. Clicking the card's name
   opens nothing; Save and Save as PDF stay on the card line.
@@ -339,6 +341,30 @@ words, to four questions with a pick on each: "yeah do all your picks/reccs".
   the app's own address, where a model's page would run with the app's origin. So the
   arrow is absent there, the same way Save as PDF is; Save downloads the file, and the
   person opens the download.
+- **A file goes out between a reply's steps (2026-12-06, later the same day).** The owner's
+  pick was "drawn as soon as the file is written"; the first build drew it at the reply's
+  end, because the server refused a chat's files for the whole of a running reply. With a
+  local model a reply can run a minute past the write, and the box sat empty that long.
+  - *Why the server refused.* It reads a file by checking each part of the path and then
+    opening it, and Node cannot do the two as one step. A `write` or `edit` under way could
+    leave a file half done, and a `shell` command under way could swap a folder for a link
+    between the check and the open. The app closes that by taking turns, not by file
+    handles ("Races are closed by taking turns", in the workspace decision above).
+  - *What changed.* The turn is now one call, not one reply. A reply's `write`, `edit` and
+    `shell` calls already run one at a time through one queue, and a `shell` call ends only
+    when its last process has gone. A request for a file while one of those calls runs is
+    still answered busy and reads nothing. A request between calls joins the same queue as
+    one turn, so a call that starts during the read waits for the read to end. While the
+    model is only writing words, nothing touches the folder, and the file goes out.
+  - *Shell files too.* A file a `shell` command made goes out the same way, when that
+    command has ended: the queue gives it the same finished moment a `write` has.
+  - *In the window.* The page's box reads the file when its card appears, and again at
+    every finished step and at the reply's end. A busy answer keeps what is drawn and waits
+    for the next of those moments. The box has its one height from the first paint, so the
+    page arriving moves nothing, mid-reply as at the end. Preview and Save follow the same
+    rule: they work between a running reply's calls and are refused during one.
+  - *Not changed.* Apply is still refused for the whole of a running reply, and a chat
+    being deleted hands out nothing.
 
 ## 2026-11-20 · Usage is day bars, speed a range in the table
 
