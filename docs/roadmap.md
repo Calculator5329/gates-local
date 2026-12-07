@@ -9,8 +9,12 @@ never shows a whisper stop, start or restart.
 
 *2026-12-07, seen on the first capability board (7f896892; 29 runs on two real models):*
 
-- [ ] <!-- workspace:id=work:198a0d3e-c33a-53a1-a3ff-277a6fcc0ef4 --> An app a model writes works where the chat draws it. Today a drawn page cannot submit a form and cannot use storage, so a budget app's Add button did nothing in 4 of 6 runs while the same files worked when opened by themselves.
+- [x] <!-- workspace:id=work:198a0d3e-c33a-53a1-a3ff-277a6fcc0ef4 --> An app a model writes works where the chat draws it. Today a drawn page cannot submit a form and cannot use storage, so a budget app's Add button did nothing in 4 of 6 runs while the same files worked when opened by themselves. Done 2026-12-07 (e8f451d5): a form's submit reaches the page's own handler and still sends nothing; storage is an in-memory stand-in that lasts while the page is drawn. The coordinator's pick, the owner may change it (the other options: storage that lasts between visits, or no change and a line saying to open the file in a browser).
       *Accept:* a browser step types into a drawn page whose script uses a form's submit and `localStorage`, and the total changes; the page still cannot reach the network or the app.
+- [ ] <!-- workspace:id=work:1770b7f1-6702-50c8-9a31-86999d1505a3 --> A drawn page's `alert`, `confirm` and `prompt` do nothing, and its download links are dead (a budget app that confirms before deleting a row never deletes). Decide whether a drawn page may show a modal or save a file.
+      *Accept:* the decision is recorded; if modals are allowed, a browser step on a page that confirms before deleting.
+- [ ] <!-- workspace:id=work:ddfbad07-de1d-5011-992c-1594cec14347 --> The files journey is green on a busy machine. On 2026-12-07 it was red 3 of 3 on dev there: a file read sent right after another one is refused as busy, the refusal has no cross-origin header, and the box says the file could not be opened.
+      *Accept:* the journey passes 5 of 5 on a machine held to one core, with its console check unchanged.
 - [ ] <!-- workspace:id=work:7a129976-2068-5ded-a20b-1707d73e9fa3 --> A drawn page whose script or stylesheet was blocked says so instead of showing a blank box (seen: a chart page that loads its library from the web).
       *Accept:* a drawn page that asks for an outside script shows one line naming what was blocked.
 - [ ] <!-- workspace:id=work:235b7c58-c5cf-5ab0-a023-da819a7092cf --> The model is told which files are already in the chat's folder, and the thread shows the folder when it holds something. Seen: with a script and its failing test in the folder, one model asked for the code 3 of 3 times.
