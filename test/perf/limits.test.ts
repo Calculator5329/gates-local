@@ -4,7 +4,8 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:f
 import { homedir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
-import { limitEnv, limited, parseLimit, readLimit } from "./limits.ts";
+import { helperCpus } from "./box.ts";
+import { allowedCores, limitEnv, limited, parseLimit, readLimit } from "./limits.ts";
 
 test("a limit names cores, an optional speed and optional memory, and refuses anything else", () => {
   expect(parseLimit("2c-2g")).toEqual({ spec: "2c-2g", cores: 2, speed: null, memoryMb: 2048 });
@@ -16,7 +17,17 @@ test("a limit names cores, an optional speed and optional memory, and refuses an
 });
 
 test.skipIf(process.platform !== "linux")("a limit that would not shrink this machine is refused", () => {
-  expect(() => limited(parseLimit("6c-2g"), ["true"], "unused", 6)).toThrow("nothing would be limited");
+  expect(() => limited(parseLimit("6c-2g"), ["true"], "unused", [0, 1, 2, 3, 4, 5])).toThrow("nothing would be limited");
+});
+
+test.skipIf(process.platform !== "linux")("a runner held to some cores gives the box the first of those, never core 0 by count", () => {
+  expect(allowedCores("Name:\tnode\nCpus_allowed_list:\t8-19\n")).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+  expect(allowedCores("Cpus_allowed_list:\t0-1,4,6-7\n")).toEqual([0, 1, 4, 6, 7]);
+  expect(() => allowedCores("Name:\tnode\n")).toThrow("No Cpus_allowed_list");
+  const held = [8, 9, 10, 11];
+  expect(limited(parseLimit("2c-2g"), ["true"], "unused", held).slice(0, 3)).toEqual(["taskset", "-c", "8,9"]);
+  expect(helperCpus(parseLimit("2c-2g"), held)).toBe("10,11");
+  expect(() => helperCpus(parseLimit("4c-2g"), held)).toThrow("leaves no cores");
 });
 
 // Needs a user systemd with the memory controller, as on the test machine and a Linux desktop.

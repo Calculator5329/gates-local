@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-06: the limited box picks its cores from the ones the runner may use
+
+- Tests: the box that gives a command fewer cores always pinned it to cores 0 and up. A runner that is itself held to other cores (a session kept on cores 8 to 19, say) may not use core 0, so the pin was refused, the box never started, and two tests in `test/perf/limits.test.ts` went red on a change that had nothing to do with them. This happened twice on 2026-12-06. The box now takes the first cores the runner may use, the performance helpers take the rest of that list, and the app's own pin is handed the same core numbers. On a runner with no such hold nothing changes: the box still gets cores 0 and up. Watched red three times under a hold on the old code, green under the same hold now. The performance comparison itself was not rerun under a hold.
+
 ## 2026-12-06: an HTML file is drawn as soon as it is written, while the reply goes on
 
 - Chat: a model wrote `chart.html`, then kept going for a minute (more steps, a closing paragraph), and the box under the card stayed empty until the reply ended. The page is now drawn when the step that wrote the file finishes, while the reply is still running. If the reply writes the file again, the page is replaced when that step finishes, and the file is read once more when the reply ends. The box keeps its one height, so nothing moves when the page arrives. A file a shell command made is drawn the same way, when the command has ended.

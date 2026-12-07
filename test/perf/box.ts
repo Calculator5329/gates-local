@@ -1,10 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { chromium } from "@playwright/test";
 import { ROOT } from "../e2e/env.ts";
-import { limitEnv, limited, type Limit } from "./limits.ts";
+import { allowedCores, limitEnv, limited, type Limit } from "./limits.ts";
 import type { ownProcesses } from "./processes.ts";
 
 function isGone(error: unknown): boolean {
@@ -24,17 +23,17 @@ function headlessBrowser(): string {
   return shell;
 }
 
-/** The helper CPUs never overlap the app's first N CPUs. */
-export function helperCpus(limit: Limit, cores = availableParallelism()): string {
-  if (limit.cores >= cores) throw new Error(`Limit ${limit.spec} leaves no cores for the performance helpers`);
-  return Array.from({ length: cores - limit.cores }, (_, i) => String(limit.cores + i)).join(",");
+/** The helper CPUs never overlap the app's: the app takes the first N this process may use, the helpers the rest. */
+export function helperCpus(limit: Limit, cores: readonly number[] = allowedCores()): string {
+  if (limit.cores >= cores.length) throw new Error(`Limit ${limit.spec} leaves no cores for the performance helpers`);
+  return cores.slice(limit.cores).join(",");
 }
 
 /** Own the keeper and sampler until the entire limited arm has stopped. */
 export async function performanceBox(processes: ReturnType<typeof ownProcesses>, limit: Limit, everything: boolean, out: string, report: string, signal: AbortSignal) {
   const others = helperCpus(limit);
   const env = { ...limitEnv(process.env), GL_PERF_OUT: out, GL_PERF_ACCOUNTING: "1", GL_PERF_HARNESS: ROOT, GL_PERF_NODE: process.execPath,
-    GL_PERF_HELPER_CPUS: others, GL_PERF_APP_CORES: String(limit.cores), GL_PERF_APP_GROUP: "", GL_PERF_BROWSER: "" };
+    GL_PERF_HELPER_CPUS: others, GL_PERF_APP_CORES: allowedCores().slice(0, limit.cores).join(","), GL_PERF_APP_GROUP: "", GL_PERF_BROWSER: "" };
   let keeper: ReturnType<typeof processes.spawn> | undefined;
   let sampler: ReturnType<typeof processes.spawn> | undefined;
   async function stopScope(marker: string) {

@@ -1,9 +1,8 @@
-// A smaller machine for one command: pinned to the first few cores, which can
+// A smaller machine for one command: pinned to the first few cores it may use, which can
 // also be slowed, with a memory ceiling and no swap. Linux with a user systemd
 // only, which is what the test machine has. Everything the command starts
 // stays in the box.
 import { readFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
 
 export interface Limit {
   readonly spec: string;
@@ -53,13 +52,29 @@ report
 exit "$code"`;
 
 /**
+ * The cores this process may run on, lowest first. A runner that is itself held
+ * to some cores has fewer than the machine, and may not have core 0 at all, so
+ * a box picks its cores from this list and never by counting from 0.
+ */
+export function allowedCores(status = readFileSync("/proc/self/status", "utf8")): number[] {
+  const list = /^Cpus_allowed_list:\s*(\S+)$/m.exec(status)?.[1];
+  if (!list) throw new Error("No Cpus_allowed_list in /proc/self/status");
+  return list.split(",").flatMap(part => {
+    const [first = Number.NaN, last = first] = part.split("-").map(Number);
+    if (!Number.isInteger(first) || !Number.isInteger(last) || last < first) throw new Error(`Unreadable core list "${list}"`);
+    return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  });
+}
+
+/**
  * The command line that runs `args` inside the limit and leaves a reading in
  * `reportFile` for `readLimit`. Refuses a core count this machine cannot go
  * under, so a limit that limits nothing is never recorded as one.
  */
-export function limited(limit: Limit, args: readonly string[], reportFile: string, machineCores = availableParallelism()): string[] {
+export function limited(limit: Limit, args: readonly string[], reportFile: string, machine?: readonly number[]): string[] {
   if (process.platform !== "linux") throw new Error("A limit needs Linux with a user systemd");
-  if (limit.cores >= machineCores) throw new Error(`Limit ${limit.spec} asks for ${limit.cores} cores; this machine has ${machineCores}, so nothing would be limited`);
+  const cores = machine ?? allowedCores();
+  if (limit.cores >= cores.length) throw new Error(`Limit ${limit.spec} asks for ${limit.cores} cores; this machine has ${cores.length}, so nothing would be limited`);
   const memory = limit.memoryMb === null ? [] : ["-p", `MemoryMax=${limit.memoryMb}M`, "-p", "MemorySwapMax=0"];
   // The time is handed out every 5 ms, so a slowed box stalls for a few
   // milliseconds at a time, not for most of a tenth of a second. It is a share
@@ -67,7 +82,7 @@ export function limited(limit: Limit, args: readonly string[], reportFile: strin
   // unslowed, and only one core at a percent slows everything by that much.
   const speed = limit.speed === null ? [] : ["-p", `CPUQuota=${limit.cores * limit.speed}%`, "-p", "CPUQuotaPeriodSec=5ms"];
   // OOMPolicy=continue keeps the wrapper alive after a kill so it can still report.
-  return ["taskset", "-c", `0-${limit.cores - 1}`, "systemd-run", "--user", "--scope", "--quiet", "--collect",
+  return ["taskset", "-c", cores.slice(0, limit.cores).join(","), "systemd-run", "--user", "--scope", "--quiet", "--collect",
     "-p", "MemoryAccounting=yes", "-p", "OOMPolicy=continue", ...memory, ...speed, "--", "sh", "-c", REPORT, "sh", reportFile, ...args];
 }
 

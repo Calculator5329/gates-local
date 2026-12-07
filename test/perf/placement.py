@@ -24,7 +24,7 @@ elif mode == 'app':
     group = os.environ.get('GL_PERF_APP_GROUP')
     if group:
         pathlib.Path(group, 'cgroup.procs').write_text(str(os.getpid()))
-        os.sched_setaffinity(0, set(range(int(os.environ['GL_PERF_APP_CORES']))))
+        os.sched_setaffinity(0, {int(core) for core in os.environ['GL_PERF_APP_CORES'].split(',')})
 else:
     raise ValueError('Unknown performance placement mode')
 os.execvp(command[0], command)
