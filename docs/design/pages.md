@@ -9,8 +9,11 @@ person fed in. The app treats it as hostile. It runs script, in a frame.
   (`apps/server/src/pages/route.ts`). The limits travel with it as
   response headers, so the page cannot take them off.
 - No network: nothing loads from or goes out to anywhere but `data:`
-  addresses. No child frames, no forms, no popups, no storage, an opaque
-  origin.
+  addresses. No child frames, no popups, an opaque origin. A form's
+  submit runs the page's own handler, but the form sends nothing
+  (`form-action 'none'`). Storage is an in-memory stand-in the server
+  puts ahead of the page's scripts, empty each time the page is drawn;
+  cookies and IndexedDB throw.
 - The WebRTC constructors are removed before the page's own script runs.
 - Every script element gets a one-time code from the server as the page
   is served. A `javascript:` address carries no code, so the page cannot

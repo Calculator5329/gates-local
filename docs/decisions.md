@@ -410,6 +410,42 @@ picks followed:
   Files the person attached are untouched. A picture from the image engine keeps its own
   card.
 
+**Added 2026-12-07 · a drawn page's forms fire and its storage lasts while it is open.**
+The coordinator's pick, awaiting the owner. On the first capability board a budget app a
+model wrote drew in the reply and its Add button did nothing in 4 of 6 runs; the same file
+worked when opened by itself. Two parts of the lock caused it: a sandbox without
+`allow-forms` drops a submit before the `submit` event fires, so `<form onsubmit=...>`
+never ran its handler; and a frame with no origin of its own throws on `localStorage`, so a
+script that loads saved items on its first line stopped there.
+
+- **Forms.** The frame's sandbox is `allow-scripts allow-forms`, in the page route's policy
+  and in `PAGE_SANDBOX` alike. The policy keeps `form-action 'none'`: the page's handler
+  runs, and a form still sends nothing. Measured in Chromium: a form with no `action`
+  keeps its page when nothing cancels it, but one with an `action` (relative or another
+  address) sent nothing and then left the frame on the browser's error page. So the
+  route's head script also cancels every submit's default after the page's own handlers
+  have run. With it, every kind probed (no action, a relative one, another address; GET
+  and POST; a handler that forgets `preventDefault`) keeps the page and sends nothing. A
+  script's `form.submit()` fires no submit event, so the listener does not cover it; the
+  policy still refuses it, and whether the frame then keeps the page was not probed.
+- **Storage.** The page route puts an in-memory `localStorage` and `sessionStorage` in the
+  same nonce'd script that removes WebRTC, ahead of the page's own scripts. They have the
+  methods of real storage and take items as properties too. They start empty each time the
+  page is drawn and are gone when it is drawn again; nothing is written anywhere. They are
+  added only to what the route serves, never to the file, so Code and Save show the page
+  as the model wrote it.
+- **Why this keeps the earlier reason.** The frame stays locked because a page beside the
+  chat that could keep data or reach a network could carry the chat out. The stand-in
+  holds only what the page itself put there, inside its own frame, for as long as it runs,
+  and shares nothing with the app or other pages. `allow-same-origin` is still never
+  added: with scripts on, it would give the page the server's real origin, its storage and
+  cookies.
+- **Not opened.** No pop-ups, top navigation, downloads or modals. Measured in Chromium:
+  `alert` returns at once with nothing shown, `confirm` answers false, `prompt` answers
+  null; `window.open` answers null; a download link does nothing; `document.cookie` and
+  `indexedDB` throw; `navigator.clipboard.writeText` is refused when called without a
+  click (with a click it was not probed).
+
 ## 2026-11-20 · Usage is day bars, speed a range in the table
 
 **Owner's words:** "how can we make the usage screen better", then "A" from three layouts.

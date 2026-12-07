@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it } from "vitest";
 import { type WsServer, startWsServer } from "../ws/server.ts";
 import { PAGES_KEPT, PAGE_MAX_BYTES, PAGE_TTL_MS, createPageRoute, pageDocument, pagePolicy, PAGE_NO_REMOTE_SCRIPT } from "./route.ts";
@@ -100,7 +101,10 @@ describe("the page route on the computer's listener", () => {
     expect(policy).toContain("default-src 'none'");
     expect(policy).toContain("frame-src 'none'");
     expect(policy).toContain("child-src 'none'");
-    expect(policy).toContain("sandbox allow-scripts");
+    // a form's submit reaches the page's handler, and the form still sends nothing and goes nowhere
+    expect(policy).toContain("; sandbox allow-scripts allow-forms");
+    expect(policy).toContain("form-action 'none'");
+    expect(policy).not.toMatch(/allow-same-origin|allow-popups|allow-top-navigation|allow-modals|allow-downloads/);
     expect(policy).not.toMatch(/connect-src|unsafe-eval/);
     // script elements run by the nonce alone: a javascript: address has none, so it cannot swap the document
     expect(policy).not.toMatch(/script-src-elem[^;]*unsafe-inline/);
@@ -145,10 +149,73 @@ describe("the page route on the phone's listener", () => {
     expect(r.status).toBe(200);
     // everything else on this listener refuses framing; its pages are framed by the phone's own origin
     expect(r.headers["x-frame-options"]).toBeUndefined();
-    expect(r.headers["content-security-policy"]).toMatch(/^default-src 'none'; .*; sandbox allow-scripts; frame-ancestors /);
+    expect(r.headers["content-security-policy"]).toMatch(/^default-src 'none'; .*; sandbox allow-scripts allow-forms; frame-ancestors /);
     expect(String(r.headers["content-security-policy"]).endsWith(`; frame-ancestors ${PHONE_ORIGIN}, ${PAGE_NO_REMOTE_SCRIPT}`)).toBe(true);
     expect((await send(phone, "GET", `/pages/${id}`, SERVE)).status).toBe(404);
     expect((await send(phone, "GET", "/", SERVE)).headers["x-frame-options"]).toBe("DENY");
+  });
+});
+
+const refused = () => { throw new Error("SecurityError"); };
+
+/**
+ * The script the route puts ahead of the page's own, run on a stand-in window whose storage
+ * throws, as a frame with no origin of its own does.
+ */
+function served() {
+  const script = /^<!doctype html><script nonce=ab12>([^<]*)<\/script>/.exec(pageDocument("<p>x</p>", "ab12"))?.[1] ?? "";
+  const listeners: Array<[string, (e: { preventDefault(): void }) => void, unknown]> = [];
+  const win: Record<string, unknown> = { RTCPeerConnection: () => undefined, addEventListener: (...a: (typeof listeners)[number]) => listeners.push(a) };
+  for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(win, name, { get: refused, configurable: true, enumerable: true });
+  runInNewContext(script, { window: win });
+  return Object.assign(win as { localStorage: Storage; sessionStorage: Storage; RTCPeerConnection: unknown }, { listeners });
+}
+
+describe("what a page's form does when nothing cancels it", () => {
+  it("its submit is cancelled after the page's own handlers, so the frame keeps the page", () => {
+    const { listeners } = served();
+    expect(listeners.map(([type, , capture]) => [type, capture])).toEqual([["submit", undefined]]);
+    let cancelled = false;
+    listeners[0]?.[1]({ preventDefault: () => { cancelled = true; } });
+    expect(cancelled).toBe(true);
+  });
+});
+
+describe("what a page finds in place of storage", () => {
+  it("keeps items with the methods real storage has", () => {
+    const { localStorage: kept } = served();
+    expect(kept.length).toBe(0);
+    expect(kept.getItem("spent")).toBeNull();
+    kept.setItem("spent", JSON.stringify([{ what: "Rent", cost: 900 }]));
+    // a number, as pages often pass, is kept as its text
+    Reflect.apply(kept.setItem, kept, ["count", 2]);
+    expect(JSON.parse(kept.getItem("spent") ?? "[]")).toEqual([{ what: "Rent", cost: 900 }]);
+    expect(kept.getItem("count")).toBe("2");
+    expect([kept.length, kept.key(0), kept.key(1), kept.key(2)]).toEqual([2, "spent", "count", null]);
+    kept.removeItem("spent");
+    expect([kept.length, kept.getItem("spent")]).toEqual([1, null]);
+    kept.clear();
+    expect(kept.length).toBe(0);
+  });
+
+  it("reads, writes and lists items as properties too, and its methods stay methods", () => {
+    const { localStorage: kept } = served();
+    expect(Reflect.set(kept, "total", 12.5)).toBe(true);
+    expect([Reflect.get(kept, "total"), kept.getItem("total"), "total" in kept, Object.keys(kept)]).toEqual(["12.5", "12.5", true, ["total"]]);
+    kept.setItem("getItem", "x");
+    expect(typeof kept.getItem).toBe("function");
+    expect(Reflect.get(kept, "missing")).toBeUndefined();
+    expect(Reflect.deleteProperty(kept, "total")).toBe(true);
+    expect(kept.getItem("total")).toBeNull();
+  });
+
+  it("gives session storage its own items, and still takes WebRTC away", () => {
+    const win = served();
+    win.localStorage.setItem("a", "1");
+    expect(win.sessionStorage.getItem("a")).toBeNull();
+    expect(win.RTCPeerConnection).toBeUndefined();
+    // each drawing of the page starts empty
+    expect(served().localStorage.length).toBe(0);
   });
 });
 
@@ -194,6 +261,15 @@ describe("pages waiting for their frame", () => {
   it("a script start tag inside a string of the page's own script does not end that string", () => {
     const doc = pageDocument(`<script>el.innerHTML = "<script>x</script>";</script>`, "ab12");
     expect(doc).toContain(`el.innerHTML = "<script nonce=ab12 >x</script>";`);
+  });
+
+  it("the page's own text is served as written, apart from its scripts' nonces: storage comes only with the serving", () => {
+    const code = '<!doctype html><html><head><title>Budget</title></head><body><form id=f></form><script>localStorage.getItem("spent")</script></body></html>';
+    const doc = pageDocument(code, "ab12");
+    const [, before = "", after = ""] = /^(<!doctype html><script nonce=ab12>[^<]*<\/script>)([\s\S]*)$/.exec(doc) ?? [];
+    expect(before).toContain("sessionStorage");
+    expect(`<!doctype html>${after.replaceAll("<script nonce=ab12 >", "<script>")}`).toBe(code);
+    expect(code).not.toContain("sessionStorage");
   });
 
   it("two pages get two nonces", async () => {

@@ -3,7 +3,8 @@
 // its text, a reply's write steps and a file a shell command made show as file
 // cards, an HTML file and a picture are each one box (a bar with the name and
 // buttons, then the page or picture) of one size, drawn with no click and as
-// soon as the step that made them ends while the reply is still running, Code
+// soon as the step that made them ends while the reply is still running, a
+// drawn budget app's form and storage work while a form that sends goes nowhere, Code
 // flips an HTML file's box to its text and back, a click on a picture opens it
 // in the pop-up, Preview opens markdown there, small HTML in a reply draws
 // at reply width with the app's theme and fits its height in one jump, and Save
@@ -12,9 +13,11 @@ import { readFile } from "node:fs/promises";
 import { createClient } from "@gates-local/contracts";
 import type { Page } from "@playwright/test";
 import { textPdf } from "../../apps/server/test/text-pdf.ts";
+import { FAKE_ORIGIN, LEFT_PATH } from "../fake-ollama/page-replies.ts";
 import { FAKE_URL } from "./env.ts";
 import { expect, sendMessage, stack, test, waitReady } from "./fixtures.ts";
 import { MADE_REPORT } from "./seed.ts";
+import { holds } from "./waits.ts";
 
 const PDF_WORDS = "Rooms cost three hundred and ten.";
 /** A whole PNG, two pixels by two, as the bytes the shell's own printf writes. */
@@ -40,6 +43,26 @@ async function dropPdf(page: Page, name: string, bytes: Buffer): Promise<void> {
     for (const type of ["dragenter", "dragover", "drop"]) window.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
   }, { name, bytes: [...bytes] });
 }
+
+/**
+ * A budget app as models write it: storage read on its first line, an inline submit handler, and a
+ * second form that would send to the fake server, whose request log shows whether it did.
+ */
+const BUDGET_PAGE = [
+  '<!doctype html><html><head><meta charset="utf-8"><title>Budget</title></head><body>',
+  '<form onsubmit="add(event)"><input id="cost" type="number" step="any"><button>Add</button></form>',
+  '<p>Total: <b id="total">none</b></p><ul id="rows"></ul>',
+  `<form action="${FAKE_ORIGIN}${LEFT_PATH}/form" method="post"><input name="what" value="rent"><button>Send</button></form>`,
+  "<script>",
+  'const items = JSON.parse(localStorage.getItem("items") || "[]");',
+  'function draw() { document.getElementById("total").textContent = String(items.reduce((s, n) => s + n, 0)); document.getElementById("rows").innerHTML = items.map((n) => "<li>" + n + "</li>").join(""); }',
+  'function add(e) { e.preventDefault(); const cost = document.getElementById("cost"); items.push(Number(cost.value)); localStorage.setItem("items", JSON.stringify(items)); cost.value = ""; draw(); }',
+  "draw();",
+  "</script></body></html>",
+].join("");
+
+/** What the fake server was asked at the path a page's form would send to. */
+const sentFrom = async () => ((await (await fetch(`${FAKE_URL}/__fake/state`)).json()) as { requests: { path: string }[] }).requests.map((r) => r.path).filter((p) => p.includes(LEFT_PATH));
 
 test.use({ seed: "files" });
 
@@ -139,6 +162,27 @@ test("a PDF reaches the model as its text; a reply's files preview and save; sma
     await expect(frame).toHaveAttribute("data-early", "");
     await page.unroute(/\/pages(\?.*)?$/);
     await stack.scenario("models");
+  });
+
+  await test.step("a budget app the model wrote adds a row from its form and keeps it in storage; a form that sends goes nowhere", async () => {
+    await sendMessage(page, `Use the tool to write \`budget.html\` with \`${BUDGET_PAGE}\``);
+    const turn = page.getByTestId("chat.reply.turn").last();
+    const frame = turn.getByTestId("chat.file.page.frame");
+    const app = frame.contentFrame();
+    // the page's first line reads storage, so the total is drawn only when that read works
+    await expect(app.locator("#total")).toHaveText("0");
+    await app.locator("#cost").fill("12.5");
+    await app.locator("#cost").press("Enter");
+    await expect(app.locator("#total")).toHaveText("12.5");
+    await app.locator("#cost").fill("30");
+    await app.getByRole("button", { name: "Add" }).click();
+    await expect(app.locator("#total")).toHaveText("42.5");
+    await expect(app.locator("#rows li")).toHaveCount(2);
+    // a form with an address and no handler of its own: the frame keeps its page and the total, and nothing reaches the address
+    const at = await frame.getAttribute("src");
+    const before = await sentFrom();
+    await app.getByRole("button", { name: "Send" }).click();
+    await holds(page, 500, async () => [await frame.getAttribute("src"), page.frames().filter((f) => f.url().includes(LEFT_PATH)).length, await sentFrom(), await app.locator("#total").textContent()], [at, 0, before, "42.5"], { message: "the frame's page, what reached the form's address, and the total" });
   });
 
   // the chart's page address waits here, so its box is measured before the page loads
