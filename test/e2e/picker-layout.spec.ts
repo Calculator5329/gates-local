@@ -272,19 +272,20 @@ test.describe("at the usual window size", () => {
     test.use({ installed: ["qwen3.5:4b", "alice/custom:latest"] });
 
     for (const width of [1440, 360]) {
-      test(`the model button keeps one width with its words at both edges, and an unknown maker stays in line, at ${width}px`, async ({ page, open }, info) => {
+      test(`the model button keeps one width with its mark, name and size together beside Send, and an unknown maker stays in line, at ${width}px`, async ({ page, open }, info) => {
         await page.setViewportSize({ width, height: 900 });
         await open(); await waitReady(page);
         const trigger = page.locator("#modelBtn");
         await expect(trigger.locator(".picker-trigger-name")).toContainText("Qwen");
         const spacing = await trigger.evaluate(button => {
-          const first = button.firstElementChild!;
-          const last = button.querySelector(".picker-trigger-ctx")!;
+          const parts = [...button.children].filter(el => el.matches(".maker-mark, .picker-trigger-name, .picker-trigger-ctx")).map(el => el.getBoundingClientRect());
           const box = button.getBoundingClientRect();
-          return { left: first.getBoundingClientRect().left - box.left, right: box.right - last.getBoundingClientRect().right };
+          return { right: box.right - parts.at(-1)!.right, gaps: parts.slice(1).map((part, i) => part.left - parts[i]!.right) };
         });
-        expect(spacing.left, "the mark starts at the button's padding").toBeLessThanOrEqual(11);
-        expect(Math.abs(spacing.left - spacing.right), "the same padding at both edges").toBeLessThanOrEqual(1);
+        // the owner, 2026-12-06: the name at one edge and the size at the other "looked so weird"
+        expect(spacing.right, "the size ends at the button's padding").toBeLessThanOrEqual(11);
+        expect(spacing.gaps).toHaveLength(2);
+        for (const gap of spacing.gaps) expect(gap, "the mark, the name and the size sit together").toBeLessThanOrEqual(8);
         const before = await trigger.boundingBox();
         await page.locator(".composer").screenshot({ path: info.outputPath(`model-button-${width}.png`), animations: "disabled" });
         await trigger.focus(); await trigger.press("ArrowDown");

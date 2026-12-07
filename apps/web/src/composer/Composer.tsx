@@ -85,12 +85,18 @@ function thinkNote(model: ModelInfo | undefined, name: string, downloading: bool
 
 // why: one identity at module level, so the observer comes and goes with the drawn name
 const fitName = (el: HTMLSpanElement | null): (() => void) | undefined => {
-  const full = el?.querySelector<HTMLElement>(".ptn-f");
-  if (!el || !full || typeof ResizeObserver === "undefined") return;
-  const fit = () => { el.dataset["fit"] = full.offsetWidth > el.clientWidth ? "short" : "full"; };
+  const full = el?.querySelector<HTMLElement>(".ptn-f"), button = el?.parentElement;
+  if (!el || !full || !button || typeof ResizeObserver === "undefined") return;
+  const fit = () => {
+    // why: the name is as wide as its words, so its room is that plus what the button has spare
+    const first = button.firstElementChild;
+    const spare = first instanceof HTMLElement ? first.offsetLeft - parseFloat(getComputedStyle(button).paddingLeft) : 0;
+    el.dataset["fit"] = full.offsetWidth > el.clientWidth + Math.max(0, spare) ? "short" : "full";
+  };
   const seen = new ResizeObserver(fit);
   seen.observe(el);
   seen.observe(full);
+  seen.observe(button);
   fit();
   return () => seen.disconnect();
 };

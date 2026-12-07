@@ -50,7 +50,8 @@
 .pk-for{flex:1;min-width:0;display:flex;align-items:center;gap:8px;color:var(--foreground)}
 .pk-for .pk-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pk-context-rows{padding-top:8px}
-.pk-ctx-row{height:34px;width:100%;display:grid;grid-template-columns:32px minmax(0,1fr) 12px;align-items:center;gap:8px;text-align:left;font-size:14px;border-radius:var(--r-picker)}
+/* the same 8 px inside the highlight as a model row, so the size never sits on the highlight's edge */
+.pk-ctx-row{height:34px;width:100%;display:grid;grid-template-columns:32px minmax(0,1fr) 12px;align-items:center;gap:8px;padding:0 8px;text-align:left;font-size:14px;border-radius:var(--r-picker)}
 .pk-ctx-row:hover:enabled,.pk-ctx-row:focus-visible{background:var(--hover)}
 .pk-ctx-row:disabled{color:var(--faint);cursor:not-allowed}
 .pk-context-check{display:flex;justify-content:flex-end;align-items:center}

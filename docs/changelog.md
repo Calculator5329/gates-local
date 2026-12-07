@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-06: the model button's number sits with its name, and the context list has an inside edge
+
+- Composer: the model button showed its name at the left edge and the context size at the right edge of one fixed width, so "Qwen 3.5 9B" and "16k" stood apart with a blank stretch between them. The mark, the name and the size now sit together at the button's right end, beside Send. The button keeps its width, so nothing beside it moves when the model changes.
+- Picker: in the context list, the size ("32k") sat on the very edge of the row's highlight. The rows have the same 8 px inside the highlight as the model rows.
+
 ## 2026-12-06: no held seconds beside Writing
 
 - Chat: a model that thought for a second and then wrote a long reply showed "1 s Writing" for the whole reply. The seconds are the thinking and tool time, which stop when the writing starts, so the number sat still beside a live word and read as a frozen clock. The live line now shows seconds only while they count (Thinking, a running tool call); while the reply is written it says "Writing" alone. The finished line still says how long the model thought.
