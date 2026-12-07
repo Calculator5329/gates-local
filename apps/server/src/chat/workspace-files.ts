@@ -54,18 +54,31 @@ export interface WorkspaceTurnDeps {
 }
 
 // decision: docs/decisions.md "Files in and out of a chat": a file goes out between a reply's calls
-export const workspaceTurns = ({ calls, deleting }: WorkspaceTurnDeps): WorkspaceTurn => (threadId, read) => {
-  if (deleting(threadId)) return undefined;
-  const queue = calls(threadId);
-  if (queue === undefined) return read();
-  // why: joining the queue makes a call that starts during the read wait for the read to end
-  return queue.pending() ? undefined : queue.run(read);
+export const workspaceTurns = ({ calls, deleting }: WorkspaceTurnDeps): WorkspaceTurn => {
+  // why: a read in the queue is no call, so a read asked for beside it lines up and is not refused
+  const reads = new WeakMap<object, number>();
+  return (threadId, read) => {
+    if (deleting(threadId)) return undefined;
+    const queue = calls(threadId);
+    if (queue === undefined) return read();
+    const queued = reads.get(queue) ?? 0;
+    if (queue.pending() > queued) return undefined;
+    reads.set(queue, queued + 1);
+    // why: joining the queue makes a call that starts during the read wait for the read to end
+    const sent = queue.run(read);
+    const left = () => { reads.set(queue, (reads.get(queue) ?? 1) - 1); };
+    void sent.then(left, left);
+    return sent;
+  };
 };
 
 // why: the sandbox CSP keeps a browser from ever running these bytes as a page on our origin
 export async function serveWorkspaceFile(req: IncomingMessage, res: ServerResponse, dataDir: string, turn?: WorkspaceTurn): Promise<void> {
   const match = ROUTE.exec(new URL(req.url ?? "/", "http://loopback").pathname);
-  const gone = () => { if (!res.headersSent) res.writeHead(404, { "Content-Length": 0, "Cache-Control": "no-store" }).end(); };
+  const origin = req.headers.origin;
+  // why: every answer carries it, so the window reads a busy or missing answer as that, not a failure
+  const allowed = typeof origin === "string" ? { "Access-Control-Allow-Origin": origin, Vary: "Origin" } : {};
+  const gone = () => { if (!res.headersSent) res.writeHead(404, { ...allowed, "Content-Length": 0, "Cache-Control": "no-store" }).end(); };
   if (req.method !== "GET" || match === null) return gone();
   let threadId: string, relative: string;
   try { [threadId, relative] = [decodeURIComponent(match[1] ?? ""), match[2]!.split("/").map(decodeURIComponent).join("/")]; } catch { return gone(); }
@@ -74,9 +87,8 @@ export async function serveWorkspaceFile(req: IncomingMessage, res: ServerRespon
     if (handle === undefined) return gone();
     try {
       const bytes = await handle.readFile();
-      const origin = req.headers.origin;
       res.writeHead(200, {
-        ...(typeof origin === "string" ? { "Access-Control-Allow-Origin": origin, Vary: "Origin" } : {}),
+        ...allowed,
         "Content-Type": servedType(relative),
         "Content-Length": bytes.length,
         // why: an HTML or SVG file opened at this address is shown as text and runs nothing
@@ -89,6 +101,6 @@ export async function serveWorkspaceFile(req: IncomingMessage, res: ServerRespon
   };
   const sent = turn === undefined ? send() : turn(threadId, send);
   // why: Preview and Save never read a file the reply's running call may be writing or moving
-  if (sent === undefined) { res.writeHead(409, { "Content-Length": 0, "Cache-Control": "no-store" }).end(); return; }
+  if (sent === undefined) { res.writeHead(409, { ...allowed, "Content-Length": 0, "Cache-Control": "no-store" }).end(); return; }
   await sent;
 }

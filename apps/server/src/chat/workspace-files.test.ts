@@ -22,6 +22,34 @@ async function read(dataDir: string, threadId: string, relative: string): Promis
   try { return await handle.readFile("utf8"); } finally { await handle.close(); }
 }
 
+const WINDOW = "http://127.0.0.1:5187";
+const ALLOWED = { "Access-Control-Allow-Origin": WINDOW, Vary: "Origin" };
+interface Answer { readonly status: number; readonly headers: Readonly<Record<string, unknown>> }
+
+/**
+ * A chat with a running reply and its call queue; `ask` is the window's request for one of its
+ * files, and `sent` runs the moment the answer's body has gone, before the read has finished.
+ */
+async function runningReply() {
+  const { dataDir } = await workspace();
+  const queue = createToolQueue();
+  const state = { deleting: false };
+  const order: string[] = [];
+  const turn = workspaceTurns({ calls: (threadId) => threadId === "thread-1" ? queue : undefined, deleting: () => state.deleting });
+  const ask = async (relative = "out/report.md", sent?: () => void): Promise<Answer> => {
+    const answer = { status: 0, headers: {}, headersSent: false };
+    const res = {
+      get headersSent() { return answer.headersSent; },
+      writeHead(code: number, headers: Record<string, unknown> = {}) { Object.assign(answer, { status: code, headers, headersSent: true }); return res; },
+      end() { order.push(`answered ${answer.status}`); sent?.(); return res; },
+    };
+    const req = { method: "GET", url: `/files/workspaces/thread-1/${relative}`, headers: { origin: WINDOW } };
+    await serveWorkspaceFile(req as unknown as IncomingMessage, res as unknown as ServerResponse, dataDir, turn);
+    return answer;
+  };
+  return { queue, state, order, ask };
+}
+
 describe("workspace files", () => {
   it("opens a plain file inside the chat's folder and nothing that leaves it", async () => {
     const { dataDir, dir, outside } = await workspace();
@@ -45,22 +73,8 @@ describe("workspace files", () => {
   });
 
   it("hands a file out between a running reply's workspace calls, and never during one", async () => {
-    const { dataDir } = await workspace();
-    const queue = createToolQueue();
-    const state = { deleting: false };
-    const order: string[] = [];
-    const turn = workspaceTurns({ calls: (threadId) => threadId === "thread-1" ? queue : undefined, deleting: () => state.deleting });
-    const ask = async () => {
-      const answer = { status: 0, headersSent: false };
-      const res = {
-        get headersSent() { return answer.headersSent; },
-        writeHead(code: number) { answer.status = code; answer.headersSent = true; return res; },
-        end() { order.push(`answered ${answer.status}`); return res; },
-      };
-      const req = { method: "GET", url: "/files/workspaces/thread-1/out/report.md", headers: {} };
-      await serveWorkspaceFile(req as unknown as IncomingMessage, res as unknown as ServerResponse, dataDir, turn);
-      return answer.status;
-    };
+    const { queue, state, order, ask: answer } = await runningReply();
+    const ask = async () => (await answer()).status;
     // the reply runs and no call is under way: the finished file goes out
     expect(await ask()).toBe(200);
     // a write under way: refused, and nothing is read
@@ -80,6 +94,53 @@ describe("workspace files", () => {
     // a chat being deleted hands out nothing
     state.deleting = true;
     expect(await ask()).toBe(409);
+  });
+
+  it("answers two reads asked for at the same moment", async () => {
+    const { ask } = await runningReply();
+    expect((await Promise.all([ask(), ask()])).map((a) => a.status)).toEqual([200, 200]);
+  });
+
+  it("answers a read that arrives the instant another read's bytes went out, while that read still holds the file", async () => {
+    const { ask } = await runningReply();
+    let next: Promise<Answer> | undefined;
+    expect((await ask("out/report.md", () => { next ??= ask(); })).status).toBe(200);
+    expect((await next)?.status).toBe(200);
+  });
+
+  it("still refuses a read once a call waits, even behind a read", async () => {
+    const { queue, ask } = await runningReply();
+    const write: { done?: () => void } = {};
+    let writing: Promise<void> | undefined;
+    let after: Promise<Answer> | undefined;
+    await ask("out/report.md", () => {
+      writing ??= queue.run(() => new Promise<void>((done) => { write.done = done; }));
+      after ??= ask();
+    });
+    expect((await after)?.status).toBe(409);
+    await vi.waitFor(() => expect(write.done).toBeDefined());
+    write.done?.();
+    await writing;
+  });
+
+  it("answers a missing file with the cross-origin header the file goes out with", async () => {
+    const { ask } = await runningReply();
+    expect((await ask()).headers).toMatchObject(ALLOWED);
+    const gone = await ask("out/missing.md");
+    expect(gone.status).toBe(404);
+    expect(gone.headers).toMatchObject(ALLOWED);
+  });
+
+  it("refuses a read during a call with that header too, so the window can tell busy from gone", async () => {
+    const { queue, ask } = await runningReply();
+    const write: { done?: () => void } = {};
+    const writing = queue.run(() => new Promise<void>((done) => { write.done = done; }));
+    const busy = await ask();
+    expect(busy.status).toBe(409);
+    expect(busy.headers).toMatchObject(ALLOWED);
+    await vi.waitFor(() => expect(write.done).toBeDefined());
+    write.done?.();
+    await writing;
   });
 
   it("serves HTML and SVG as plain text, so they never run as a page", () => {

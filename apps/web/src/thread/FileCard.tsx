@@ -32,17 +32,11 @@ export interface FileServer {
   readonly token: string | null;
 }
 
-// why: the server refuses a chat's file while it reads another, so two boxes never ask at once
-let lastRead: Promise<unknown> = Promise.resolve();
-
-function fileBlob(url: string): Promise<Blob> {
-  const read = lastRead.then(async () => {
-    const r = await fetch(url, { credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" });
-    if (!r.ok) throw new Error(String(r.status));
-    return r.blob();
-  });
-  lastRead = read.catch(() => undefined);
-  return read;
+// why: the server lines up reads of one chat's files itself, so every box asks when it needs to
+async function fileBlob(url: string): Promise<Blob> {
+  const r = await fetch(url, { credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.blob();
 }
 
 const PICTURE_TYPE: Readonly<Record<string, string>> = {
@@ -128,8 +122,8 @@ function useNear(): readonly [boolean, Watch] {
   const watch = useCallback<Watch>((box) => {
     if (box === null) return undefined;
     if (typeof IntersectionObserver === "undefined") { setNear(true); return undefined; }
-    const margins: IntersectionObserverInit & { scrollMargin?: string } = { rootMargin: NEAR, scrollMargin: NEAR };
-    const seen = new IntersectionObserver((rows) => { if (rows.some((row) => row.isIntersecting)) { setNear(true); seen.disconnect(); } }, margins);
+    // why: with the page as root, scrollMargin missed a box just under the chat; the chat as root works
+    const seen = new IntersectionObserver((rows) => { if (rows.some((row) => row.isIntersecting)) { setNear(true); seen.disconnect(); } }, { root: box.closest(".tl"), rootMargin: NEAR });
     seen.observe(box);
     return () => seen.disconnect();
   }, []);
@@ -324,7 +318,7 @@ function useStepRead<T>(url: string | null, threadId: string, load: (url: string
   const read = useLoad(url === null ? null : `${ends.count}\n${Math.max(steps, 0)}\n${url}`, () => load(url ?? ""));
   // why: what is drawn stays up while the reply runs on, and changes only when the file did
   const [got, setGot] = useState<Read<T>>();
-  // why: a refusal keeps what is drawn; the next finished step, or the reply's end, reads again
+  // why: busy means a call runs; its end is a finished step or the reply's end, which reads again
   const now = read !== "busy" ? read : steps === NO_REPLY && got === undefined ? "failed" : undefined;
   if (now !== undefined && !same(got, now)) setGot(() => now);
   return got;
