@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-06: one page of clips shows which jobs each real model can do
+
+- Tests: nothing showed whether a real model on a real card can finish a whole job in the app; the real-model smoke only proves that a tiny model streams and stops. One command now records six jobs a person would bring (build a small budget app, chart a spreadsheet, fix a failing test, read a PDF, make a picture, and stop, redo and switch model) on each model you name, three runs each, and draws a board: one row per job, one column per model. A cell shows passes of runs, the middle time from Send to done and the app's own tokens per second, and a click plays that cell's clip in place. Clips are in real time with a seconds counter that starts at Send.
+- A script decides every outcome and never takes the model's word for it. It types two expenses into the page the app drew and reads the total, runs the test in the chat's workspace and checks the test file is unchanged, looks for a planted number from page two of the PDF, and reads the size of the picture.
+- A model the runtime does not have is downloaded through the app's own model picker, and the download is recorded too. Rows the app cannot be recorded on yet show a dashed cell: "not built" for searching the web, "not recorded yet" for looking at a picture, asking about your own files and talking to it.
+- It loads real models, so it is off unless asked for (`GATES_CAPABILITY=1`) and takes every machine fact from the environment. [Testing](testing.md#capability-board) has the command and the settings.
+
 ## 2026-12-06: a file's name and buttons are a bar on its page, with a Code button, and pictures are drawn too
 
 - Chat: an HTML file a reply wrote showed as two things, a small pill with the name and buttons and, under it, a separate box with the page, each with its own outline. They are now one box, like a small window: a bar on top (the name and size on the left; Code, Save, Save as PDF and the desktop app's open arrow on the right), a hairline, then the page at the same fixed height as before. Only the size stands beside the name ("budget.html 4 KB"), because the name already says the type. Markdown, PDF and text cards are unchanged.

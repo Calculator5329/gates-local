@@ -78,6 +78,61 @@ leaves this spec out. To watch the missing-model failure, add
 `GATES_REAL_SMOKE_MODEL=smollm2:missing-smoke-model`. Keep `real-ollama.log`,
 the screenshot, the trace and `evidence.json` from a run.
 
+## Capability board
+
+A board of short clips: one row per job a person would bring (build a small
+app, chart a spreadsheet, fix a failing test, read a PDF, make a picture,
+stop and redo and switch model), one column per real model, three runs per
+cell. It loads real models onto the machine's card, so it is off unless
+asked for, and `pnpm e2e` never runs it. On a machine with a model runtime
+and a graphics card:
+
+```sh
+GATES_CAPABILITY=1 \
+GATES_CAPABILITY_OLLAMA_URL=<the model runtime's address> \
+GATES_CAPABILITY_MODELS=gemma4:12b,qwen3.5:9b \
+GATES_CAPABILITY_OUT=<a folder outside the repo> \
+node test/capability/run.ts
+```
+
+It writes `<out>/<date>-<short commit>/index.html`, a page that opens from
+disk. A cell shows passes of runs, the middle time from Send to done and the
+app's own tokens per second; a click plays that cell's clip in place, and the
+other runs are one click further. Every run keeps `clip.mp4` (real time, a
+seconds counter from Send burned in), `clip.webm`, `final.png`, the saved
+thread and `result.json`. A script decides each outcome and never takes the
+model's word for it: it types expenses into the page the app drew, runs the
+test itself, reads the picture's size. The jobs are in
+`test/capability/jobs.ts`.
+
+A model the runtime does not have is downloaded through the app's own model
+picker, and that download is recorded as a clip in `downloads/`. Pictures
+are set up once through the app's own setup (one large download) unless
+`GATES_CAPABILITY_COMFY_URL` names an image engine that is already running.
+A run that finished is kept, so the same command carries on a set that was
+stopped. `node test/capability/board.ts <board folder>` redraws the page
+from the `result.json` files without running anything.
+
+Other settings, all from the environment:
+
+| Setting | What it does |
+|---|---|
+| `GATES_CAPABILITY_RUNS` | Runs per cell (3). |
+| `GATES_CAPABILITY_JOBS` | Only these jobs, by id: `app,chart,fix,pdf,picture,switch`. |
+| `GATES_CAPABILITY_BOARD` | Carry on this board folder instead of starting today's. |
+| `GATES_CAPABILITY_LOCK` | A file to hold a lock on while models are loaded, on a machine other jobs share. |
+| `GATES_CAPABILITY_STOP_IF` | A pattern; if a program on the card matches it, the run stops before loading anything. |
+| `GATES_CAPABILITY_REPLY_MINUTES` | How long one reply may take (10). |
+| `GATES_CAPABILITY_WEB_PORT` | The port the built window is served on (5296). |
+| `GATES_CAPABILITY_MODEL_FILES`, `GATES_CAPABILITY_LLAMA_SERVER` | A folder of model files and the llama-server that runs them. With both set, a file's name in the app's list can be a column, and `model-files.json` records what the list says about each file. |
+| `GATES_LOCAL_CHROMIUM` | The browser to record with. |
+| `GL_E2E_PREBUILT=1` | Skip the build when the window is already built. |
+
+It needs `ffmpeg` and `python3` on the path. The chat jobs of a two-model
+set took 16 minutes on a 16 GB card once the models were downloaded; the
+picture row has not been timed as part of a set yet, and the model-files
+column has been written but not run.
+
 ## Desktop smoke
 
 ```sh
