@@ -1,9 +1,11 @@
 /// <reference lib="dom" />
 // Files in and out of a chat, one journey: an attached PDF reaches the model as
 // its text, a reply's write steps and a file a shell command made show as file
-// cards, an HTML file draws under its card in a box of one size with no click,
-// and as soon as its write step ends while the reply is still running,
-// Preview opens markdown and an image in the pop-up, small HTML in a reply draws
+// cards, an HTML file and a picture are each one box (a bar with the name and
+// buttons, then the page or picture) of one size, drawn with no click and as
+// soon as the step that made them ends while the reply is still running, Code
+// flips an HTML file's box to its text and back, a click on a picture opens it
+// in the pop-up, Preview opens markdown there, small HTML in a reply draws
 // at reply width with the app's theme and fits its height in one jump, and Save
 // hands the browser the file.
 import { readFile } from "node:fs/promises";
@@ -15,6 +17,8 @@ import { expect, sendMessage, stack, test, waitReady } from "./fixtures.ts";
 import { MADE_REPORT } from "./seed.ts";
 
 const PDF_WORDS = "Rooms cost three hundred and ten.";
+/** A whole PNG, two pixels by two, as the bytes the shell's own printf writes. */
+const TINY_PNG = String.raw`\211\120\116\107\015\012\032\012\000\000\000\015\111\110\104\122\000\000\000\002\000\000\000\002\010\002\000\000\000\375\324\232\163\000\000\000\020\111\104\101\124\170\332\143\320\237\347\002\104\014\020\012\000\035\226\004\105\147\032\157\274\000\000\000\000\111\105\116\104\256\102\140\202`;
 
 /** The reply the fake holds after its first words writes on to its end. */
 async function release(): Promise<void> {
@@ -78,16 +82,26 @@ test("a PDF reaches the model as its text; a reply's files preview and save; sma
     await expect(made).toContainText("CSV ·");
   });
 
-  await test.step("an image card still opens the pop-up", async () => {
-    await sendMessage(page, "Use the tool to run `echo x > shot.png`");
+  await test.step("a picture a reply made is drawn under its bar with no click, and a click opens the pop-up", async () => {
+    await sendMessage(page, `Use the tool to run \`printf '${TINY_PNG}' > shot.png\``);
     const shot = page.getByTestId("chat.reply.turn").last().getByTestId("chat.file");
     await expect(shot).toContainText("shot.png");
+    const drawn = shot.getByTestId("chat.file.page").locator("img");
+    // the picture's own width says it was read and drawn; it is never shown larger than that
+    await expect.poll(() => drawn.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2);
+    expect(await drawn.evaluate((img: HTMLImageElement) => img.clientWidth)).toBeLessThanOrEqual(2);
+    await expect(page.getByTestId("ui.dialog.panel")).toHaveCount(0);
     await expect(page.getByTestId("chat.reply.turn").last()).toHaveClass(/\bdone\b/);
     await shot.getByTestId("chat.file.preview").click();
     const body = page.getByTestId("chat.file.preview.body");
-    await expect(body.locator("img")).toHaveCount(1);
+    await expect.poll(() => body.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2);
     await page.keyboard.press("Escape");
     await expect(body).toHaveCount(0);
+    // an SVG is a picture too: drawn as an image from its bytes, never put into the app's own page
+    await sendMessage(page, 'Use the tool to write `mark.svg` with `<svg xmlns="http://www.w3.org/2000/svg" width="3" height="2"><rect width="3" height="2" fill="green"/></svg>`');
+    const mark = page.getByTestId("chat.reply.turn").last().getByTestId("chat.file").getByTestId("chat.file.page");
+    await expect.poll(() => mark.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(3);
+    await expect(mark.locator("svg")).toHaveCount(0);
   });
 
   await test.step("an HTML file is drawn once its write step ends, while the reply is still running", async () => {
@@ -102,8 +116,9 @@ test("a PDF reaches the model as its text; a reply's files preview and save; sma
     });
     await sendMessage(page, "Use the tool to write `early.html` with `<h1>Early page</h1>`");
     const turn = page.getByTestId("chat.reply.turn").last();
-    const box = turn.getByTestId("chat.file.page");
-    await expect(box).toBeVisible();
+    // the bar and the page are one object, and that object is what keeps its size
+    const box = turn.getByTestId("chat.file");
+    await expect(box.getByTestId("chat.file.page")).toBeVisible();
     await expect(box.locator("iframe")).toHaveCount(0);
     const held = await box.boundingBox();
     early.load?.();
@@ -137,24 +152,50 @@ test("a PDF reaches the model as its text; a reply's files preview and save; sma
   const reply = page.getByTestId("chat.reply.turn").last();
   const cards = reply.getByTestId("chat.file");
 
-  await test.step("an HTML file is drawn under its card with no click, in a box that keeps its size", async () => {
-    const box = reply.getByTestId("chat.file.page");
-    await expect(box).toBeVisible();
-    await expect(box.locator("iframe")).toHaveCount(0);
-    const held = await box.boundingBox();
+  await test.step("an HTML file is one box at reply width: its bar, then its page, drawn with no click", async () => {
+    const file = cards.nth(1);
+    const body = file.getByTestId("chat.file.page");
+    await expect(body).toBeVisible();
+    await expect(file.locator("iframe")).toHaveCount(0);
+    const held = await file.boundingBox();
     chart.load?.();
-    const drawn = await (await reply.getByTestId("chat.file.page.frame").elementHandle())?.contentFrame();
-    if (!drawn) throw new Error("The file's page has no frame");
+    const drawn = file.getByTestId("chat.file.page.frame").contentFrame();
     await expect(drawn.getByRole("heading", { name: "Costs by day" })).toBeVisible();
-    const loaded = await box.boundingBox();
-    if (held === null || loaded === null) throw new Error("The page's box is not on screen");
+    const [loaded, inner, save, line] = [await file.boundingBox(), await body.boundingBox(), await file.getByTestId("chat.file.save").boundingBox(), await reply.getByText("The report and the page are below.").boundingBox()];
+    if (held === null || loaded === null || inner === null || save === null || line === null) throw new Error("The file is not on screen");
     expect([loaded.width, loaded.height]).toEqual([held.width, held.height]);
-    expect(held.height).toBeGreaterThan(300);
-    // the card is the page's name now: a click on it opens nothing
-    await cards.nth(1).getByText("chart.html").click();
+    expect(Math.abs(loaded.width - line.width)).toBeLessThanOrEqual(2);
+    expect(inner.height).toBeGreaterThan(300);
+    // the page fills the box under the bar, and Save sits in the bar, inside the box and above the page
+    expect(inner.x).toBeGreaterThanOrEqual(loaded.x);
+    expect(inner.x + inner.width).toBeLessThanOrEqual(loaded.x + loaded.width);
+    expect(inner.y + inner.height).toBeLessThanOrEqual(loaded.y + loaded.height);
+    expect(save.y).toBeGreaterThanOrEqual(loaded.y);
+    expect(save.y + save.height).toBeLessThanOrEqual(inner.y);
+    expect(save.x + save.width).toBeLessThanOrEqual(loaded.x + loaded.width);
+    // the name says html already, so only the size stands beside it
+    await expect(file).toContainText("chart.html");
+    await expect(file).not.toContainText("HTML");
+    // the bar is the page's name now: a click on it opens nothing
+    await file.getByText("chart.html").click();
     await expect(page.getByTestId("ui.dialog.panel")).toHaveCount(0);
     // a browser cannot open the file outside the app's own origin, so it shows no arrow
     await expect(reply.getByTestId("chat.file.open")).toHaveCount(0);
+
+    // Code flips the box to the file's text and back; the box keeps its size and the page is not loaded again
+    await drawn.locator("body").evaluate((el) => { el.dataset["kept"] = ""; });
+    await file.getByTestId("chat.file.code").click();
+    await expect(file).toHaveAttribute("data-shown", "code");
+    await expect(body.locator("pre")).toContainText("<h1>Costs by day</h1>");
+    await expect(file.getByTestId("chat.file.page.frame")).toBeHidden();
+    const asCode = await file.boundingBox();
+    expect([asCode?.width, asCode?.height]).toEqual([held.width, held.height]);
+    await file.screenshot({ path: info.outputPath("files-html-code.png") });
+    await file.getByTestId("chat.file.code").click();
+    await expect(file).toHaveAttribute("data-shown", "page");
+    await expect(drawn.getByRole("heading", { name: "Costs by day" })).toBeVisible();
+    await expect(drawn.locator("body")).toHaveAttribute("data-kept", "");
+    await expect(body.locator("pre")).toHaveCount(0);
   });
 
   await test.step("small HTML draws at reply width, in the app's theme, with one height jump", async () => {

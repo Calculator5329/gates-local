@@ -323,7 +323,8 @@ words, to four questions with a pick on each: "yeah do all your picks/reccs".
   read again and the page is replaced only if its text changed. There are no
   versions: the card shows the file as it is on disk. A file over 512 KB, or a window
   whose sandbox is off, shows the source as text in the same box. Clicking the card's name
-  opens nothing; Save and Save as PDF stay on the card line.
+  opens nothing; Save and Save as PDF stay on the card line (later the same day the card
+  line became a bar on the page: see the last addition below).
 - **Why the frame in the reply stays locked and the browser copy does not.** The reply's
   frame is inside the app's window, beside the chat, its files and the server's token, and
   it runs without anyone asking for it. A page there that could read storage or reach a
@@ -365,6 +366,49 @@ words, to four questions with a pick on each: "yeah do all your picks/reccs".
     rule: they work between a running reply's calls and are refused during one.
   - *Not changed.* Apply is still refused for the whole of a running reply, and a chat
     being deleted hands out nothing.
+
+**Added 2026-12-06 · the file's name and buttons are a bar on its page.** Owner's words, on
+the card that sat above the page as a pill with its own outline: "Shouldnt the file name
+and type and size and download etc be more of a header? can we make it look better?" Four
+picks followed:
+
+1. A bar on top of the page. The file is one object, like a small window: the bar, a
+   hairline, the page. Name and size on the left, buttons on the right.
+2. Only the size stands beside the name ("budget.html 4 KB"): the name already says the
+   type. Markdown, PDF and text cards keep "MD · 56 B".
+3. A Code button in the bar flips the box to the file's HTML and back.
+4. A picture a reply made is drawn in the reply under the same bar. A click on the picture
+   still opens the pop-up.
+
+- **One box.** One border and one radius at reply width; the bar and what is under it share
+  them, and nothing inside has an outline of its own. The bar follows the page header:
+  icon, name (cut with an ellipsis; the tip shows the full name only while it is cut), the
+  size in the muted number style, then Code (HTML only), Save, Save as PDF (where the card
+  had it) and the open arrow (desktop app, HTML only). Buttons are 30 px, 44 px on a touch
+  screen or at phone width. The page under the bar keeps its one height (480 px, 360 px on a
+  phone), so the bar adds to the object's height and nothing moves when the page arrives.
+- **Code.** The same button as inline HTML: the same icons, pressed state and tip words
+  ("Code", then "Preview"). The box shows the file's text in the pop-up's code style and
+  scrolls inside. The frame stays in the box, hidden, while the code shows, so flipping
+  back loads nothing again and the page keeps its state. When the page cannot run (a file
+  over 512 KB, a window whose sandbox is off, or a refused page address) the box shows the
+  code and the button is dimmed, not removed, so the bar never changes shape.
+- **Pictures.** A png, jpg, gif, webp or svg file a reply made gets the same bar and the
+  same fixed box. The picture is contained and centred and never drawn above its own
+  size. Its bytes are read when the box is near the screen and at each finished step, the
+  same way as an HTML file's text, and it is replaced only if the bytes changed. The
+  picture is drawn from those bytes as an image, which is what lets an SVG show: the server
+  still sends an SVG as plain text, the contracts still class it as code, and it is never
+  put into the app's own page, so nothing in it runs. The window picks pictures by the
+  file's ending. The pop-up draws the same bytes.
+- **When a drawn file is read.** When its box comes near the screen, at each finished step
+  of a running reply, and when a reply ends. Not when a reply starts: nothing has changed
+  then, and that read met the reply's first call and was refused. The window asks for one
+  file at a time, because the server refuses a chat's file while it is reading another, so
+  two drawn files in one chat used to refuse each other at every step.
+- **Not changed.** Markdown, PDF and text files keep the one-row card and the pop-up.
+  Files the person attached are untouched. A picture from the image engine keeps its own
+  card.
 
 ## 2026-11-20 · Usage is day bars, speed a range in the table
 

@@ -8,7 +8,8 @@
 // `sqlite3 /data/<id>.db "<sql>"`, answered read-only from the file the server bound there, so a
 // test sees the source it added reach the model (real confinement is in sandbox.test.ts), and
 // `echo <words> > <name>`, which writes that file into the bound workspace, so a test sees a file
-// a command made come back as a card.
+// a command made come back as a card, and `printf '<\ooo bytes>' > <name>`, which writes those
+// bytes, so a test sees a picture a command made drawn.
 // GATES_LOCAL_BWRAP and GATES_LOCAL_SQLITE point the probe here too, so no runner's own tools count.
 import { writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
@@ -39,6 +40,12 @@ const workspace = args.findIndex((arg, i) => arg === "--bind" && args[i + 2] ===
 if (echo && workspace >= 0) {
   writeSync(5, ".");
   writeFileSync(path.join(args[workspace + 1]!, echo[2]!), `${echo[1]}\n`);
+  process.exit(0);
+}
+const bytes = args.at(-2) === "gates-shell" ? /^printf '((?:\\[0-7]{3})*)' > ([\w.-]+)$/.exec(args.at(-1) ?? "") : null;
+if (bytes && workspace >= 0) {
+  writeSync(5, ".");
+  writeFileSync(path.join(args[workspace + 1]!, bytes[2]!), Buffer.from(bytes[1]!.split("\\").slice(1).map((octal) => Number.parseInt(octal, 8))));
   process.exit(0);
 }
 process.stderr.write("the test sandbox stand-in runs no commands\n");

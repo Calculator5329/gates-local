@@ -2,8 +2,9 @@
 // Save as PDF in the desktop app: real Electron main, preload, built client and
 // server; only the runtime/GPU are fakes and the save dialog answers by itself.
 // A page and a markdown file a reply wrote print to PDF in main's hidden window.
-// An HTML file draws under its card, and the card's arrow asks the system to
-// open that chat's own file (the opener is a stand-in; no browser starts).
+// An HTML file is one box: a bar with its name and buttons, then its page. The
+// bar's arrow asks the system to open that chat's own file (the opener is a
+// stand-in; no browser starts).
 import { execFile } from "node:child_process";
 import { copyFile, readFile } from "node:fs/promises";
 import { mkdtempSync, mkdirSync, realpathSync } from "node:fs";
@@ -69,11 +70,20 @@ test("desktop: a written page and a markdown file save as PDF through the save d
     if (!inside) throw new Error("The inline frame has no page");
     const scheme = await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
     expect(await inside.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(scheme);
-    // the HTML file is drawn under its card: the window's frame guard lets its page address in
-    await expect(page.getByTestId("chat.file.page.frame")).toBeVisible();
-    const drawn = await (await page.getByTestId("chat.file.page.frame").elementHandle())?.contentFrame();
-    if (!drawn) throw new Error("The file's page has no frame");
-    await expect(drawn.getByRole("heading", { name: "Costs by day" })).toBeVisible();
+    // the HTML file is drawn inside its own box, under the bar: the window's frame guard lets its page address in
+    const file = cards.nth(1);
+    await expect(file.getByTestId("chat.file.page.frame")).toBeVisible();
+    await expect(file.getByTestId("chat.file.page.frame").contentFrame().getByRole("heading", { name: "Costs by day" })).toBeVisible();
+    // the bar holds every button the desktop app has for an HTML file, above the page and inside the box
+    const [whole, inner] = [await file.boundingBox(), await file.getByTestId("chat.file.page").boundingBox()];
+    if (whole === null || inner === null) throw new Error("The file is not on screen");
+    for (const id of ["chat.file.code", "chat.file.save", "chat.file.save-pdf", "chat.file.open"]) {
+      const button = await file.getByTestId(id).boundingBox();
+      if (button === null) throw new Error(`${id} is not on screen`);
+      expect(button.y, id).toBeGreaterThanOrEqual(whole.y);
+      expect(button.y + button.height, id).toBeLessThanOrEqual(inner.y);
+      expect(button.x + button.width, id).toBeLessThanOrEqual(whole.x + whole.width);
+    }
     // the arrow sends the chat and the file's name; main answers with that chat's own file
     await app.evaluate(({ shell }) => {
       shell.openExternal = (url) => { Reflect.set(globalThis, "openedOutside", url); return Promise.resolve(); };
