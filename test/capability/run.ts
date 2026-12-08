@@ -30,7 +30,7 @@ async function installed(config: Config, dir: string, model: string): Promise<bo
   const app = await startServer(config, path.join(dir, "probe"));
   try {
     await app.client.call("settings.update", fileSettings(config));
-    return (await modelList(app, config)).some((m) => m.name === model);
+    return (await modelList(app, config, model)).some((m) => m.name === model);
   } finally { await app.stop(); }
 }
 

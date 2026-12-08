@@ -149,7 +149,8 @@ export class Take {
     const steps: Step[] = (saved?.tools ?? []).map((t) => ({ name: t.name, state: t.state, summary: t.summary, durationMs: t.durationMs }));
     const cards: Card[] = [];
     for (const c of await turn.locator('[data-testid="chat.file"]').all()) {
-      cards.push({ name: (await c.locator(".fc-n").innerText()).trim(), kind: (await c.getAttribute("data-kind")) ?? "", label: (await c.locator(".fc-m").innerText()).trim() });
+      // a file drawn in the reply (a page, a picture) names itself in its bar, any other in its pill
+      cards.push({ name: (await c.locator(".fc-n, .fd-id .t").first().innerText()).trim(), kind: (await c.getAttribute("data-kind")) ?? "", label: (await c.locator(".fc-m").innerText()).trim() });
     }
     const failLine = await this.page.locator('[data-testid="chat.reply.failed"]').count() > 0;
     if (failLine) this.result["failLineWords"] = await this.page.locator('[data-testid="chat.reply.failed"]').first().innerText();
@@ -255,7 +256,7 @@ export async function record(o: Asked): Promise<boolean | "kept"> {
     if (job.kind === "chat") {
       const settings = await app.client.call("settings.update", { ...fileSettings(config), tools: true, defaultModel: o.model });
       result["numCtxSetting"] = settings.defaultNumCtx;
-      const info = (await modelList(app, config)).find((m) => m.name === o.model);
+      const info = (await modelList(app, config, o.model)).find((m) => m.name === o.model);
       if (info === undefined) throw new Error(`${o.model} is not in the app's model list`);
       result["modelInfo"] = { family: info.family, parameterSize: info.parameterSize, quantization: info.quantization, sizeBytes: info.sizeBytes, runtime: info.runtime ?? "ollama", capabilities: info.capabilities };
     } else {
