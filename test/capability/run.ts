@@ -30,7 +30,7 @@ async function installed(config: Config, dir: string, model: string): Promise<bo
   const app = await startServer(config, path.join(dir, "probe"));
   try {
     await app.client.call("settings.update", fileSettings(config));
-    return (await modelList(app)).some((m) => m.name === model);
+    return (await modelList(app, config)).some((m) => m.name === model);
   } finally { await app.stop(); }
 }
 
@@ -44,12 +44,14 @@ async function listFiles(config: Config, browser: Browser, board: string): Promi
   await context.addInitScript(skipFirstRun);
   try {
     await app.client.call("settings.update", fileSettings(config));
-    const files = (await modelList(app)).filter((m) => m.runtime === "llama-server");
+    const files = (await modelList(app, config)).filter((m) => m.runtime === "llama-server");
     const page = await context.newPage();
     await page.goto(`${webOrigin(config)}/?server=${encodeURIComponent(app.socketUrl)}`);
     await page.locator(".composer:not(.blocked)").waitFor({ timeout: 60_000 });
     await page.locator("#modelBtn").click();
     await page.locator("#picker .pk-r").first().waitFor({ timeout: 15_000 });
+    const more = page.locator("#picker .pk-more");
+    if (await more.count() > 0) await more.click();
     await delay(800);
     const rows = await page.locator("#picker .pk-r").evaluateAll((els) => els.map((el) => ({
       model: el.getAttribute("data-m"), words: (el.textContent ?? "").replace(/\s+/g, " ").trim(), off: el.getAttribute("aria-disabled") === "true",

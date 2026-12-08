@@ -255,7 +255,7 @@ export async function record(o: Asked): Promise<boolean | "kept"> {
     if (job.kind === "chat") {
       const settings = await app.client.call("settings.update", { ...fileSettings(config), tools: true, defaultModel: o.model });
       result["numCtxSetting"] = settings.defaultNumCtx;
-      const info = (await modelList(app)).find((m) => m.name === o.model);
+      const info = (await modelList(app, config)).find((m) => m.name === o.model);
       if (info === undefined) throw new Error(`${o.model} is not in the app's model list`);
       result["modelInfo"] = { family: info.family, parameterSize: info.parameterSize, quantization: info.quantization, sizeBytes: info.sizeBytes, runtime: info.runtime ?? "ollama", capabilities: info.capabilities };
     } else {

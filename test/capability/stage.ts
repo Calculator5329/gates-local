@@ -183,10 +183,15 @@ export async function startServer(config: Config, dataDir: string, extra: Record
 export const fileSettings = (config: Config) =>
   config.modelFiles !== undefined && config.llamaServer !== undefined ? { modelFilesFolder: config.modelFiles, llamaServerPath: config.llamaServer } : {};
 
-/** The app's model list once the runtime has answered: right after a start it is still empty. */
-export async function modelList(app: App) {
+/**
+ * The app's model list once it has settled: right after a start it is still empty, and a folder's
+ * files join it a moment after the setting that names the folder. Waits at most twenty seconds.
+ */
+export async function modelList(app: App, config: Config) {
+  const wantsFiles = config.modelFiles !== undefined && config.llamaServer !== undefined;
+  const settled = (models: readonly { runtime?: string }[]) => models.length > 0 && (!wantsFiles || models.some((m) => m.runtime === "llama-server"));
   let known = await app.client.call("models.refresh", {});
-  for (let i = 0; i < 40 && known.models.length === 0; i++) { await delay(500); known = await app.client.call("models.list", {}); }
+  for (let i = 0; i < 40 && !settled(known.models); i++) { await delay(500); known = await app.client.call("models.list", {}); }
   return known.models;
 }
 
