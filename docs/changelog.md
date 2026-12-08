@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-08: the capability board records a whole set on three models
+
+- Tests: the capability board could not finish a set on current code. It read the model list before a folder's files had joined it, looked for a drawn file's name where only a pill keeps it, fetched a chart's picture from an address that exists only inside the window, could not reach a model behind the picker's "Show more", and took an installed model for missing when the app's first list was short.
+- Now one command records three columns (two runtime models and one model file), three runs a cell, from an empty folder: 48 runs in 30 minutes on a 16 GB card, none stopped in the script. The switch job finds its model by typing in the picker's search. The short first list is an app fault and has its own roadmap line.
+
 ## 2026-12-07: sending a message brings the chat to its end
 
 - Chat: if you had scrolled up in a chat, or clicked a picture (which moves the view up), and then sent a message, the chat stayed where it was. Your message and the reply landed below the screen, and a page or picture the reply made was too far down to be read and drawn. The view followed new content only while it was already within 120 px of the end, and a send did not bring it back.
