@@ -27,8 +27,15 @@ never shows a whisper stop, start or restart.
       *Accept:* a render test with such a link in the reply text.
 - [ ] <!-- workspace:id=work:af073871-ec64-56e2-aff7-e8eb4c211d72 --> Switching model mid-chat says what it is waiting for while the other model loads (it swapped with no word; it worked every time).
       *Accept:* covered by the "Waiting" item below when the load is a switch.
-- [ ] <!-- workspace:id=work:c04d64ad-e286-5352-98d6-9f103b9c9ffd --> Capability board: record the picture row and the one missing switch run, then the model-files column (never run), and time a whole set from an empty folder with one command.
+- [x] <!-- workspace:id=work:c04d64ad-e286-5352-98d6-9f103b9c9ffd --> Capability board: record the picture row and the one missing switch run, then the model-files column (never run), and time a whole set from an empty folder with one command.
       *Accept:* a board with all six rows on two models, and what the model list says for each file in the folder.
+      *Done 2026-12-08:* the picture row passed 3 of 3 (about 36 s each) and the missing switch run passed, so both models have all six rows. With a folder of four model files set, the app listed all four about two seconds after the setting; the board had read the list too early and said none (fixed in adf1c1bd). The picker's words for a 24 GB file on a 16 GB card were "~13 GB, fits on GPU", and for a 35 GB file "~22 GB, 7.0 GB in system memory, slower". The 24 GB file answered in about 4 s and wrote about 136 tokens a second; the card's memory during that run was not read. Timing a whole set moved to the line below.
+- [ ] <!-- workspace:id=work:bb85226e-fbee-5454-89b0-b1f23edf7945 --> Capability board: one whole set on today's code, three columns (two runtime models and one model file), timed from an empty folder with one command. A set started 2026-12-08 stopped in the board's own script in three places: the chart job ("fetch failed" after the reply made its picture), the switch job (the model to switch to sits behind "Show more" in the picker), and one installed runtime model that never showed in the list within twenty seconds while a folder of model files was set (if the app's list really lacks it, that is an app bug and gets its own line).
+      *Accept:* a board with every cell recorded on one commit, the set's total time, and no run stopped in the script.
+- [ ] <!-- workspace:id=work:26ae7fc2-5fb1-5040-9835-69d5848c4056 --> Model picker: with a folder of model files set, the files can sit behind "Show more" while smaller runtime models show first; a person looking for the model they just added does not see it. Decide the order (owner's call on behaviour).
+      *Accept:* a decision, then a picker test with eight models where a newly listed file is in view.
+- [ ] <!-- workspace:id=work:62fce920-edbf-5647-a1de-dd7e2e185a63 --> Model picker: check the size words for a model file larger than the card ("~13 GB, fits on GPU" for a 24 GB file). Read the card's memory while it is loaded and compare.
+      *Accept:* the measured figure beside the estimate, and a fix or a note saying why they agree.
 
 *2026-12-06, left over from the file bar (90a65f48) and its landing:*
 
