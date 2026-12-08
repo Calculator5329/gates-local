@@ -80,13 +80,20 @@ interface Picture { format: "png" | "jpeg" | "unknown"; bytes: number; width: nu
 async function pictureOf(img: Locator): Promise<Picture> {
   const drawn = await img.evaluate(async (el: HTMLImageElement) => {
     if (!el.complete) await new Promise((r) => { el.addEventListener("load", r, { once: true }); el.addEventListener("error", r, { once: true }); });
-    return { width: el.naturalWidth, height: el.naturalHeight, src: el.src };
+    // A file the reply made is drawn from bytes the window already read, at an address (blob:)
+    // that exists only inside this page, so those bytes are read here.
+    const held = el.src.startsWith("blob:") ? new Uint8Array(await (await fetch(el.src)).arrayBuffer()) : undefined;
+    return { width: el.naturalWidth, height: el.naturalHeight, src: el.src, held: held === undefined ? undefined : { first: Array.from(held.slice(0, 4)), bytes: held.length } };
   });
-  // The file is fetched from here: a page may show a picture it is not let to fetch.
-  const file = new Uint8Array(await (await fetch(drawn.src)).arrayBuffer());
-  const [a, b, c, d] = file;
+  // Any other address is fetched from here: a page may show a picture it is not let to fetch.
+  let { held } = drawn;
+  if (held === undefined) {
+    const file = new Uint8Array(await (await fetch(drawn.src)).arrayBuffer());
+    held = { first: Array.from(file.slice(0, 4)), bytes: file.length };
+  }
+  const [a, b, c, d] = held.first;
   const format = a === 0x89 && b === 0x50 && c === 0x4e && d === 0x47 ? "png" : a === 0xff && b === 0xd8 ? "jpeg" : "unknown";
-  return { format, bytes: file.length, width: drawn.width, height: drawn.height };
+  return { format, bytes: held.bytes, width: drawn.width, height: drawn.height };
 }
 const real = (p: Picture | undefined) => p !== undefined && p.format !== "unknown" && p.bytes > 24 && p.width > 0 && p.height > 0;
 
@@ -283,6 +290,9 @@ async function drawPicture(take: Take): Promise<Checked> {
   return { pass: state === "done" && real(picture), checks, why };
 }
 
+/** What a person types to find a model: a runtime model's name, or a model file's name without its folder and ending. */
+const searchWords = (model: string) => path.posix.basename(model).replace(/\.gguf$/i, "");
+
 async function stopRedoSwitch(take: Take): Promise<Checked> {
   const { page, other } = take;
   if (other === undefined) return { pass: false, checks: { secondModel: false }, why: ["no second model to switch to"] };
@@ -311,8 +321,12 @@ async function stopRedoSwitch(take: Take): Promise<Checked> {
   const redone = await take.read(0, redo);
 
   await page.locator("#modelBtn").click();
+  // The picker shows its first few models and keeps the rest behind "Show more", so the model is
+  // found the way a person finds one in a long list: by typing its name into the picker's search.
+  await page.getByTestId("models.picker.search").pressSequentially(searchWords(other), { delay: 22 });
   const row = page.locator(`#picker .pk-r[data-m="${other}"]`);
   await row.waitFor({ timeout: 15_000 });
+  take.mark("found");
   await take.hold(800);
   const rowOff = (await row.getAttribute("aria-disabled")) === "true";
   await row.locator('[data-testid="models.picker.select"]').click();

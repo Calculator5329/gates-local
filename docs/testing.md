@@ -113,6 +113,14 @@ A run that finished is kept, so the same command carries on a set that was
 stopped. `node test/capability/board.ts <board folder>` redraws the page
 from the `result.json` files without running anything.
 
+How long a set takes: on 2026-12-08 one command recorded three columns (two
+runtime models and one model file), three runs a cell, from an empty out
+folder on a 16 GB card in 30 minutes. The 45 chat runs took 20.5 of them,
+the one picture setup 7 (a 12 GB download at about 50 MB/s) and the three
+picture runs 2.5. A second set into the same out folder skips the setup.
+The log's last line carries the set's total time, and it has a line for
+each run that stopped in the script, which a whole set should not have.
+
 Other settings, all from the environment:
 
 | Setting | What it does |

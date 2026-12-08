@@ -187,13 +187,21 @@ export const fileSettings = (config: Config) =>
  * The app's model list once it has settled: right after a start it is still empty, and with a
  * folder of model files set, the folder's files and the runtime's own models join it at different
  * moments. Waits at most twenty seconds, for the model asked about when one is named.
+ *
+ * Every look asks the app to read again (`models.refresh`, the call behind the window's own
+ * Retry). `models.list` answers from the app's last read, and a read made before the app had
+ * found the runtime holds the folder's files alone until something asks for another.
  */
 export async function modelList(app: App, config: Config, wanted?: string) {
   const wantsFiles = config.modelFiles !== undefined && config.llamaServer !== undefined;
   const settled = (models: readonly { name: string; runtime?: string }[]) =>
     wanted !== undefined ? models.some((m) => m.name === wanted) : models.length > 0 && (!wantsFiles || models.some((m) => m.runtime === "llama-server"));
+  const asked = Date.now();
   let known = await app.client.call("models.refresh", {});
-  for (let i = 0; i < 40 && !settled(known.models); i++) { await delay(500); known = await app.client.call("models.list", {}); }
+  const late = !settled(known.models);
+  for (let i = 0; i < 40 && !settled(known.models); i++) { await delay(500); known = await app.client.call("models.refresh", {}); }
+  // said in the log each time, so a set shows how often the app's first read lacked a model
+  if (late && wanted !== undefined && settled(known.models)) say(`${wanted} joined the app's list ${round1(Date.now() - asked)} s after the first read`);
   return known.models;
 }
 
