@@ -11,11 +11,13 @@ import { editDraft } from "../lib/store/drafts.ts";
 import { FakeDocument, FakeElement, FakeIFrame } from "../../test/fake-dom.ts";
 
 const runs = vi.hoisted(() => ({ selectors: 0 }));
+/** What the session says comes before a chat's rows; undefined until the chat has been read. */
+const history = vi.hoisted(() => ({ earlier: 0 as number | undefined }));
 vi.mock("../lib/store/store.ts", async (original) => {
   const actual = await original<typeof import("../lib/store/store.ts")>();
   return { ...actual, useStore: <T,>(selector: (s: State) => T): T => actual.useStore((s) => { runs.selectors++; return selector(s); }) };
 });
-vi.mock("../lib/session/index.ts", () => ({ cancelImage: vi.fn(), retryImage: vi.fn(), reloadThread: vi.fn(), retry: vi.fn(), fileUrl: vi.fn(), loadEarlier: vi.fn(async () => false), earlierOf: () => 0, onEarlier: () => () => undefined }));
+vi.mock("../lib/session/index.ts", () => ({ cancelImage: vi.fn(), retryImage: vi.fn(), reloadThread: vi.fn(), retry: vi.fn(), fileUrl: vi.fn(), loadEarlier: vi.fn(async () => false), earlierOf: () => history.earlier, onEarlier: () => () => undefined }));
 
 /** The bounds this test holds the timeline to. */
 const BOUND = {
@@ -95,6 +97,7 @@ afterAll(() => {
 });
 
 const turns = () => doc.body.querySelectorAll(".turn");
+const earlierButtons = () => doc.body.querySelectorAll('[data-testid="chat.thread.earlier"]').map((b) => b.getAttribute("aria-label"));
 const turnLabel = (el: FakeElement | undefined) => el?.textContent.slice(0, 40);
 const sameElements = (now: FakeElement[], was: FakeElement[]) => now.length === was.length && now.every((el, i) => el === was[i]);
 /** A turn marked not to fade in. */
@@ -251,6 +254,30 @@ it("holds back the history that arrives in front of a reply that finished before
   while (idle.length > 0) act(() => idle.shift()?.());
   expect(turns()).toHaveLength(WINDOW);
   expect(turnLabel(turns().at(-1))).toContain("Perf thousands 2000");
+});
+
+it.each([[11, "every turn is on screen"], [61, "the turns the first commit held back mount too"]])("a reload mid-reply counts nothing as earlier once the chat's %i rows are read: %s", async (rows) => {
+  const { Timeline } = await import("./Thread.tsx");
+  const id = `reload-${rows}`;
+  const thread = longThread(id, rows);
+  const asked = thread.at(-1);
+  if (asked === undefined) throw new Error("no question");
+  // the server's list of replies names the reply before the window has read the chat
+  history.earlier = undefined;
+  try {
+    act(() => store.setState({ messages: {}, turns: { [id]: liveIn(id, asked.id) }, threadId: id, view: "thread" }));
+    idle.length = 0;
+    act(() => root.render(createElement(Timeline, { threadId: id, key: id })));
+    expect(earlierButtons(), "nothing is known to be earlier yet").toEqual([]);
+    history.earlier = 0;
+    act(() => store.setState({ messages: { [id]: thread } }));
+    while (idle.length > 0) act(() => idle.shift()?.());
+    expect(earlierButtons(), "no earlier button, as nothing is earlier").toEqual([]);
+    expect(turns(), "every row and the reply being written").toHaveLength(rows + 1);
+  } finally {
+    history.earlier = 0;
+    idle.length = 0;
+  }
 });
 
 it("keeps the reply on screen, the same element in the same place, when the history replaces a partial cache", async () => {

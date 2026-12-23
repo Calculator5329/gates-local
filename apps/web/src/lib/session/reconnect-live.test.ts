@@ -140,3 +140,18 @@ it("TE-03: a reply completed unheard still replaces the closed partial from save
   expect(openTurn()).toBeNull();
   expect(store.getState().messages["t1"]?.at(-1)?.content).toBe("one two three");
 });
+
+it("a step that begins while a reply that started over is still being caught up shows at once, running, without the first try's steps", async () => {
+  // the first try broke while this window was away, and the server started the reply over
+  const held = await dropConnection(() => browser.server.unheard(() =>
+    chat({ type: "reply", reply: { stage: "thinking", startedAt: 1, workMs: 0, toolMs: 0, attempt: 2, spans: [], callsAt: {} } })));
+  // the list was read before this step began, and the window is still waiting for the reads it takes with it
+  chat({ type: "tool", step: { callId: "second-try", name: "read", state: "running", summary: "Reading" } });
+  held.batch.respond(methodSamples["models.list"].result);
+  await tick(); browser.frame();
+  expect(openTurn()?.tools).toEqual([{ callId: "second-try", name: "read", state: "running", summary: "Reading" }]);
+  expect(openTurn()).toMatchObject({ text: "", thinking: "" });
+  chat({ type: "tool", step: { callId: "second-try", name: "read", state: "done", summary: "Read" } });
+  await tick();
+  expect(openTurn()?.tools.map((t) => t.state)).toEqual(["done"]);
+});

@@ -1,5 +1,13 @@
 # Decisions
 
+## 2026-12-23 · A price between two dollar signs stays text
+
+**Decided:** a pair of single dollar signs in a reply is a price, drawn as typed, when it opens on an amount and holds a plain word ("$5 a month, or 50$"), or opens right after a digit on anything but a letter or a TeX mark ("5$/month and 10$/month"). A TeX mark (`\ ^ _ { }`) between them always makes it maths, and so does a sum with no words in it (`$2x + 3y = 7$`).
+
+## 2026-12-23 · A saved list that cannot be read holds clean-up back
+
+**Decided:** while a message's list of pictures or files cannot be read, no copy its own chat had is deleted, and the sweep of copies nobody has takes none; both go on once that message is gone. A chat deleted elsewhere still takes its own copies with it, less any whose name can still be made out in the damaged list.
+
 ## 2026-12-07 · Sending a message brings the chat to its end
 
 **Decided (the coordinator's pick; waits on the owner):**

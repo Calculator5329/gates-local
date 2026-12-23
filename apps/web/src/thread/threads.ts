@@ -81,9 +81,8 @@ export function createThreads({ applyServerEvent, call, codeOf, failure, openThr
   const earlierCounts = new Map<string, number>();
   const earlierListeners = new Set<() => void>();
   function setEarlier(threadId: string, count: number): void {
-    if ((earlierCounts.get(threadId) ?? 0) === count) return;
-    if (count === 0) earlierCounts.delete(threadId);
-    else earlierCounts.set(threadId, count);
+    if (earlierCounts.get(threadId) === count) return;
+    earlierCounts.set(threadId, count);
     for (const listener of earlierListeners) listener();
   }
   const fetchingEarlier = new Map<string, Promise<boolean>>();
@@ -142,12 +141,12 @@ export function createThreads({ applyServerEvent, call, codeOf, failure, openThr
 
   function installHistory(threadId: string, messages: readonly Message[], earlier: number, at: number): void {
     numbers.hold(threadId, at);
-    setEarlier(threadId, earlier);
     applyServerEvent((s) => ({
       messages: { ...s.messages, [threadId]: messages },
       ...(savedReplyFor(s.turns[threadId] ?? null, threadId, messages) ? { turns: withTurn(s.turns, threadId, null) } : {}),
       ...savedModel(s, threadId, messages),
     }));
+    setEarlier(threadId, earlier);
     if (getState().models === undefined) unrestored.add(threadId);
     setLoadError(threadId, null);
   }
@@ -379,6 +378,7 @@ export function createThreads({ applyServerEvent, call, codeOf, failure, openThr
       const own = model === undefined ? {} : { threadModels: { ...getState().threadModels, [t.id]: model } };
       numbers.hold(t.id, at);
       applyServerEvent((st) => ({ messages: { ...st.messages, [t.id]: [] }, ...own }));
+      setEarlier(t.id, 0);
       openThread(t.id);
       return t.id;
     } catch {
@@ -401,7 +401,8 @@ export function createThreads({ applyServerEvent, call, codeOf, failure, openThr
   return {
     noteMessage, loadThread, restoreSaved, reloadThread, loading,
     preloadThread, loadEarlier,
-    earlierOf: (threadId: string) => earlierCounts.get(threadId) ?? 0,
+    // why: undefined until the chat is read; what comes before the rows here is not known yet
+    earlierOf: (threadId: string) => earlierCounts.get(threadId),
     onEarlier(listener: () => void) {
       earlierListeners.add(listener);
       return () => { earlierListeners.delete(listener); };
@@ -410,7 +411,7 @@ export function createThreads({ applyServerEvent, call, codeOf, failure, openThr
     renameThread, deleteThread, waitForThreadDeletion, createThread, untrackedDone, imageSaved,
     creatingDraft: (version: number) => creatingDrafts.has(version),
     connected(epoch: string) {
-      if (!numbers.begin(epoch, Object.keys(getState().messages))) return;
+      if (!numbers.begin(epoch)) return;
       previews.clear();
       if (preloading !== null) preloading.cancelled = true;
     },

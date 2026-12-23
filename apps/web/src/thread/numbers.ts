@@ -1,7 +1,7 @@
 import { type ScopeName, type SyncMetadata, revisionOf } from "@gates-local/contracts";
 
 export interface ThreadNumbers {
-  begin(epoch: string, cached: Iterable<string>): boolean;
+  begin(epoch: string): boolean;
   of(sync: SyncMetadata | undefined, scope: ScopeName): number | undefined;
   row(threadId: string, list: number | undefined): boolean;
   list(list: number | undefined): ReadonlySet<string> | undefined;
@@ -19,14 +19,12 @@ export function createThreadNumbers(): ThreadNumbers {
   const rowAt = new Map<string, number>();
   const known = new Map<string, number>();
   const held = new Map<string, number>();
-  const doubted = new Set<string>();
   return {
-    begin(next, cached) {
+    begin(next) {
       if (next === epoch) return false;
       epoch = next;
       listAt = -1;
-      rowAt.clear(); known.clear(); held.clear(); doubted.clear();
-      for (const id of cached) doubted.add(id);
+      rowAt.clear(); known.clear(); held.clear();
       return true;
     },
     of: (sync, scope) => epoch === undefined ? undefined : revisionOf(sync, epoch, scope),
@@ -45,14 +43,14 @@ export function createThreadNumbers(): ThreadNumbers {
     },
     asked: threadId => known.get(threadId) ?? 0,
     hold(threadId, chat) {
-      doubted.delete(threadId);
       held.set(threadId, Math.max(chat, held.get(threadId) ?? -1));
     },
     current(threadId) {
-      const copy = held.get(threadId) ?? (doubted.has(threadId) ? undefined : 0);
+      // why: rows that came with no read of the chat are not the chat, whatever its number
+      const copy = held.get(threadId);
       return copy !== undefined && (known.get(threadId) ?? 0) <= copy;
     },
     known: threadId => known.get(threadId) ?? 0,
-    drop(threadId) { known.delete(threadId); held.delete(threadId); doubted.delete(threadId); },
+    drop(threadId) { known.delete(threadId); held.delete(threadId); },
   };
 }

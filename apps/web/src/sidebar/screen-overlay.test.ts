@@ -192,6 +192,9 @@ describe("first run", () => {
 describe("closing returns to the chat as it was", () => {
   it("keeps the thread and its draft and asks for the thread no second time", async () => {
     drafts.editDraft("half a thought");
+    // the chat on screen has been read, as opening it does
+    session.reloadThread("t1");
+    await tick();
     const loads = browser.server.calls("threads.get").length;
     session.toggleSettings();
     session.toggleSettings();

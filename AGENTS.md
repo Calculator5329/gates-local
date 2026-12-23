@@ -174,6 +174,7 @@ and is the next one to get a check.
 | A chat request never sets `num_gpu`. | tests `apps/server/test/app.test.ts`, `test/e2e/paste.spec.ts` |
 | Heavy GPU work goes through the one lease, one job at a time, and never touches whisper. | tests `apps/server/src/gpu/lease.test.ts`, `apps/server/src/gpu/rules.test.ts` |
 | Never two things loading into GPU memory at once; a running reply's model is never asked to leave; a waiting picture is not passed by later chats. | test `apps/server/src/gpu/rules.test.ts`: the real lease, gate, memory owner, loader, runtime switch and picture job with only the edges faked, each rule seen failing with its guard off |
+| Clean-up deletes no picture or file that a saved list which cannot be read may have named. | test `apps/server/test/unread-lists.test.ts` |
 | A switch of runtime, refused or not, leaves the record of what the app loaded true. | test `apps/server/src/gpu/rules.test.ts` |
 | Free VRAM is measured before a real load and never exceeded; a check unloads what it loaded. | test `apps/server/src/gpu/rules.test.ts` for the measurement (taken after everything asked has left) and for what a refusal names; prose for a check unloading what it loaded |
 | The app stops only processes it started. | test `apps/server/src/gpu/rules.test.ts` for Ollama and ComfyUI; prose elsewhere |

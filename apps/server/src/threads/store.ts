@@ -22,6 +22,8 @@ export interface ThreadStoreOptions {
   busyTimeoutMs?: number;
 }
 
+export type SavedList = "images" | "files";
+
 export interface ThreadStore {
   getMessage(messageId: string): Message | undefined;
   fencedReplies(threadId: string, before?: string): Array<{ id: string; content: string }>;
@@ -29,6 +31,8 @@ export interface ThreadStore {
   imageReferences(): Map<string, number>;
   fileReferences(): Map<string, number>;
   fileOwners(): Map<string, string>;
+  // why: a list that cannot be read may name any file of its chat, so clean-up asks before it deletes
+  unreadList(of: SavedList, threadId?: string): boolean;
   replyUsage(): {
     replies: Array<{ model: string; at: number; promptTokens: number | undefined; completionTokens: number | undefined; evalDurationMs: number | undefined; promptEvalDurationMs: number | undefined; durationMs: number | undefined }>;
     lacking: number;
@@ -181,6 +185,20 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
     if (messages) chatNumbers.set(threadId, listNumber);
   };
 
+  const savedLists = (of: SavedList): { threadId: string; names: readonly string[]; unread: boolean }[] => {
+    guard();
+    const { column, read, name } = LISTS[of];
+    return db.prepare(`SELECT thread_id, ${column} FROM messages WHERE ${column} IS NOT NULL`).all().map((row) => {
+      const names = readJson(row, column, read);
+      return { threadId: str(row, "thread_id"), names: names ?? str(row, column).match(name) ?? [], unread: names === undefined };
+    });
+  };
+  const countNames = (of: SavedList): Map<string, number> => {
+    const counts = new Map<string, number>();
+    for (const { names } of savedLists(of)) for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return counts;
+  };
+
   return {
     dbPath,
     pictures,
@@ -212,34 +230,16 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
       stmt.deleteMessage.run(messageId, threadId);
       wrote(threadId, true);
     },
-    imageReferences() {
-      guard();
-      const refs = new Map<string, number>();
-      const add = (image: string) => refs.set(image, (refs.get(image) ?? 0) + 1);
-      for (const row of db.prepare("SELECT images_json FROM messages WHERE images_json IS NOT NULL").all()) {
-        const value: unknown = JSON.parse(str(row, "images_json"));
-        if (!Array.isArray(value) || !value.every((item): item is string => typeof item === "string")) throw new Error("Stored image references could not be read.");
-        for (const image of value) add(image);
-      }
-      return refs;
-    },
-    fileReferences() {
-      guard();
-      const refs = new Map<string, number>();
-      for (const row of db.prepare("SELECT files_json FROM messages WHERE files_json IS NOT NULL").all()) {
-        for (const file of decodeFiles(JSON.parse(str(row, "files_json")))) refs.set(file.path, (refs.get(file.path) ?? 0) + 1);
-      }
-      return refs;
-    },
+    imageReferences: () => countNames("images"),
+    fileReferences: () => countNames("files"),
 
     fileOwners() {
-      guard();
       const owners = new Map<string, string>();
-      for (const row of db.prepare("SELECT thread_id, files_json FROM messages WHERE files_json IS NOT NULL").all()) {
-        for (const file of decodeFiles(JSON.parse(str(row, "files_json")))) if (!owners.has(file.path)) owners.set(file.path, str(row, "thread_id"));
-      }
+      for (const { threadId, names } of savedLists("files")) for (const name of names) if (!owners.has(name)) owners.set(name, threadId);
       return owners;
     },
+
+    unreadList: (of, threadId) => savedLists(of).some((list) => list.unread && (threadId === undefined || list.threadId === threadId)),
 
     replyUsage() {
       guard();
@@ -723,6 +723,12 @@ function messageFromRow(row: Row): Message {
 const decodeTools = (value: unknown): ToolStepRecord[] => [...S.decodeUnknownSync(S.Array(ToolStep))(value)];
 const decodeImages = (value: unknown): string[] => [...S.decodeUnknownSync(S.Array(S.String))(value)];
 const decodeImageJob = S.decodeUnknownSync(ImageEvent);
+
+// why: `name` finds the names still whole in a list that cannot be read, so their files are kept
+const LISTS = {
+  images: { column: "images_json", read: decodeImages, name: /images\/[\w-]+\.(?:png|jpeg|gif|webp)/g },
+  files: { column: "files_json", read: (value: unknown) => decodeFiles(value).map((file) => file.path), name: /files\/att-[a-f0-9-]{36}/g },
+} as const satisfies Record<SavedList, unknown>;
 
 // why: a damaged column is dropped alone, so its message and thread still open, export and delete
 function readJson<T>(row: Row, key: string, decode: (value: unknown) => T): T | undefined {

@@ -25,6 +25,47 @@ it("does not add a temporary blank code line just before the closing fence", () 
   expect(open).toBe(closed);
 });
 
+describe("money and inline maths share the dollar sign", () => {
+  it.each([
+    "$5 a month, or 50$",
+    "It is $5 a month, or 50$ a year.",
+    "from $5/month to 50$/year, or 60$",
+    "5$/month and 10$/month",
+    "$1,200 now and 300$ later",
+    "$5k up front, then 10k$",
+    "Rent (50$) or buy ($40 off, 90$)",
+    "it went from 50$-60$ to 70$",
+    "$20 (was $30), now 15$",
+    "$5 или 50$",
+    "$5 and $10",
+  ])("prices stay as typed: %s", (text) => {
+    expect(html(text)).toBe(`<div class="md"><p>${text}</p></div>`);
+    expect(html(`**${text}**`), "in bold").toBe(`<div class="md"><p><strong>${text}</strong></p></div>`);
+    expect(html(`- ${text}`), "in a list").toBe(`<div class="md"><ul><li>${text}</li></ul></div>`);
+  });
+
+  it.each([
+    ["$x$", "x"],
+    ["$17 \\times 23 = 391$", "17 \\times 23 = 391"],
+    ["$2x + 3y = 7$", "2x + 3y = 7"],
+    ["$4ac$", "4ac"],
+    ["$2(lw + lh + wh)$", "2(lw + lh + wh)"],
+    ["$100$", "100"],
+    ["$3.14$", "3.14"],
+    ["$5 \\text{ apples and pears}$", "5 \\text{ apples and pears}"],
+    ["$2^{10} = 1024$", "2^{10} = 1024"],
+    ["$a = b$", "a = b"],
+  ])("maths still draws: %s", (text, source) => {
+    expect(html(`So ${text}.`)).toBe(`<div class="md"><p>So <code>${source}</code>.</p></div>`);
+  });
+
+  it("maths that touches a number draws, and maths after a price on the same line draws", () => {
+    expect(html("10$\\times$ faster at 90$^\\circ$")).toBe('<div class="md"><p>10<code>\\times</code> faster at 90<code>^\\circ</code></p></div>');
+    expect(html("the 3$x$ term")).toContain("3<code>x</code> term");
+    expect(html("$5 a month, or 50$ for $x$ users")).toBe('<div class="md"><p>$5 a month, or 50$ for <code>x</code> users</p></div>');
+  });
+});
+
 describe("links", () => {
   it.each(["LINKS", "# LINKS", "> LINKS", "- LINKS", "1. LINKS", "| LINKS |\n| --- |\n| LINKS |"])("keeps invented links inert through partial formatting in %s", (block) => {
     const text = block.replaceAll("LINKS", "[Invented](https://invented.example/report) **still writing");

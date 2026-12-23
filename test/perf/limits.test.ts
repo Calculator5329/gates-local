@@ -80,7 +80,8 @@ test.skipIf(!boxes)("the box pins cores, slows them, kills past the memory ceili
     const started = Date.now();
     const ended = run("1c-256m", idle, "ended");
     expect(Date.now() - started).toBeLessThan(10_000);
-    expect(ended).toMatchObject({ status: null, signal: "SIGKILL" });
+    // The wrapper dies in the same kill, or first sees its command killed and exits 128 + 9.
+    expect(["SIGKILL", 137]).toContain(ended.signal ?? ended.status);
     expect(ended.reading.oomKills).toBeGreaterThan(0);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

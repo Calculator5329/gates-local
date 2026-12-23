@@ -7,6 +7,19 @@ never shows a whisper stop, start or restart.
 
 ## Now: slice 1, desktop chat and models
 
+*2026-12-23, five faults a test bench found in dev at 5c6271ec:*
+
+- [x] <!-- workspace:id=work:328d2090-dd96-596e-a510-8bfe68140227 --> Reloading while a reply is starting shows the whole conversation. Done 2026-12-23: rows that come before the chat has been read no longer pass for the chat, so it is read.
+      *Accept:* a window test that saves the question between the list of replies and the read of the chat; a browser journey with the same order.
+- [x] <!-- workspace:id=work:5ff9975a-78ae-524b-9071-cf23553c98a1 --> After a reload mid-reply, the "earlier" button counts only turns that are not on screen, and none are held back. Done 2026-12-23: the timeline fixes where it starts once the chat is read.
+      *Accept:* a render test with 11 and 61 rows arriving behind a running reply shows no button and every turn.
+- [x] <!-- workspace:id=work:1d5b9763-991f-5db8-b7e5-71ecb3dcac06 --> A tool step that begins while the window reconnects to a reply that started over shows at once. Done 2026-12-23: steps wait for the list of replies, as words do.
+      *Accept:* a reconnect test with a second try sees the step running, and none of the first try's.
+- [x] <!-- workspace:id=work:1411d7a6-7010-59a0-8715-5a5f4775e528 --> A saved list of pictures or files that cannot be read stops no other chat's clean-up, and no copy it may have named is deleted. Done 2026-12-23.
+      *Accept:* a server test for each kind of list, damaged three ways: another chat's copies go, the message's stay, a send with a file goes out.
+- [x] <!-- workspace:id=work:01558da3-4fd8-5557-8cd2-36b9c386f109 --> Prices written with a dollar sign stay text and inline maths still draws. Done 2026-12-23.
+      *Accept:* a render test over price forms and maths forms, in prose, bold and lists.
+
 *2026-12-07, seen on the first capability board (7f896892; 29 runs on two real models):*
 
 - [x] <!-- workspace:id=work:198a0d3e-c33a-53a1-a3ff-277a6fcc0ef4 --> An app a model writes works where the chat draws it. Today a drawn page cannot submit a form and cannot use storage, so a budget app's Add button did nothing in 4 of 6 runs while the same files worked when opened by themselves. Done 2026-12-07 (e8f451d5): a form's submit reaches the page's own handler and still sends nothing; storage is an in-memory stand-in that lasts while the page is drawn. The coordinator's pick, the owner may change it (the other options: storage that lasts between visits, or no change and a line saying to open the file in a browser).
