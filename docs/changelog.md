@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-23: a reload keeps the whole chat, and four more faults a test bench found
+
+- Chat: reloading just as a reply began could hide the whole earlier conversation until the next reload. The page reads the list of running replies first and the chat a moment later. When the new question was saved between the two, the page took that one question for the whole chat and never read the rest. Now rows that arrive before the chat has been read never count as the chat, so it is always read.
+- Chat: after a reload mid-reply, the "earlier" button offered 11 turns that were all on screen, and in a longer chat it also held back turns that should have shown by themselves. It fixed its place on the reply, the only turn it had before the chat was read. Now it waits for the chat.
+- Chat: when a reply started over while the window was disconnected, a tool step that began during the reconnect did not show until it ended. The step was added to the thrown-away try and went with it. Steps now wait for the list of running replies, as words already did.
+- Deleting: one saved list of pictures or files that could not be read stopped clean-up for every chat, so the copies of any chat you deleted stayed on disk; a damaged file list also refused every message sent with a file. Now the damaged list costs only itself, and no copy it may have named is deleted ([decision](decisions.md)).
+- Replies: "$5 a month, or 50$" was drawn as maths. Prices stay as typed, and inline maths still draws ([decision](decisions.md)).
+- Tests: a window test holds the reads apart so the question always lands between them, instead of trying the reload many times; render, reconnect, server and Markdown tests cover the rest, and one browser journey reloads a ten-message chat as a reply begins and again while it is written. Each was watched failing on the old code. The reply model in `model/reply` covers the server's records and not what a window has read, so it could not have caught the first three.
+
 ## 2026-12-08: the capability board records a whole set on three models
 
 - Tests: the capability board could not finish a set on current code. It read the model list before a folder's files had joined it, looked for a drawn file's name where only a pill keeps it, fetched a chart's picture from an address that exists only inside the window, could not reach a model behind the picker's "Show more", and took an installed model for missing when the app's first list was short.

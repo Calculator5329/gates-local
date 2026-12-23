@@ -221,6 +221,17 @@ function parse(src: string, finished: boolean, depth = 0): { block: Block; start
 // why: a $..$ with a space inside its edges or a digit after it is money, as in "$5 and $10"
 const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<>)\]]+)|!\[([^\]]*)\]\((?:[^()\n]|\([^()]*\))*\)|(\$\$[^$\n]+?\$\$|\\\(.+?\\\)|\\\[.+?\\\]|\$(?![\s$])(?:\\.|[^$\n\\])*?[^\s$\\]\$(?!\d))/g;
 
+const TEX = /[\\^_{}]/;
+const WORD = /(?<![\p{L}\d])\p{L}{2,}|\p{Lo}/u;
+const AMOUNT = /^[-+~]?\.?\d[\d.,]*[kKmMbB]?(?![\w(.,])/;
+
+// decision: docs/decisions.md "A price between two dollar signs stays text"
+function isPrice(between: string, before: string): boolean {
+  if (TEX.test(between)) return false;
+  if (/\d/.test(before)) return WORD.test(between) || !/^\p{L}/u.test(between);
+  return AMOUNT.test(between) && WORD.test(between);
+}
+
 function wrapUrl(url: string): ReactNode[] {
   return (url.match(/[^/-]{1,32}[/-]?|[/-]/g) ?? [url]).flatMap((part, i) => (i === 0 ? [part] : [<wbr key={i} />, part]));
 }
@@ -242,10 +253,16 @@ export function inline(text: string, partial = false, allowedLinks?: ReadonlySet
   const out: ReactNode[] = [];
   let last = 0;
   let n = 0;
-  for (const m of text.matchAll(INLINE)) {
-    const at = m.index ?? 0;
-    if (at > last) out.push(text.slice(last, at));
+  const marks = new RegExp(INLINE);
+  for (let m = marks.exec(text); m !== null; m = marks.exec(text)) {
+    const at = m.index;
     const s = m[0];
+    if (s.startsWith("$") && isPrice(s.replace(/^\$+|\$+$/g, ""), text.charAt(at - 1))) {
+      // why: the price's last $ may open real maths, so the search goes on from inside it
+      marks.lastIndex = at + 1;
+      continue;
+    }
+    if (at > last) out.push(text.slice(last, at));
     if (m[1]) out.push(<code key={n++}>{s.slice(1, -1)}</code>);
     // why: bold and italic hold maths, code and links too (a lemma in italics carries $p$)
     else if (m[2]) out.push(<strong key={n++}>{inline(s.slice(2, -2), false, allowedLinks)}</strong>);
