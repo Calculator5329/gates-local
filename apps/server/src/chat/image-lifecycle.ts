@@ -3,6 +3,7 @@ import path from "node:path";
 
 interface References {
   imageReferences(): ReadonlyMap<string, number>;
+  unreadList?(of: "images", threadId?: string): boolean;
 }
 const safeImage = (image: string) => /^images\/[a-zA-Z0-9_-]+\.(png|jpeg|gif|webp)$/.test(image);
 
@@ -13,7 +14,9 @@ export function imageLifecycle(dataDir: string, store: References) {
     tail = result.catch(() => undefined);
     return result;
   };
-  const collect = async (images: readonly string[]) => {
+  const collect = async (images: readonly string[], threadId?: string) => {
+    // why: what an unread list named may look unused; it is taken once that message is gone
+    if (store.unreadList?.("images", threadId) === true) return;
     const root = path.join(await realpath(dataDir), "images");
     try { if (await realpath(root) !== root) throw new Error("The image folder is not available."); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
@@ -28,7 +31,8 @@ export function imageLifecycle(dataDir: string, store: References) {
   };
   return {
     queue: serial,
-    collect: (images: readonly string[]) => serial(() => collect(images)),
+    // why: images of one chat wait only for that chat's lists; with no chat named, for every list
+    collect: (images: readonly string[], threadId?: string) => serial(() => collect(images, threadId)),
     save: <T>(images: readonly string[], append: () => T): Promise<T> => serial(async () => {
       for (const image of images) {
         const filename = path.join(dataDir, image);

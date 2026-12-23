@@ -160,8 +160,8 @@ export function createHandlers({
         const attached = messages.flatMap(message => message.files ?? []).map(file => file.path);
         store.deleteThread(threadId);
         replies.dropThread(threadId);
-        await imageFiles?.collect(files).catch((error: unknown) => log(`image cleanup after thread deletion failed: ${String(error)}`));
-        await attachedFiles?.collect(attached).catch((error: unknown) => log(`attached-file cleanup after thread deletion failed: ${String(error)}`));
+        await imageFiles?.collect(files, threadId).catch((error: unknown) => log(`image cleanup after thread deletion failed: ${String(error)}`));
+        await attachedFiles?.collect(attached, threadId).catch((error: unknown) => log(`attached-file cleanup after thread deletion failed: ${String(error)}`));
         if (deps.dataDir) await archiveWorkspace(deps.dataDir, threadId).catch((error: unknown) => log(`workspace archive after thread deletion failed: ${String(error)}`));
       } finally {
         if (marked) deleting.delete(threadId);
@@ -181,8 +181,8 @@ export function createHandlers({
         const files = message?.images ?? [];
         const attached = (message?.files ?? []).map(file => file.path);
         store.deleteMessage(threadId, messageId);
-        await imageFiles?.collect(files).catch((error: unknown) => log(`image cleanup after message deletion failed: ${String(error)}`));
-        await attachedFiles?.collect(attached).catch((error: unknown) => log(`attached-file cleanup after message deletion failed: ${String(error)}`));
+        await imageFiles?.collect(files, threadId).catch((error: unknown) => log(`image cleanup after message deletion failed: ${String(error)}`));
+        await attachedFiles?.collect(attached, threadId).catch((error: unknown) => log(`attached-file cleanup after message deletion failed: ${String(error)}`));
       } finally { if (marked) deleting.delete(threadId); }
       push(...threadChanged(store, threadId));
       pushSpeeds();

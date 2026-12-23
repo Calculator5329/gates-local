@@ -526,7 +526,7 @@ it.each(["threads.delete", "messages.delete"] as const)("TT-01: %s succeeds and 
     if (method === "threads.delete") expect(() => r.store.getThread(thread.id)).toThrow();
     else expect(r.store.getThread(thread.id).messages).toEqual([]);
     await r.waitFor("threads.changed", payload => payload.threadId === thread.id);
-    expect(collect).toHaveBeenCalledWith(images);
+    expect(collect).toHaveBeenCalledWith(images, thread.id);
     expect(logs).toContainEqual(expect.stringMatching(/image cleanup.*EACCES/));
     expect(existsSync(path.join(path.dirname(r.store.dbPath), images[0]!))).toBe(true);
   } finally { factory.mockRestore(); }

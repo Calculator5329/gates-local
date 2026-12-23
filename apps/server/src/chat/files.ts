@@ -158,7 +158,11 @@ export async function fileSources(dataDir: string, files: readonly AttachedFile[
   return entries;
 }
 
-interface References { fileReferences(): ReadonlyMap<string, number>; fileOwners?(): ReadonlyMap<string, string>; }
+interface References {
+  fileReferences(): ReadonlyMap<string, number>;
+  fileOwners?(): ReadonlyMap<string, string>;
+  unreadList?(of: "files", threadId?: string): boolean;
+}
 
 export function fileLifecycle(dataDir: string, store: References, options: { firstSweepAfterMs?: number; sweepEveryMs?: number; log?: (line: string) => void } = {}) {
   let tail: Promise<unknown> = Promise.resolve();
@@ -168,7 +172,9 @@ export function fileLifecycle(dataDir: string, store: References, options: { fir
     return result;
   };
   const carried = new Map<string, number>();
-  const collect = async (paths: readonly string[]) => {
+  const collect = async (paths: readonly string[], threadId?: string) => {
+    // why: what an unread list named may look unused; it is taken once that message is gone
+    if (store.unreadList?.("files", threadId) === true) return;
     let root: string;
     try { root = await folder(dataDir); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
     const refs = store.fileReferences();
@@ -201,7 +207,8 @@ export function fileLifecycle(dataDir: string, store: References, options: { fir
   timer?.unref();
   return {
     stop: () => { clearTimeout(first); clearInterval(timer); },
-    collect: (paths: readonly string[]) => serial(() => collect(paths)),
+    // why: files of one chat wait only for that chat's lists; with no chat named, for every list
+    collect: (paths: readonly string[], threadId?: string) => serial(() => collect(paths, threadId)),
     release: (paths: readonly string[]) => serial(() => collect(paths)),
     keep: (paths: readonly string[]) => serial(async () => {
       const missing: string[] = [];
