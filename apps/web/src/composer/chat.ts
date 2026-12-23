@@ -1050,14 +1050,14 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
         return at?.turnId === id ? { turns: withTurn(s.turns, threadId, { ...at, text: "", thinking: "", tools: [] }) } : undefined;
       });
     }
-    if (part.type === "tool") {
-      flushWords(threadId);
-      return update(threadId, id, part);
-    }
-    // why: until the list is read this window's words may be a try the server already threw away
+    // why: until the list is read this window may hold a try the server already threw away
     if (!listedHere) {
       ahead.set(id, [...ahead.get(id) ?? [], part]);
       return;
+    }
+    if (part.type === "tool") {
+      flushWords(threadId);
+      return update(threadId, id, part);
     }
     const w = waiting.get(threadId);
     const have = turn[part.type].length + (w?.id === id ? w[part.type].length : 0);
@@ -1079,9 +1079,6 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
       const now = Date.now();
       return { turns: withTurn(s.turns, threadId, soFar.steps.reduce((t, step) => reduceTurn(t, { type: "tool", step }, now) ?? t, words)) };
     });
-    const parts = ahead.get(id) ?? [];
-    ahead.delete(id);
-    for (const part of parts) onWords({ id, part });
   }
 
   function settle(turn: LiveTurn): void {

@@ -802,12 +802,15 @@ export function Timeline({ threadId }: { threadId: string }) {
   const skip = at < 0 ? opening : Math.min(at, opening);
   const firstKey = turns[skip]?.key ?? null;
   if (firstKey !== null && firstKey !== first) setFirst(firstKey);
+  const unloadedOf = () => earlierOf(threadId);
+  const unloaded = useSyncExternalStore(onEarlier, unloadedOf, unloadedOf);
   const [floor, setFloor] = useState<string | null>(null);
   const floorNow = useRef(0);
   let floorAt = floor === null ? -1 : turns.findIndex((t) => t.key === floor);
   if (floorAt < 0) floorAt = Math.min(skip, Math.max(0, messages.length - WINDOW_TURNS));
   const floorKey = turns[floorAt]?.key ?? null;
-  if (floorKey !== null && floorKey !== floor) setFloor(floorKey);
+  // why: before the chat is read the first turn here is only its last, and the rest come in front
+  if (unloaded !== undefined && floorKey !== null && floorKey !== floor) setFloor(floorKey);
   turnsNow.current = turns;
   skipNow.current = skip;
   floorNow.current = floorAt;
@@ -860,11 +863,9 @@ export function Timeline({ threadId }: { threadId: string }) {
     do grow(turnsNow.current.length - skipNow.current <= FIRST_TURNS ? SLICE_TURNS : FILL_TURNS); while (skipNow.current > floorNow.current && timeLeft() > SLICE_MS);
   }, IDLE_WAIT_MS)), [first, skip, floorAt, grow]);
 
-  const unloadedOf = () => earlierOf(threadId);
-  const unloaded = useSyncExternalStore(onEarlier, unloadedOf, unloadedOf);
   const unloadedNow = useRef(unloaded);
   unloadedNow.current = unloaded;
-  const before = floorAt + unloaded;
+  const before = unloaded === undefined ? 0 : floorAt + unloaded;
   const fetching = useRef(false);
   const threadNow = useRef(threadId);
   threadNow.current = threadId;

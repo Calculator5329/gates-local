@@ -2,7 +2,9 @@
 import { build } from "esbuild";
 import path from "node:path";
 import type { State } from "../../apps/web/src/lib/store/store.ts";
+import { appUrl } from "./env.ts";
 import { expect, sendMessage, stack, test, waitReady } from "./fixtures.ts";
+import { tap } from "./socket-tap.ts";
 import { pick } from "./threads-support.ts";
 import { STREAM_REPLY } from "../fake-ollama/stream-reply.ts";
 
@@ -127,4 +129,42 @@ test("a reply reloaded three times while it is written shows each word written, 
     await page.reload(); await waitReady(page);
   }
   await expect.poll(received, { timeout: 20_000, message: "the window has the words written, nothing twice and nothing missing" }).toBe(written.length);
+});
+
+// Guards two faults a test bench found: a reload as a reply began hid the chat's history until the
+// next reload, and a reload mid-reply offered as "earlier" the turns already on screen.
+test.describe("a chat with a history, reloaded around a reply", () => {
+  test.use({ seed: 10 });
+  test("shows every turn and offers none as earlier, whether the reply began during the reload or before it", async ({ page, open, context, seededThread }) => {
+    const chat = `#thread=${seededThread ?? ""}`;
+    const wire = await tap(page);
+    await open(chat); await waitReady(page);
+    const other = await context.newPage();
+    await other.goto(appUrl(chat)); await waitReady(other);
+    await stack.scenario("slow-drip", { longDrip: 1, tokenDelayMs: 8, holdAfterTokens: 60 });
+
+    // the page has read the list of replies and not yet the chat when the question is saved
+    wire.hold.add("gpu.status");
+    await page.reload();
+    await expect.poll(() => wire.queued("gpu.status"), { message: "the page's first reads are in, the later ones out" }).toBeGreaterThan(0);
+    await sendMessage(other, "One more question");
+    await expect(page.locator(".turn.u", { hasText: "One more question" })).toBeVisible();
+    const reply = page.locator(".turn.a").last();
+    await expect(reply).toHaveAttribute("data-received", /[1-9]/);
+    wire.release("gpu.status");
+    await waitReady(page);
+    const whole = async () => {
+      await expect(page.locator(".turn.u")).toHaveCount(6);
+      await expect(page.locator(".turn.a")).toHaveCount(6);
+      await expect(page.getByTestId("chat.thread.earlier")).toHaveCount(0);
+    };
+    await whole();
+    await expect(page.locator(".turn.u").first()).toContainText("Question 1:");
+
+    // the reply is still being written: it waits at its 60th word
+    await page.reload(); await waitReady(page);
+    await expect(reply).toHaveAttribute("data-received", /[1-9]/);
+    await whole();
+    await other.close();
+  });
 });

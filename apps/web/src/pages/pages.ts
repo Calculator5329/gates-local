@@ -6,7 +6,7 @@ import { useLoad } from "../lib/ui/kit/async.ts";
 
 export interface PageReads {
   readonly pages: (threadId: string, before: string) => Promise<readonly ThreadPage[]>;
-  readonly earlierOf: (threadId: string) => number;
+  readonly earlierOf: (threadId: string) => number | undefined;
   readonly onEarlier: (listener: () => void) => () => void;
 }
 let reads: PageReads = { pages: () => Promise.reject(new Error("not connected")), earlierOf: () => 0, onEarlier: () => () => undefined };
@@ -66,10 +66,10 @@ export function usePages(threadId: string | null): { versions: PageVersion[]; wr
   const before = useSyncExternalStore(subscribeOlder, olderNow, olderNow);
   const first = messages?.[0]?.id;
   // why: the pages above the loaded messages, asked once per thread and first message
-  useLoad(threadId !== null && first !== undefined && earlier > 0 ? `${threadId}\n${first}` : null, () => askOlder(threadId ?? "", first ?? ""));
+  useLoad(threadId !== null && first !== undefined && (earlier ?? 0) > 0 ? `${threadId}\n${first}` : null, () => askOlder(threadId ?? "", first ?? ""));
   const versions = useMemo(() => {
     const here = new Set((messages ?? []).map((m) => m.id));
-    const prior = earlier > 0 && before !== undefined ? before.pages.filter((p) => !here.has(p.messageId)).map((p) => p.code) : [];
+    const prior = (earlier ?? 0) > 0 && before !== undefined ? before.pages.filter((p) => !here.has(p.messageId)).map((p) => p.code) : [];
     return versionsOf([...(messages ?? []).filter((m) => m.role === "assistant").map((m) => m.content), live], prior);
   }, [messages, live, earlier, before]);
   const writing = running && pageBlocks(live).at(-1)?.closed === false;
