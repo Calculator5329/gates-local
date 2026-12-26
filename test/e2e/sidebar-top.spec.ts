@@ -168,6 +168,29 @@ test("title search matches and marks every word in any order", async ({ page, op
   await expect(row).toHaveCount(0);
 });
 
+test("search opens a result from the keyboard and New thread clears the previous filter", async ({ page, open }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open();
+  await waitReady(page);
+  const search = page.locator("#searchIn");
+  await page.keyboard.press("Control+k");
+  await expect(search).toBeFocused();
+  await search.fill("backup cron");
+  const result = page.locator(".sb-thread").filter({ hasText: "Fix the backup cron" });
+  await search.press("ArrowDown");
+  await expect(result).toBeFocused();
+  await result.press("ArrowUp");
+  await expect(search).toBeFocused();
+  await search.press("Enter");
+  await expect(page.locator(".sb-row.on")).toContainText("Fix the backup cron");
+  await page.keyboard.press("Control+k");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("new search");
+  await expect(search).toHaveValue("new search");
+  await page.getByTestId("sidebar.top.new-thread").click();
+  await expect(search).toHaveValue("");
+});
+
 test("New thread by click and by Ctrl N; search by click and Ctrl K, filtering, Escape, the row holding still", async ({ page, open }) => {
   // the seed is dated NOW: the page reads the same day, so the list never regroups as NOW ages
   await page.clock.setFixedTime(NOW);
