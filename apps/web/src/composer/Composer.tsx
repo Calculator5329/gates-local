@@ -766,6 +766,7 @@ function StopWarning() {
       }}
     >
       <p>
+        {ask.keepDraft && !ask.regenerate && ask.queuedId === undefined ? `Send “${ask.content.length > 120 ? ask.content.slice(0, 119) + "…" : ask.content}”? ` : null}
         This stops {list}. {names.length > 1 ? "Their replies so far are kept." : "Its reply so far is kept."}
       </p>
       <div className="stopask-f">

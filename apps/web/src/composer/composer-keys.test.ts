@@ -320,6 +320,11 @@ it("Send now, Edit, Remove and Cancel editing on a queued row leave the typing c
 });
 
 const stopAsk = (): NonNullable<State["stopAsk"]> => ({ blocking: [{ threadId: "other", title: "Trip plans", model: "qwen3.5:9b" }], content: "hello", model: "qwen3.5:9b", threadId: "thread", keepDraft: true });
+it("the warning names the Library question that Stop and send will send", async () => {
+  await mount({ ...ready(), stopAsk: { ...stopAsk(), content: "How many albums?" }, draft: "unrelated draft" });
+  expect(byTestId("chat.stop-warning.dialog")?.textContent).toContain("How many albums?");
+});
+
 it("a new stop warning starts with Don't show this again unticked, even after the last one was ticked", async () => {
   await mount({ ...ready(), stopAsk: stopAsk(), draft: "hello" });
   await fire(byTestId("chat.stop-warning.never"), "onChange", { target: { checked: true } });
