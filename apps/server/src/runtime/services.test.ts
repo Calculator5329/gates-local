@@ -54,7 +54,9 @@ async function services(dataDir: string, runtime: Record<string, unknown>, lease
   const home = path.join(work, "home");
   const settingsFrames: Array<{ value: unknown; changes: readonly SyncChange[] | undefined }> = [];
   const modelLoads: ModelLoad[] = [];
+  const fitChanged = vi.fn();
   const s = await createModelServices({
+    fitChanged,
     dataDir,
     push: (channel, value, changes) => {
       if (channel === "settings.changed") settingsFrames.push({ value, changes });
@@ -68,7 +70,7 @@ async function services(dataDir: string, runtime: Record<string, unknown>, lease
   });
   s.gpu.stop();
   open.push(s);
-  return Object.assign(s, { settingsFrames, modelLoads });
+  return Object.assign(s, { settingsFrames, modelLoads, fitChanged });
 }
 
 it("S-08: two services with different data dirs run their own Ollama against their own models folder", async () => {
@@ -1244,6 +1246,33 @@ const fakeOllama = (tags: readonly { name: string; size: number }[], more: Recor
   "GET /api/ps": (_b, res) => json(res, 200, { models: [] }),
   "POST /api/show": (_b, res) => json(res, 200, SHOW),
   ...more,
+});
+
+it("fit changes when permission to unload other models changes, not on unrelated settings", async () => {
+  const s = await services(path.join(work, "data"), { externalBaseUrl: await nothingAt() });
+  s.settings.update({ freeOthers: true });
+  expect(s.fitChanged).toHaveBeenCalledTimes(1);
+  s.settings.update({ freeOthers: true, defaultNumCtx: 8192 });
+  expect(s.fitChanged).toHaveBeenCalledTimes(1);
+  s.settings.update({ freeOthers: false });
+  expect(s.fitChanged).toHaveBeenCalledTimes(2);
+});
+
+it("a finished download refreshes the installed list without a client asking again", async () => {
+  const tags: { name: string; size: number }[] = [];
+  const ollama = await fakeOllama(tags, {
+    "POST /api/pull": (_body, res) => {
+      tags.push({ name: "qwen3.5:9b", size: 6_600_000_000 });
+      res.writeHead(200);
+      res.end(JSON.stringify({ status: "success" }) + "\n");
+    },
+  });
+  servers.push(ollama);
+  const s = await services(path.join(work, "data"), { externalBaseUrl: ollama.baseUrl });
+  expect((await s.runtime.ensure()).state).toBe("ready");
+  expect((await s.catalog.refresh()).models).toEqual([]);
+  s.pulls.pull("qwen3.5:9b");
+  await vi.waitFor(() => expect(s.catalog.current()?.map(m => m.name)).toEqual(["qwen3.5:9b"]), { timeout: 5000 });
 });
 
 describe("the chat model list over the socket", () => {

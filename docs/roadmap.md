@@ -718,7 +718,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* each wait has a bound and one true thing to say after it; an offer already shown does not change under the pointer.
 - [x] <!-- workspace:id=work:b4b6f3f1-23a6-5212-8009-b0440f2d4cf8 --> The dropped build checks "a load is open now", not "a load opened while this build read", and the loader's `prune` can empty the set early when a model is reloaded at another context (`fit/table.ts`, `runtime/load.ts`). Done 2026-12-25.
       *Accept:* a build that overlapped any load is dropped, held by a test that opens and closes a load inside one build.
-- [ ] <!-- workspace:id=work:4b5be8b8-6f22-5592-907f-4bcf27703bd2 --> Not wired as table triggers: a settings change, and ComfyUI going busy or idle without a 64 MiB move of GPU memory. The one line that refreshes the catalog when a download finishes (`services.ts`) has no test.
+- [x] <!-- workspace:id=work:4b5be8b8-6f22-5592-907f-4bcf27703bd2 --> Not wired as table triggers: a settings change, and ComfyUI going busy or idle without a 64 MiB move of GPU memory. The one line that refreshes the catalog when a download finishes (`services.ts`) has no test.
       *Accept:* each trigger rebuilds the table once, and removing the download line fails a test.
 - [x] <!-- workspace:id=work:b13d1697-e79d-52df-ae7d-c5b2947ee2a1 --> A negative measured offset is carried to much larger contexts with no second real measurement behind it; unsafe if real growth from 16k to 64k is a third steeper than the estimate (`fit/fit.ts`). Done 2026-12-25: the saving halves with each doubling past the loaded context.
       *Accept:* a carried offset is bounded by context distance, or a second measurement is taken before it is trusted.

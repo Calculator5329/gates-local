@@ -70,6 +70,7 @@ export interface ModelServices {
 }
 
 export interface ModelServicesOptions {
+  readonly fitChanged?: () => void;
   readonly admit?: () => void;
   readonly dataDir: string;
   readonly push: Push;
@@ -237,6 +238,7 @@ export async function createModelServices(options: ModelServicesOptions): Promis
   let requested = 0;
   let puttingBack = false;
   settings.onChange((next, previous) => {
+    if ((next.freeOthers === true) !== (previous.freeOthers === true)) options.fitChanged?.();
     const listChanged = next.modelFilesFolder !== previous.modelFilesFolder || next.llamaServerPath !== previous.llamaServerPath;
     if (listChanged) runtime.filesChanged();
     if (listChanged || next.defaultModel !== previous.defaultModel || next.defaultNumCtx !== previous.defaultNumCtx) {

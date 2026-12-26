@@ -41,6 +41,7 @@ type KnownFiles = typeof KnownFiles.Type;
 type ImageSettings = { imageGen: boolean; comfyUrl?: string; imageChoice?: ImageChoice; imageFolder?: string };
 
 export interface ImageDeps extends ComfyClientDeps {
+  fitChanged?(): void;
   admit?(): void;
   dataDir: string;
   lease: GpuLease;
@@ -224,11 +225,20 @@ export function createImageModule(deps: ImageDeps): ImageModule {
   const stuck = new Map<string, { promptId: string; pid?: number }>();
   // why: a window that vanished mid-job must not leave the job holding the GPU
   const emit: Push = (channel, payload, changes) => { try { deps.push(channel, payload, changes); } catch {} };
+  const reclaimable = () => owned && jobs.size === 0 && !closed ? owned.pid : undefined;
+  let reportedPid: number | undefined;
+  const checkFit = () => {
+    const pid = status.owner === "app" ? reclaimable() : undefined;
+    if (pid === reportedPid) return;
+    reportedPid = pid;
+    deps.fitChanged?.();
+  };
   let presetsFor: ImageStatus["state"] | undefined;
   const move = (writer: StatusWriter, seen: Seen, baseUrl?: string): ImageStatus => {
     if (!mayWrite(writer, jobs.size, activeJob)) return status;
     status = engineStatus(seen, baseUrl === undefined ? { startedByApp: owned !== undefined } : { baseUrl, startedByApp: owned?.baseUrl === baseUrl, ...marked(baseUrl), ...ownMark(baseUrl) });
     emit("image.status", status);
+    checkFit();
     if ((status.state === "ready" || status.state === "off") && status.state !== presetsFor) { presetsFor = status.state; republish(); }
     return status;
   };
@@ -842,10 +852,12 @@ export function createImageModule(deps: ImageDeps): ImageModule {
           clearTimeout(timeout);
           if (activeJob === jobId) activeJob = undefined;
           jobs.delete(jobId);
+          checkFit();
           if (jobs.size === 0) armIdle();
         }
       });
       jobs.set(jobId, { controller, ended, committing: false });
+      checkFit();
       return { jobId };
     },
     cancel(jobId) {
@@ -883,7 +895,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
         throw error;
       });
     },
-    reclaimable: () => (owned && jobs.size === 0 && !closed ? owned.pid : undefined),
+    reclaimable,
     // external: ComfyUI's POST /free with unload_models and free_memory unloads every model
     async leave(signal) {
       let cfg: ReturnType<typeof config>;

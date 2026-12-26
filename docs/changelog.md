@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: refreshing model fit advice
+
+- Model fit advice could go stale when a picture started or finished without a large change in GPU memory. It now refreshes when the app can unload the picture engine again, when it becomes busy, and when you change permission to unload other models. A test also checks that finishing a download refreshes the model list.
+
 ## 2026-12-25: picture models that are too large for the card
 
 - It took hovering over every size to learn that a picture model could not fit. Its row now says “Too big” when every offered size exceeds the card, including in the button’s accessible name. It remains selectable.

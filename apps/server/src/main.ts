@@ -163,15 +163,17 @@ export async function main(options: { imports?: Omit<ImportsDeps, "sources"> } =
   const gpuLease = createGpuLease();
   let services: ModelServices;
   let fitTable: App["fitTable"] | undefined;
+  const fitChanged = () => fitTable?.changed();
   let imageModule: ImageModule | undefined;
   try {
     services = await createModelServices({
+      fitChanged,
       imagePid: () => imageModule?.engine().pid,
       admit: admission.admit,
       dataDir,
       push: (channel, payload, changes) => {
         server?.push(channel, payload, changes);
-        if (channel === "gpu.changed") fitTable?.changed();
+        if (channel === "gpu.changed") fitChanged();
         if (channel === "models.load") fitTable?.load(payload as Payload<"models.load">);
       },
       ...(modelRegistry === undefined ? {} : { modelRegistry }),
@@ -193,6 +195,7 @@ export async function main(options: { imports?: Omit<ImportsDeps, "sources"> } =
   const own = createOwnComfy({ appDataDir: dataDir, port: await freePort(), extraModels: () => services.settings.get().imageFolder, ...engineTest ? { address: engineTest.address } : {} });
   let imageSetup: ImageSetupModule | undefined;
   const image = createImageModule({
+    fitChanged,
     admit: admission.admit,
     dataDir, store, lease: gpuLease,
     log: (line) => log(`image ${line}`),
