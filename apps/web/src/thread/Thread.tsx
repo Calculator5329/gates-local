@@ -23,7 +23,7 @@ import { AttachedFiles, AttachmentImages } from "../composer/attachment-images.t
 import { type LiveTurn, NA, type State, type StopNote, getState, turnOf, unsavedQuestion, useStore } from "../lib/store/store.ts";
 import { drawsPicture, stopping, workMsAt } from "./turn.ts";
 import { type Drawn, type Rounds, drawTimes } from "./times.ts";
-import { currentDraftKey, replaceDraft } from "../lib/store/drafts.ts";
+import { editSentCopy } from "../lib/store/drafts.ts";
 import { TurnSkel, closeTip, esc } from "../lib/ui/ui.tsx";
 import { type Answerer, LIVE_QUESTION, modelChanges } from "./model-change.ts";
 import { ModelChange } from "./ModelChange.tsx";
@@ -134,7 +134,7 @@ function UserBubble({ text, time, images = [], files = [], noted = false }: { te
             data-tip="Edit"
             aria-label="Edit"
             onClick={() => {
-              replaceDraft(currentDraftKey(), { text, images, files });
+              editSentCopy(text, images, files);
               focusComposer(true);
             }}
           >

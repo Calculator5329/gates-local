@@ -2,6 +2,34 @@ import { expect, sendMessage, test, waitReady } from "./fixtures.ts";
 
 declare global { interface Window { completeDraftPaste: () => Promise<void>; } }
 
+test("editing a sent question restores the unsent draft on Cancel and Send", async ({ page, open }) => {
+  await open(); await waitReady(page);
+  await sendMessage(page, "First question");
+  await expect(page.getByTestId("chat.reply.turn").last()).toHaveClass(/\bdone\b/);
+  const box = page.locator("#ta");
+  await box.fill("My next question");
+  await page.getByTestId("chat.composer.attach-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("For later") });
+  const chip = page.getByTestId("chat.composer.form").getByTestId("chat.attachment.file");
+  await expect(chip).toContainText("notes.txt");
+  const edit = async () => {
+    const turn = page.getByTestId("chat.user-message.turn").first();
+    await turn.hover();
+    await turn.getByTestId("chat.user-message.edit").click();
+    await expect(box).toHaveValue("First question");
+    await expect(chip).toHaveCount(0);
+    await box.fill("Edited question");
+  };
+  await edit();
+  await page.getByTestId("chat.composer.cancel-copy").click();
+  await expect(box).toHaveValue("My next question");
+  await expect(chip).toContainText("notes.txt");
+  await edit();
+  await box.press("Enter");
+  await expect(page.getByTestId("chat.user-message.turn").last()).toContainText("Edited question");
+  await expect(box).toHaveValue("My next question");
+  await expect(chip).toContainText("notes.txt");
+});
+
 // Guards the owner's ask for a draft per thread, the way T3 Code keeps them.
 test("each thread keeps its draft across switches, reload and sending the other draft", async ({ page, open }, info) => {
   await open(); await waitReady(page);

@@ -65,6 +65,16 @@ export function beginQueuedDraft(key: DraftKey, text: string, images: readonly s
     beforeEdit: editBackup(old, keepCurrent) });
   changed();
 }
+export function editSentCopy(text: string, images: readonly string[], files: readonly AttachedFile[]): void {
+  const key = currentDraftKey();
+  if (getState().editingQueued !== null || getDraft(key).beforeEdit) {
+    setState({ notice: "Finish or cancel the current edit first." });
+    return;
+  }
+  beginQueuedDraft(key, text, images, null, files);
+  setState({ notice: null, stopAsk: null });
+}
+
 export function cancelQueuedDraft(key: DraftKey): void {
   const old = getDraft(key);
   if (!old.beforeEdit) return;
