@@ -594,7 +594,6 @@ interface ReplyView extends Files {
   readonly wait: string | undefined;
   readonly regen: boolean;
   readonly thread: readonly Message[];
-  readonly slot?: boolean;
 }
 
 const SAYS_WHY = new Set(["context-too-small", "preempted", "runtime-changed"]);
@@ -634,7 +633,7 @@ function FailLine({ words, why, retryable }: { words: string; why: string; retry
   );
 }
 
-function Reply({ msg, live, text, paced, thinking, tools, rounds, secs, allowedLinks, note, meta, wait, regen, thread, slot = false, origin, token }: ReplyView) {
+function Reply({ msg, live, text, paced, thinking, tools, rounds, secs, allowedLinks, note, meta, wait, regen, thread, origin, token }: ReplyView) {
   const end = live?.end;
   const interrupted = msg?.interrupted === true;
   const knownStop = note?.kind === "said";
@@ -654,7 +653,7 @@ function Reply({ msg, live, text, paced, thinking, tools, rounds, secs, allowedL
         <Fold thinking={thinking} tools={calls} secs={secs} live={streaming ? live : null} stopped={end !== undefined || interrupted} rounds={rounds} />
       ) : streaming ? (
         <div className="fold-line"><div className="think fold run"><LiveLine turn={live} tools={calls} /></div></div>
-      ) : slot ? <div className="fold-line slot" aria-hidden="true" /> : null}
+      ) : msg === undefined || msg.times !== undefined ? <div className="fold-line slot" aria-hidden="true" /> : null}
       {notes.map((t) => <ToolRow key={t.callId} step={t} stopped={end !== undefined || interrupted} />)}
       {msg?.imageJob ? <ImageCard msg={msg} thread={thread} origin={origin} token={token} /> : shown !== "" ? <Markdown text={shown} live={streaming || pending} allowedLinks={allowedLinks} /> : null}
       {(msg?.imageJob ? [] : msg?.images ?? []).map((p) => <ImageOut key={p} path={p} origin={origin} token={token} />)}
@@ -698,7 +697,7 @@ const LiveReply = memo(function LiveReply({ threadId, msg, last, origin, token }
     <>
       {live !== null && asked !== undefined ? <UserBubble text={asked.text} images={asked.images ?? []} files={asked.files} time={turnTime(live.startedAt)} /> : null}
       <Reply msg={msg} live={live} text={text} paced={paced} thinking={msg?.thinking ?? live?.thinking ?? ""} tools={tools} rounds={rounds} secs={workSecs(workMs)}
-        allowedLinks={allowedLinks} note={note} meta={replyMeta(msg ?? {}, workMs)} wait={replyWait(waitMs)} slot={msg === undefined || msg.times !== undefined}
+        allowedLinks={allowedLinks} note={note} meta={replyMeta(msg ?? {}, workMs)} wait={replyWait(waitMs)}
         regen={msg === undefined ? live?.end?.kind === "stopped" : last} thread={messages} origin={origin} token={token} />
     </>
   );

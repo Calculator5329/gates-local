@@ -36,6 +36,7 @@ never shows a whisper stop, start or restart.
 - [ ] Export as Markdown leaves out attached files (`thread/threads.ts`).
       *In progress 2026-12-25:* Added file names to the question and a browser check that reads the download.
 - [ ] A reply sits 32 px higher after a reload (`Thread.tsx`).
+      *In progress 2026-12-25:* Live and saved replies now share one rule for the space above the answer. The browser test compares the gap before and after a reload.
 - [ ] Search in the sidebar reads titles only, and needs the words in the title's order (`Sidebar.tsx`); Enter and the arrows do nothing in it.
       *In progress 2026-12-25:* Title search matches words in any order. Browser verification, keyboard controls and message text remain open.
 - [ ] Ctrl N does nothing while the cursor is in a drawn page.
