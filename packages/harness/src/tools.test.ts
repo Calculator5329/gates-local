@@ -247,7 +247,15 @@ describe("Library tools", () => {
     for (let i = 0; i < 100; i++) writeFileSync(path.join(docs, `${"n".repeat(196)}-${i}`), "");
     const { output } = await createTools({ sources: [{ id: "docs", label: "library", path: docs, kind: "folder" }] }).execute({ name: "read", input: { path: "/library/docs" } }, new AbortController().signal);
     expect(output.length).toBeLessThan(10_000);
-    expect(output.endsWith("\n[listing capped]")).toBe(true);
+    const names = new Set<string>();
+    let page = output;
+    for (let i = 0; i < 4; i++) {
+      const next = /\n\[listing capped; use offset (\d+) to list more\]$/.exec(page);
+      for (const name of page.slice(0, next?.index).split("\n")) names.add(name);
+      if (!next) break;
+      page = (await createTools({ sources: [{ id: "docs", label: "library", path: docs, kind: "folder" }] }).execute({ name: "read", input: { path: "/library/docs", offset: Number(next[1]) } }, new AbortController().signal)).output;
+    }
+    expect([...names].sort()).toEqual(readdirSync(docs).sort());
   });
   describe("find in a file", () => {
     const signal = new AbortController().signal;
@@ -272,6 +280,38 @@ describe("Library tools", () => {
       expect(found.output.length).toBeLessThan(2000);
       expect(found.output.match(/needle/gi)).toHaveLength(2);
       expect((await finding(text)({ offset: Number(found.output.split(":")[0]), limit: 500 })).output).toContain("Needle");
+    });
+    it("shows a whole short line even when the match starts in the next search window", async () => {
+      const at = 256 * 1024 - 8192;
+      const read = finding("x".repeat(at - 11) + "\nanswer=42 needle\n" + "x".repeat(9000));
+      expect((await read({ find: "needle" })).output).toBe(`${at - 10}: answer=42 needle`);
+    });
+    it("a match across the end of a preview can be found on the next page", async () => {
+      const read = finding("needle" + "x".repeat(299) + "needle=42");
+      const { output } = await read({ find: "needle", limit: 1 });
+      const next = /use the same find with offset (\d+)/.exec(output);
+      expect(next).not.toBeNull();
+      expect((await read({ find: "needle", offset: Number(next![1]) })).output).toContain("needle=42");
+    });
+    it("keeps searching after a short read from the file", async () => {
+      const docs = notes();
+      writeFileSync(path.join(docs, "big.txt"), "x".repeat(6000) + "needle");
+      const short: LibraryFs["open"] = async (...args) => {
+        const file = await open(...args);
+        const read = file.read.bind(file);
+        file.read = ((buffer: Buffer, at: number, length: number, pos: number) =>
+          read(buffer, at, Math.min(4096, length), pos)) as typeof file.read;
+        return file;
+      };
+      const tools = createTools({ sources: [{ id: "docs", label: "Docs", path: docs, kind: "folder" }], fs: { open: short } });
+      expect((await tools.execute({ name: "read", input: { path: "/library/docs/big.txt", find: "needle" } }, signal)).output).toContain("needle");
+    });
+    it("a small byte limit grows only to fit the first character", async () => {
+      for (const first of ["a", "é", "京", "🚢"]) {
+        const { output } = await finding(first + "bcdef")({ limit: 1 });
+        expect(output.split("\n")[0]).toBe(first);
+        expect(output).toContain(`use offset ${Buffer.byteLength(first)} to read on`);
+      }
     });
     it("stops at the cap with the offset that finds the rest, and never misses or repeats a line", async () => {
       const read = finding(Array.from({ length: 900 }, (_, i) => `row ${i} total\n`).join(""));

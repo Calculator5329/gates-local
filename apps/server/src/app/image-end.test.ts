@@ -92,7 +92,7 @@ function rig(options: { cancelSettles?: boolean } = {}) {
     return said?.said.event as TurnEnd | undefined;
   };
   const rows = () => store.getThread(thread.id).messages.map((m) => [m.role, m.imageJob?.state]);
-  return { app, store, thread, draw, saidAt, toldAt, lastEvent, rows, settle: images.settle };
+  return { app, store, thread, draw, image: images.image, saidAt, toldAt, lastEvent, rows, settle: images.settle };
 }
 
 describe("an Image mode turn's start and end, as the windows hear them", () => {
@@ -160,6 +160,16 @@ describe("an Image mode turn's start and end, as the windows hear them", () => {
 });
 
 describe("Retry of an Image mode question", () => {
+  it("a refused image Retry keeps the question and its unfinished text", async () => {
+    const r = rig();
+    const threadId = r.thread.id;
+    const question = r.store.appendMessage({ threadId, role: "user", content: "a lighthouse at dusk" });
+    const answer = r.store.appendMessage({ threadId, role: "assistant", interrupted: true, content: "on the cliffs" });
+    vi.spyOn(r.image, "generate").mockRejectedValueOnce(new Error("queue full"));
+    const { admission } = await r.draw({ retryOf: question.id });
+    await expect(admission).rejects.toThrow("queue full");
+    expect(r.store.getThread(threadId).messages).toEqual([question, answer]);
+  });
   it("a Retry after a failed picture replaces the question and the failed card", async () => {
     const r = rig();
     const question = r.store.appendMessage({ threadId: r.thread.id, role: "user", content: "a lighthouse at dusk" });
