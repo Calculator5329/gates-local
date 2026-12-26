@@ -917,6 +917,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [ ] <!-- workspace:id=work:ecb32772-69cd-550b-b556-e4f4a3f445c3 --> The 120-turn idle slice was measured on one machine at full speed. On a much slower one a slice could take long enough to be felt while the reader types or scrolls during the fill.
       *Accept:* the fill's longest gap between frames and typing during the fill, measured with the CPU slowed four times, for 40 and 120; the slice size follows the reading.
 - [ ] <!-- workspace:id=work:f35a34b1-23cf-51c9-9f27-11adc14eecbf --> The first idle callback can mount a second, 120-turn slice before the frame that shows the thread when the browser gives it more than 20 ms.
+      *In progress 2026-12-25:* The first callback stops after one slice even with 45 ms available. The simulated long deadline awaits verification.
       *Accept:* a reading of the readable time on a machine that gives long idle deadlines, or the first callback stops after its first slice.
 - [ ] <!-- workspace:id=work:b20cbda0-157a-5a5f-8f2e-4b5284aa54e9 --> The fill's timer path (browsers without idle callbacks) has no browser run.
       *Accept:* the long-thread journey passes with `requestIdleCallback` removed, or the path is dropped for the browsers the app ships in.

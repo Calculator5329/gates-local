@@ -349,9 +349,9 @@ it("mounts further slices in one idle callback while its deadline has room", asy
   act(() => root.render(createElement(Timeline, { threadId: "roomy", key: "roomy" })));
   expect(turns()).toHaveLength(40);
   // the first slice adds 40, as many as the first commit, and the ones after it 120
-  idleLeft = [10];
+  idleLeft = [45, 45];
   act(() => idle.shift()?.());
-  expect(turns(), "too little room left for a second slice").toHaveLength(80);
+  expect(turns(), "the first idle callback leaves a frame to read even with time left").toHaveLength(80);
   idleLeft = [40, 40, 40];
   act(() => idle.shift()?.());
   expect(turns(), "room for more, but the window ends at the latest 200").toHaveLength(WINDOW);

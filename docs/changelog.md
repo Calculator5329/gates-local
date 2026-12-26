@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Give long chats a frame before loading more history
+
+- A long idle period could put all 200 visible messages on the page before the first frame. The first callback now adds just 40 to the initial 40. Later callbacks can use the remaining time.
+
 ## 2026-12-25: Explain missing scripts and styles in generated pages
 
 - A chart that depended on an outside script could appear as an empty box. The page now names the first outside script or stylesheet host the browser blocked and explains that pages run offline. The frame keeps its existing restrictions.
