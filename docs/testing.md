@@ -31,8 +31,9 @@ check runs the whole project.
 - `pnpm e2e:shots` and `pnpm shots:readme` take screenshots;
   `shots:readme` rewrites the images in `docs/screenshots`.
 
-A journey over five seconds warns; over ten, add a `budget` annotation that
-says what work it needs. Warnings never fail the run.
+A run ends with one report: its time against the six-minute suite budget, what
+setup cost, and each journey over ten seconds without a `budget` annotation
+that says what work it needs. The report never fails the run.
 
 A browser test waits for what it expects to see, never for a length of time.
 When no locator says it, `test/e2e/waits.ts` has three waits: `painted` (the

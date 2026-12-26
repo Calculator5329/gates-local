@@ -2,11 +2,19 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { defaultSettings } from "../../apps/server/src/settings/store.ts";
 import type { openThreadStore } from "../../apps/server/src/threads/store.ts";
 
 export interface FixtureIds { short: string; long: string; thousands: string; huge: string; hoverLong: string; hoverThousands: string; typing?: string }
+
+/** Opens a store that does not wait for the disk after each write: made data needs no power-cut safety. */
+function openWithoutDiskWaits<T>(open: () => T): T {
+  const exec = DatabaseSync.prototype.exec;
+  DatabaseSync.prototype.exec = function (this: DatabaseSync, sql: string) { exec.call(this, sql.replace("synchronous = FULL", "synchronous = OFF")); };
+  try { return open(); } finally { DatabaseSync.prototype.exec = exec; }
+}
 
 /** Build one closed, pristine database using the subject commit's store and schema. */
 export async function prepareFixture(target: string, cache = path.join(homedir(), ".cache", "gates-local-perf")): Promise<string> {
@@ -14,7 +22,7 @@ export async function prepareFixture(target: string, cache = path.join(homedir()
   const data = mkdtempSync(path.join(cache, "fixture-"));
   const db = path.join(data, "threads.sqlite");
   const subject = await import(pathToFileURL(path.join(target, "apps/server/src/threads/store.ts")).href) as { openThreadStore: typeof openThreadStore };
-  const store = subject.openThreadStore(db);
+  const store = openWithoutDiskWaits(() => subject.openThreadStore(db));
   try {
     function seedLong(messages: number, title = `Perf ${messages === 200 ? "long" : "thousands"} ${messages}`) {
       const id = store.createThread({ title }).id;

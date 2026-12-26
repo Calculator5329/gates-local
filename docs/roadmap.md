@@ -1264,8 +1264,9 @@ RS-03 remains dropped.
       *Accept:* repeat the file under full load, name the case and the missed deadline, and make it wait on state so it passes every run.
 - [x] <!-- workspace:id=work:5743ffbb-2350-5ab5-a971-a72e96d87b8b --> Diagnose the intermittent project-list check in `test/release-projects.test.ts`; the blocking/timing companion assertion failed once and then passed. Cause: Playwright exits right after printing the list, and a pipe's reader on a busy machine had not taken it all, so the list arrived cut short with exit status 0. The list now goes to a file and must end with its total line. Under full load: 5 failures in 12 runs before, 0 in 12 after.
       *Accept:* repeated project listings under load keep the functional companions in the blocking project with no timeout flake.
-- [ ] <!-- workspace:id=work:854ba173-6dcb-55b2-b926-e25cad7cae67 --> Profile performance-fixture seeding: `test/perf/fixture.test.ts` now uses the run root and a 180-second setup bound, but the expensive real-store seed is unprofiled.
+- [x] <!-- workspace:id=work:854ba173-6dcb-55b2-b926-e25cad7cae67 --> Profile performance-fixture seeding: `test/perf/fixture.test.ts` now uses the run root and a 180-second setup bound, but the expensive real-store seed is unprofiled.
       *Accept:* attribute seed time and reduce unnecessary work while preserving the complete isolated 400-thread fixture.
+      *Done 2026-12-25:* 88% of the seed was SQLite waiting for the disk, once per message. The made data is now written without that wait, through the same real store: 112 s to 6 s on the Linux test machine, the same 400 threads. Test watched failing.
 - [ ] <!-- workspace:id=work:afaa4cbe-6194-5ecd-94c1-2556e1c8c3d8 --> State-wait helpers still give generic “condition not reached” messages, including `runtime/load.test.ts`'s `until`.
       *Accept:* forced readiness/shutdown failures name the missing state and keep their existing deadlines.
 - [x] <!-- workspace:id=work:2cbbff58-6e22-5bd9-b802-385daaf751fc --> The scratch sweep trusts directory mtime and wall time, so a forward clock jump over a day can remove a live run (`test/global-setup.ts`).
@@ -1286,8 +1287,9 @@ RS-03 remains dropped.
 - [x] <!-- workspace:id=work:005b7a72-a2c3-510c-96b1-3d21782b91a8 --> The default session harness answers `turns.active` with the empty contract sample unless a test overrides it.
       *Accept:* representative reconnect/queue tests include server-listed work so active-turn regressions cannot pass through an empty fixture.
       *Done 2026-11-16:* `turns.active` is gone; the harness answers `reply.list` from the server's own store (`apps/web/test/harness.ts`), so what it lists is what the tests sent.
-- [ ] <!-- workspace:id=work:f3885671-23fc-5569-82cf-ec66b22e2ee6 --> The long-thread unit scroll model does not model browser anchoring independently; it cannot distinguish a content offset from a view offset.
+- [x] <!-- workspace:id=work:f3885671-23fc-5569-82cf-ec66b22e2ee6 --> The long-thread unit scroll model does not model browser anchoring independently; it cannot distinguish a content offset from a view offset.
       *Accept:* either offset bug fails the model, with the real browser drift journey retained as the position proof.
+      *Done 2026-12-25:* the model's view starts 64 px down and it runs with and without the browser's own anchoring. Leaving the view's place out, or adding the height that mounted, each fails it now; the old model passed both. The browser drift journey stays the position proof.
 - [ ] <!-- workspace:id=work:1fb09f37-2be1-5c5d-bf0a-260f2031b1b1 --> The unexplained immediate-reload paste loss (`paste.spec.ts:67`, last typed character missing) was seen a second time on 2026-11-09 and not reproduced in 50 further runs across two hosts; IndexedDB unload remains best effort.
       *Accept:* retain a reproducible lifecycle trace if it recurs and distinguish an aborted pending write from a lost committed write.
 - [ ] <!-- workspace:id=work:20af668e-d8f2-5996-9db1-8be1360d9370 --> The desktop paste journey (`test/e2e/paste-desktop.spec.ts`) needs a display and was outside the 14 browser specs run for the per-chat drafts change, which changed the paste guard; it went red on main for one landing.
@@ -1301,8 +1303,9 @@ RS-03 remains dropped.
       *Done 2026-12-25:* stale. `6079d847` moved the case to `apps/web/src/composer/attachment-chips.test.ts`, which has no file chooser to race, and the browser spec is gone.
 - [ ] <!-- workspace:id=work:401929a4-0929-5173-9777-085a40ec48cb --> `styles.css` and the session wiring in `session.ts` are edited by most screen changes at once (four open changes touched each on 2026-11-11), so they merge by hand.
       *Accept:* styles split per screen and session parts registered additively, so two screen changes merge without touching the same lines.
-- [ ] <!-- workspace:id=work:3d565764-5f08-5010-9dd5-4ff0df759b71 --> Replace routine five-second journey warnings with the whole-suite budget; `budget-reporter.ts` still prints both after the suite trim.
+- [x] <!-- workspace:id=work:3d565764-5f08-5010-9dd5-4ff0df759b71 --> Replace routine five-second journey warnings with the whole-suite budget; `budget-reporter.ts` still prints both after the suite trim.
       *Accept:* one complete-run report identifies budget overruns and expensive setup without per-journey warning noise.
+      *Done 2026-12-25:* the reporter says nothing per journey and ends a run with one report (`budget-reporter.ts`, with a unit test watched failing).
 
 *2026-11-21, from the 0.2.7 release and the journeys gate:*
 

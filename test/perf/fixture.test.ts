@@ -1,18 +1,27 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { openThreadStore } from "../../apps/server/src/threads/store.ts";
 import { ROOT } from "../e2e/env.ts";
 import { prepareFixture, restoreFixture } from "./fixture.ts";
 
 const scratch = mkdtempSync(path.join(tmpdir(), "gates-local-perf-test-"));
 let template: string;
-// Seeding 4,402 messages through the real store takes several seconds and far longer on a busy machine.
-beforeAll(async () => { template = await prepareFixture(ROOT, path.join(scratch, "templates")); }, 180_000);
+const realExec = DatabaseSync.prototype.exec;
+const ran: string[] = [];
+beforeAll(async () => {
+  const seen = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) { ran.push(sql); realExec.call(this, sql); });
+  try { template = await prepareFixture(ROOT, path.join(scratch, "templates")); } finally { seen.mockRestore(); }
+}, 180_000);
 afterAll(() => { rmSync(scratch, { recursive: true, force: true }); });
 
 describe("prepared performance data", () => {
+  it("is written without a wait for the disk per message, and a store opened later has its own setting back", () => {
+    expect(ran.filter((sql) => sql.includes("synchronous"))).toEqual(["PRAGMA synchronous = OFF"]);
+    expect(DatabaseSync.prototype.exec).toBe(realExec);
+  });
   it("restores isolated blocks with the complete workload", () => {
     const first = path.join(scratch, "first");
     const ids = restoreFixture(template, first);

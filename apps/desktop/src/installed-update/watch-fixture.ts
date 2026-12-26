@@ -219,7 +219,6 @@ export class World {
       if (fault !== undefined) throw ioError(fault.code, args[0] ?? "", args[1]);
     };
     return {
-      writeFile: (file, data, mode) => wrap("writeFile", f => realFileOps.writeFile(f, data, mode))(file),
       rename: wrap("rename", (a, b) => realFileOps.rename(a ?? "", b ?? "")),
       link: wrap("link", (a, b) => realFileOps.link(a ?? "", b ?? "")),
       copyFile: wrap("copyFile", (a, b) => realFileOps.copyFile(a ?? "", b ?? "")),
@@ -228,6 +227,7 @@ export class World {
       mkdir: (dir, mode) => wrap("mkdir", d => realFileOps.mkdir(d ?? "", mode))(dir),
       chmod: (file, mode) => wrap("chmod", f => realFileOps.chmod(f ?? "", mode))(file),
       // why: no test here cuts the power, and waiting for the disk was most of the matrix's time.
+      writeFile: (file, data, mode) => wrap("writeFile", f => writeFileSync(f, data, { mode }))(file),
       fsyncFile: wrap("fsyncFile", () => {}),
       fsyncDir: wrap("fsyncDir", () => {}),
     };

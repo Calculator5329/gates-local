@@ -178,7 +178,22 @@ it("keeps the live reply's element when it saves, and asks about reduced motion 
   idle.length = 0;
 });
 
-it("keeps the turn in view where it was while older turns mount above it", async () => {
+const VIEW_TOP = 64;
+/**
+ * Every turn is 100 px tall, stacked inside a view that starts VIEW_TOP down the window. With
+ * `anchors`, the browser has already moved the view by what mounted above it, as scroll anchoring does.
+ */
+function layOut(tl: FakeElement, anchors: boolean): void {
+  let mounted = turns().length;
+  FakeElement.topOf = (el) => {
+    const now = turns().length;
+    if (anchors && now > mounted) tl.scrollTop += (now - mounted) * 100;
+    mounted = now;
+    return el === tl ? VIEW_TOP : el.classList.includes("turn") ? VIEW_TOP + turns().indexOf(el) * 100 - tl.scrollTop : 0;
+  };
+}
+
+it.each([["", false], [", in a browser that anchors the scroll itself", true]])("keeps the turn in view where it was while older turns mount above it%s", async (_, anchors) => {
   const { Timeline } = await import("./Thread.tsx");
   const thread = longThread("anchor", 200);
   act(() => store.setState({ messages: { anchor: thread }, turns: {} }));
@@ -186,16 +201,15 @@ it("keeps the turn in view where it was while older turns mount above it", async
   act(() => root.render(createElement(Timeline, { threadId: "anchor", key: "anchor" })));
   const tl = doc.body.querySelector(".tl");
   if (tl === null) throw new Error("no timeline");
-  // every turn 100 px tall, stacked in order inside the scrolled timeline
-  FakeElement.topOf = (el) => (el.classList.includes("turn") ? turns().indexOf(el) * 100 - tl.scrollTop : 0);
+  layOut(tl, anchors);
   try {
     tl.scrollTop = 2000;
     const watched = turns()[20];
-    expect(watched?.getBoundingClientRect().top, "the reader is looking at the 21st mounted turn").toBe(0);
+    expect(watched?.getBoundingClientRect().top, "the reader is looking at the 21st mounted turn").toBe(VIEW_TOP);
     while (idle.length > 0) {
       const next = idle.shift();
       act(() => next?.());
-      expect(watched?.getBoundingClientRect().top, `with ${turns().length} turns mounted`).toBe(0);
+      expect(watched?.getBoundingClientRect().top, `with ${turns().length} turns mounted`).toBe(VIEW_TOP);
     }
     expect(turns()).toHaveLength(200);
   } finally {
@@ -292,7 +306,7 @@ it("keeps the reply on screen, the same element in the same place, when the hist
   act(() => root.render(createElement(Timeline, { threadId: "partial", key: "partial" })));
   const tl = doc.body.querySelector(".tl");
   if (tl === null) throw new Error("no timeline");
-  FakeElement.topOf = (el) => (el.classList.includes("turn") ? turns().indexOf(el) * 100 - tl.scrollTop : 0);
+  layOut(tl, false);
   try {
     const reply = turns()[1];
     expect(reply?.getAttribute("aria-label")).toBe("Reply");

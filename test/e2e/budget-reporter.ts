@@ -1,31 +1,44 @@
 import type { FullResult, Reporter, TestCase, TestResult, TestStep } from "@playwright/test/reporter";
 
+export const SUITE_MS = 360_000;
+export const JOURNEY_MS = 10_000;
+const SETUP = ["reset backend", "page load", "page ready", "teardown"];
+const LONG_BY_NATURE = /flicker audit|state-swap survey|measure mixed Markdown/;
+
+interface Journey { readonly title: string; readonly ms: number; readonly setupMs: number; readonly noted: boolean }
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
+/** One report for a whole run: the suite against its budget, what setup cost, and long journeys nobody explained. */
+export function report(suiteMs: number, journeys: readonly Journey[], setup: ReadonlyMap<string, number>): string[] {
+  const costliest = journeys.toSorted((a, b) => b.setupMs - a.setupMs)[0];
+  const unexplained = journeys.filter((j) => j.ms > JOURNEY_MS && !j.noted).toSorted((a, b) => b.ms - a.ms);
+  return [
+    `BROWSER_SUITE_MS=${Math.round(suiteMs)}`,
+    `Browser suite: ${seconds(suiteMs)} for ${journeys.length} journeys, ${suiteMs > SUITE_MS ? "over" : "within"} its ${seconds(SUITE_MS)}`,
+    ...(setup.size === 0 ? [] : [`Setup: ${SETUP.flatMap((s) => (setup.has(s) ? [`${s} ${seconds(setup.get(s)!)}`] : [])).join(", ")}`]),
+    ...(costliest === undefined || costliest.setupMs === 0 ? [] : [`Most setup: ${seconds(costliest.setupMs)}, ${costliest.title}`]),
+    ...unexplained.map((j) => `Over ${seconds(JOURNEY_MS)} with no budget annotation: ${seconds(j.ms)}, ${j.title}`),
+  ];
+}
+
 // Informational only: machine contention must never become a correctness failure.
 export default class BudgetReporter implements Reporter {
-  private spans = new Map<string, Record<string, number>>();
+  private readonly setupOf = new Map<string, number>();
+  private readonly setup = new Map<string, number>();
+  private readonly journeys: Journey[] = [];
 
   onStepEnd(test: TestCase, _result: TestResult, step: TestStep): void {
-    if (!["reset backend", "page load", "page ready", "teardown"].includes(step.title)) return;
-    const spans = this.spans.get(test.id) ?? {};
-    spans[step.title] = (spans[step.title] ?? 0) + step.duration;
-    this.spans.set(test.id, spans);
+    if (!SETUP.includes(step.title)) return;
+    this.setup.set(step.title, (this.setup.get(step.title) ?? 0) + step.duration);
+    this.setupOf.set(test.id, (this.setupOf.get(test.id) ?? 0) + step.duration);
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
-    if (result.status === "skipped" || /flicker audit|state-swap survey|measure mixed Markdown/.test(test.titlePath().join(" "))) return;
-    const spans = this.spans.get(test.id) ?? {};
-    const measured = Object.values(spans).reduce((sum, duration) => sum + duration, 0);
-    console.log(`JOURNEY_MS ${JSON.stringify({ test: test.titlePath().join(" > "), total: result.duration, ...spans, remaining: Math.max(0, result.duration - measured) })}`);
-    if (result.duration <= 5000) return;
-    console.warn(`[budget warning] ${(result.duration / 1000).toFixed(1)}s: ${test.title}`);
-    if (result.duration > 10_000) {
-      const reason = test.annotations.find(annotation => annotation.type === "budget")?.description;
-      console.warn(reason ? `[budget explanation] ${reason}` : `[budget warning] Over 10s: add a budget annotation explaining the required work: ${test.title}`);
-    }
+    if (result.status === "skipped" || LONG_BY_NATURE.test(test.titlePath().join(" "))) return;
+    this.journeys.push({ title: test.title, ms: result.duration, setupMs: this.setupOf.get(test.id) ?? 0, noted: test.annotations.some((a) => a.type === "budget" && a.description) });
   }
 
   onEnd(result: FullResult): void {
-    console.log(`BROWSER_SUITE_MS=${Math.round(result.duration)}`);
-    if (result.duration > 360_000) console.warn(`[budget warning] Browser phase took ${(result.duration / 1000).toFixed(1)}s, over the six-minute suite target.`);
+    for (const line of report(result.duration, this.journeys, this.setup)) console.log(line);
   }
 }
