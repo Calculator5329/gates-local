@@ -21,7 +21,7 @@ import {
   sortRows,
   splitTail,
 } from "./models-rules.ts";
-import { canChat, modelKey, modelNameKey, notForChat, pickedModel } from "./pick.ts";
+import { awaitingInstall, canChat, modelKey, modelNameKey, notForChat, pickedModel } from "./pick.ts";
 import { pickerLabels } from "../picker/picker-models.ts";
 import { MakerMark } from "./MakerMark.tsx";
 import { MemoryMark, SlowLine } from "./MemoryMark.tsx";
@@ -146,9 +146,11 @@ function ModelsList() {
   const q = filter.trim().toLowerCase();
   const matches = (r: Row) => q === "" || r.display.toLowerCase().includes(q) || r.name.toLowerCase().includes(q);
   type ListedRow = InstalledRow | (Row & { readonly progress: PullProgress });
-  const downloading = new Set(downloads.map(d => modelKey(d.name)));
   const all: ListedRow[] = [
-    ...rows.filter(row => !downloading.has(modelKey(row.name))),
+    ...rows.map(row => {
+      const progress = pulls[row.name];
+      return progress && progress.state !== "done" && awaitingInstall(progress) ? { ...row, progress } : row;
+    }),
     ...downloads.map(progress => ({ name: progress.name, display: nameOf(progress.name, catalog).text, chat: true, verdict: undefined, progress })),
   ];
   const view = (r: ListedRow) => "progress" in r

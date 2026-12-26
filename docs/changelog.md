@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: keeping an installed model available during a download
+
+- Starting a download without a tag could hide the installed `:latest` copy. The list now keeps it visible beside the transfer. An exact-name update keeps its place and shows progress and Cancel in that row. The local picture tests also supply the same GPU signal the server sends.
+
 ## 2026-12-25: refreshing model fit advice
 
 - Model fit advice could go stale when a picture started or finished without a large change in GPU memory. It now refreshes when the app can unload the picture engine again, when it becomes busy, and when you change permission to unload other models. A test also checks that finishing a download refreshes the model list.

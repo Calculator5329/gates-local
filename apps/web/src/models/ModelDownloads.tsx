@@ -7,7 +7,7 @@ import { MakerMark } from "./MakerMark.tsx";
 import { MemoryMark } from "./MemoryMark.tsx";
 import { answers, rowOf } from "../fit/fit-table.ts";
 import { labelOf, nameOf, pullName, shortTag, sizeText, splitTail } from "./models-rules.ts";
-import { awaitingInstall, modelKey as downloadKey, pendingDownload } from "./pick.ts";
+import { modelKey as downloadKey, pendingDownload } from "./pick.ts";
 import { measureOf } from "../measure/measures.ts";
 import { type ActionResult, cancelPull, estimateModel, pull } from "../lib/session/index.ts";
 import { PathText } from "../lib/ui/settings-controls.tsx";
@@ -34,7 +34,7 @@ export const canCancelPull = (s: State): boolean => s.unavailable["models.cancel
 export function usePendingDownloads() {
   const pulls = useStore((s) => s.pulls);
   const models = useStore((s) => s.models);
-  return Object.values(pulls).filter(p => p.state === "done" ? pendingDownload(p, models) : awaitingInstall(p));
+  return Object.values(pulls).filter(p => pendingDownload(p, models));
 }
 
 function RowName({ tag }: { tag: string }) {

@@ -126,7 +126,7 @@ it("Image on: the button says the short name beside the family mark, its tip the
 });
 
 it("the picker says each size's GB once, on its size row, with a mark and no word", () => {
-  setState({ image: true, pop: { id: "images", kb: false }, imagePresets: presetsOf(PIXEL, PLAIN, MOSS), gpu: methodSamples["gpu.status"].result });
+  setState({ image: true, pop: { id: "images", kb: false }, imagePresets: { ...presetsOf(PIXEL, PLAIN, MOSS), unloadsChat: true }, gpu: methodSamples["gpu.status"].result });
   const html = picker();
   const models = html.slice(html.indexOf('role="listbox"'), html.indexOf('class="pk-context"'));
   expect(models).not.toContain("GB");
@@ -145,7 +145,7 @@ const warm = (guarded: boolean): GpuStatus => ({ ...methodSamples["gpu.status"].
 ] });
 /** The first size row's cost mark on a card of this many GB, with a warm chat model holding most of it. */
 const warmRow = (guarded: boolean, cardGb = 16) => {
-  setState({ image: true, pop: { id: "images", kb: false }, imagePresets: presetsOf(PIXEL), gpu: { ...warm(guarded), totalBytes: cardGb * GIB } });
+  setState({ image: true, pop: { id: "images", kb: false }, imagePresets: { ...presetsOf(PIXEL), unloadsChat: true }, gpu: { ...warm(guarded), totalBytes: cardGb * GIB } });
   const html = picker();
   return html.slice(html.indexOf('class="pk-context"')).match(/<span class="pk-cost [^"]*"[^>]*>/)?.[0] ?? "";
 };
