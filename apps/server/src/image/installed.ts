@@ -82,7 +82,9 @@ export function familyOf(header: Header, kind: InstalledFile["kind"]): Family | 
   return undefined;
 }
 
-export const fewStep = (name: string, header: Header) => /lightning|turbo|hyper|lcm/i.test([name, ...Object.values(header.metadata).filter((v) => v.length < 400)].join(" "));
+// why: HyperRealistic and dreamlcmart only contain the word; HyperSDXL, XLHyper and LCMv2 are it
+const FEW_STEP = /lightning|turbo|(?:(?<![a-z])(?:hyper|lcm)|(?-i:Hyper|HYPER|LCM))(?:(?![a-z])|(?=sd|v\d))/i;
+export const fewStep = (name: string, header: Header) => FEW_STEP.test([name, ...Object.values(header.metadata).filter((v) => v.length < 400)].join(" "));
 
 export async function readInstalled(folders: Readonly<Record<string, readonly string[]>>, lists: Readonly<Record<string, readonly string[]>>): Promise<InstalledFile[]> {
   const out: InstalledFile[] = [];
@@ -138,6 +140,8 @@ const clone = (graph: unknown): ApiGraph => structuredClone(graph) as ApiGraph;
 const base = (name: string) => name.replaceAll("\\", "/").split("/").at(-1)!;
 const title = (name: string) => base(name).replace(/\.safetensors$/i, "");
 const MARK: Readonly<Record<Family, string>> = { sdxl: "sdxl", sd15: "sd15", "flux2-klein-4b": "flux", flux1: "flux", "flux1-kontext": "flux", zimage: "zimage", "qwen-image": "qwen" };
+const noSetup = (family: Family): string => family === "flux2-klein-4b" ? `A ${FAMILY_NAMES[family]} model; ComfyUI loads it from diffusion_models, not checkpoints.`
+  : `A ${FAMILY_NAMES[family]} checkpoint; Image mode has no ${FAMILY_NAMES[family]} setup to run it in.`;
 const APP_SOURCES: Readonly<Record<string, ModelSource>> = fileSources;
 
 function checkpointGraph(file: InstalledFile): ApiGraph {
@@ -175,7 +179,7 @@ export function installedWorkflows(files: readonly InstalledFile[]): KnownWorkfl
     const familyName = FAMILY_NAMES[file.family];
     if (file.kind === "checkpoints") {
       if (file.family === "sdxl" || file.family === "sd15") out.push({ ...kept, name: title(file.name), graph: checkpointGraph(file), sources: own });
-      else out.push({ ...kept, name: title(file.name), why: `A ${familyName} checkpoint; Image mode has no ${familyName} setup to run it in.` });
+      else out.push({ ...kept, name: title(file.name), why: noSetup(file.family) });
       continue;
     }
     const name = `${title(file.name)} style`;

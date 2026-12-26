@@ -6,10 +6,10 @@ import { gb, type PullProgress } from "@gates-local/contracts";
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, statfs, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, rm, stat, statfs, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { downloadFile, fetchFrom, huggingFace, nearestFolder, partBytes, volumeFree, volumeOf, type DownloadOptions } from "./download.ts";
 
 const BODY = Buffer.from(Array.from({ length: 300_000 }, (_, i) => (i * 7) % 251));
@@ -20,12 +20,15 @@ const NEWER_SHA = createHash("sha256").update(NEWER).digest("hex");
 
 let server: Server, port = 0, dir = "";
 const seen: { url: string; method: string; range?: string; ifRange?: string }[] = [];
-let cutAt: number | undefined, ignoreRange = false, short = false;
+/** Set: a GET sends this many bytes and holds; `cutNow` then drops its connection. */
+let cutAt: number | undefined, cutNow = () => {}, ignoreRange = false, short = false;
 /** What the fake serves now, and its ETags: the upload's (on the redirect) and the CDN's. */
 let body = BODY, upload: string | undefined = '"upload-1"', cdnTag = '"cdn-1"';
 let noLength = false, rangeOff = 0, extra = 0;
 /** Set: the size a ranged answer's Content-Range gives for the file, instead of the file's. */
 let rangeTotal: number | undefined;
+/** Set: a GET sends this many bytes and then nothing, its connection left open. */
+let silentAt: number | undefined;
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -49,24 +52,27 @@ beforeAll(async () => {
     res.writeHead(ranged ? 206 : 200, { ...length, etag: cdnTag, ...ranged ? { "content-range": `bytes ${from}-${body.length - 1}/${rangeTotal ?? body.length}` } : {} });
     if (req.method === "HEAD") { res.end(); return; }
     if (short) { res.end(slice.subarray(0, 150_000)); return; }
-    if (cutAt !== undefined) { res.write(slice.subarray(0, cutAt)); setTimeout(() => res.destroy(), 100); return; }
+    if (cutAt !== undefined) { cutNow = () => { res.destroy(); }; res.write(slice.subarray(0, cutAt)); return; }
+    if (silentAt !== undefined) { res.write(slice.subarray(0, silentAt)); return; }
     res.end(slice);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   port = (server.address() as AddressInfo).port;
 });
-afterAll(async () => { await new Promise((resolve) => server.close(resolve)); });
+afterAll(async () => { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); });
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), "gates-download-"));
   seen.length = 0; cutAt = undefined; ignoreRange = false; short = false;
-  body = BODY; upload = '"upload-1"'; cdnTag = '"cdn-1"'; noLength = false; rangeOff = 0; extra = 0; rangeTotal = undefined;
+  body = BODY; upload = '"upload-1"'; cdnTag = '"cdn-1"'; noLength = false; rangeOff = 0; extra = 0; rangeTotal = undefined; silentAt = undefined;
   return () => rm(dir, { recursive: true, force: true });
 });
 const partFile = () => path.join(options().dir, "model.safetensors.part");
+/** The connection drops once some bytes are written, however slow the computer. */
+const cutOnArrival: Partial<DownloadOptions> = { intervalMs: 0, progress: (p) => { if (p.completedBytes > 0) cutNow(); } };
 /** A first download cut off after `bytes`, leaving its part and the note of what it is a part of. */
 async function cutOff(bytes = 100_000): Promise<number> {
   cutAt = bytes;
-  await expect(downloadFile(options())).rejects.toThrow();
+  await expect(downloadFile(options(cutOnArrival))).rejects.toThrow();
   cutAt = undefined; seen.length = 0;
   return (await readFile(partFile())).length;
 }
@@ -249,8 +255,8 @@ describe("downloadFile", () => {
   it("a file whose sha256 differs from the one expected is not put in place: the download fails and the bytes stay in the part", async () => {
     const pushed: PullProgress[] = [];
     const wrong = "0".repeat(64);
-    const message = `model.safetensors is not the file expected: its sha256 is ${SHA}, not ${wrong}. It was not put with ComfyUI's models; the bytes stay in model.safetensors.part.`;
-    await expect(downloadFile(options({ sha256: wrong, progress: (p) => pushed.push(p) }))).rejects.toThrow(message);
+    const message = "model.safetensors is not the file expected, so it was not put with ComfyUI's models. Download it again.";
+    await expect(downloadFile(options({ sha256: wrong, progress: (p) => pushed.push(p) }))).rejects.toMatchObject({ message, cause: `its sha256 is ${SHA}, not ${wrong}; the bytes stay in model.safetensors.part` });
     // the note of what the part is goes with it, so Retry fetches the file again instead of checking the same bytes
     expect((await readdir(options().dir)).toSorted()).toEqual(["model.safetensors.part"]);
     expect(pushed.map((p) => p.state)).not.toContain("done");
@@ -345,6 +351,82 @@ describe("downloadFile, more", () => {
     expect(await readdir(folderAside)).toEqual(["inside"]);
     expect(await readFile(at)).toEqual(BODY);
     expect((await readdir(folder)).filter((n) => n.endsWith(".safetensors"))).toEqual(["model.safetensors"]);
+  });
+});
+
+const dropped = (why: string) => new RegExp(`^model\\.safetensors: ${why}, so the download stopped at .+ of .+\\. Download it again to carry on\\.$`);
+const refused: typeof fetch = async () => { throw new TypeError("fetch failed"); };
+const never: typeof fetch = (_, init) => new Promise((_resolve, reject) => { init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)); });
+
+describe("a download that runs into trouble says what went wrong", () => {
+  it("a connection cut midway is called that, and the kept part resumes", async () => {
+    cutAt = 100_000;
+    await expect(downloadFile(options(cutOnArrival))).rejects.toThrow(dropped("the connection dropped"));
+    cutAt = undefined; seen.length = 0;
+    const { size } = await stat(partFile());
+    expect(size).toBeGreaterThan(0);
+    expect((await downloadFile(options())).sha256).toBe(SHA);
+    expect(gets().map((s) => s.range)).toEqual([`bytes=${size}-`]);
+  });
+
+  it("a network that goes silent midway ends the download within the idle limit, and the kept part resumes", async () => {
+    silentAt = 100_000;
+    await expect(downloadFile(options({ idleMs: 300 }))).rejects.toThrow(dropped("nothing arrived for 0\\.3 s"));
+    silentAt = undefined;
+    expect((await stat(partFile())).size).toBe(100_000);
+    expect((await downloadFile(options({ idleMs: 300 }))).sha256).toBe(SHA);
+  });
+
+  it("no network at the start says it could not reach Hugging Face, whether it is refused or never answered", async () => {
+    await expect(downloadFile(options({ fetch: refused }))).rejects.toThrow("Could not reach huggingface.co for model.safetensors. Check the network, then download it again.");
+    await expect(downloadFile(options({ fetch: never, idleMs: 50 }))).rejects.toThrow("Could not reach huggingface.co for model.safetensors.");
+  });
+
+  it("a Stop is a stop, never a network that failed", async () => {
+    silentAt = 100_000;
+    const stop = new AbortController();
+    const run = downloadFile(options({ signal: stop.signal, intervalMs: 0, progress: (p) => { if (p.completedBytes > 0) stop.abort(new Error("Download stopped.")); } }));
+    await expect(run).rejects.toThrow("Download stopped.");
+  });
+
+  it("a disk that fills midway says what is still needed and what is free, and that the part is kept", async () => {
+    await mkdir(options().dir, { recursive: true });
+    // external: Linux's /dev/full refuses every write as a full disk does
+    await symlink("/dev/full", partFile());
+    const free = [10 ** 12, 1000];
+    await expect(downloadFile(options({ freeBytes: async () => free.shift()! }))).rejects.toThrow(`Not enough disk space for model.safetensors: it needs ${gb(BODY.length)} more, and ${gb(1000)} is free. Free some space, then download it again.`);
+  });
+
+  it("a write the disk takes only half of is finished, so the file is whole", async () => {
+    const probe = await open(path.join(dir, "probe"), "w");
+    const proto = Object.getPrototypeOf(probe) as { write(data: Uint8Array): Promise<{ bytesWritten: number }> };
+    await probe.close();
+    const { write } = proto;
+    const half = vi.spyOn(proto, "write").mockImplementation(function (this: unknown, data: Uint8Array) { return write.call(this, data.subarray(0, Math.ceil(data.length / 2))); });
+    try { expect(BODY.equals(await readFile((await downloadFile(options())).file))).toBe(true); } finally { half.mockRestore(); }
+  });
+
+  it("the space a part that starts again gives back counts as free", async () => {
+    await mkdir(options().dir, { recursive: true });
+    await writeFile(partFile(), Buffer.alloc(200_000));
+    expect((await downloadFile(options({ freeBytes: async () => 100_000 }))).sha256).toBe(SHA);
+    await expect(downloadFile(options({ freeBytes: async () => 100_000 }))).rejects.toThrow("Not enough disk space");
+  });
+});
+
+describe("the sha256 Hugging Face publishes for the file", () => {
+  it("bytes that are not the published ones are refused, with no sha256 of the app's own to go by", async () => {
+    upload = `"${NEWER_SHA}"`;
+    await expect(downloadFile(options())).rejects.toThrow("model.safetensors is not the file expected");
+    expect(await readdir(options().dir)).toEqual(["model.safetensors.part"]);
+    upload = `"${SHA}"`;
+    expect((await downloadFile(options())).sha256).toBe(SHA);
+  });
+
+  it("a file replaced there since the app recorded it is refused before a byte is fetched", async () => {
+    upload = `"${NEWER_SHA}"`;
+    await expect(downloadFile(options({ sha256: SHA }))).rejects.toThrow("model.safetensors is not the file expected: Hugging Face has another file under that name now. Nothing was downloaded.");
+    expect(seen.filter((s) => s.method === "GET")).toEqual([]);
   });
 });
 

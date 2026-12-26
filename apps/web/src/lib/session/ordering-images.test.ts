@@ -73,6 +73,23 @@ it("a slow presets read never brings back a download whose end was pushed", asyn
   close();
 });
 
+it("a download that ended while the window was away is gone after the reconnect", async () => {
+  const { browser, server, session, store } = await boot();
+  const close = session.connect();
+  await drain();
+  server.push("image.download", running);
+  await drain();
+  expect(store.getState().imageDownload, "its bar is up").toMatchObject({ state: running.state });
+  expect(listed.download, "nothing runs on the server now").toBeUndefined();
+  browser.server.answer("image.presets", () => listed);
+  const sockets = browser.server.sockets.length;
+  browser.server.socket.close();
+  await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(1000); expect(browser.server.sockets.length).toBeGreaterThan(sockets); });
+  await drain();
+  expect(store.getState().imageDownload, "the bar goes with the read").toBeUndefined();
+  close();
+});
+
 it("a slow setup read never puts back a step the setup has passed", async () => {
   const { browser, server, session, store } = await boot();
   const reading = browser.server.hold("image.setupInfo");

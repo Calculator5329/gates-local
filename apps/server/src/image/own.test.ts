@@ -185,6 +185,15 @@ describe.skipIf(process.platform === "win32")("createOwnComfy", () => {
     expect(await answers(own.address())).toBe(false);
   });
 
+  it("the shutdown deadline ends a run that is still being started", async () => {
+    installFake();
+    own = createOwnComfy({ appDataDir, port: await freePort(), platform: "linux" });
+    const starting = own.start();
+    own.killRuntimeNow!();
+    await starting;
+    await vi.waitFor(async () => expect((await own!.inspect()).active).toBe(false), { timeout: 5000 });
+  });
+
   it("tells of a run that ends without the app asking, and not of one the app stops", async () => {
     installFake();
     own = createOwnComfy({ appDataDir, port: await freePort(), platform: "linux" });

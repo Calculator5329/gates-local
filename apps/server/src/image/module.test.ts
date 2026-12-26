@@ -289,6 +289,29 @@ describe("image lifecycle (injected fake Comfy HTTP/WebSocket and Ollama)", () =
       expect(read).toHaveBeenCalledTimes(kind === "foreign" ? 0 : 1);
     } finally { vi.useRealTimers(); release(); await closing; await f.module.wait(job.jobId); }
   });
+  it.each(["started by the app", "not started by the app"])("a shutdown's deadline between ComfyUI's start and the record of it leaves none running (%s)", async kind => {
+    const ours = kind === "started by the app";
+    let up = false, reads = 0, release: () => void = noop;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const stop = vi.fn();
+    let f: Awaited<ReturnType<typeof fixture>>;
+    const service = createComfyService("linux", async args => {
+      if (args[1] === "start") { up = true; return ""; }
+      reads++;
+      if (up) await held;
+      return `LoadState=loaded\nActiveState=${up ? "active" : ours ? "inactive" : "activating"}\nMainPID=${up ? 42 : 0}\n`;
+    }, { read: () => "42", stop });
+    f = await fixture({ service, idleMs: 60_000 });
+    f.configure({ answering: false });
+    const job = await f.module.generate({ prompt: "a tree" });
+    try {
+      if (ours) await vi.waitFor(() => { expect(up).toBe(true); expect(reads).toBeGreaterThan(1); });
+      else await vi.waitFor(() => expect(f.module.current().state).toBe("starting"));
+      f.module.killRuntimeNow();
+      f.module.killRuntimeNow();
+      expect(stop).toHaveBeenCalledTimes(ours ? 1 : 0);
+    } finally { f.configure({ answering: true }); f.module.cancel(job.jobId); release(); await f.module.wait(job.jobId); }
+  });
   it("AU-01 image jobs pass admission before any job or Comfy request", async () => {
     const options = { admit: () => { throw Object.assign(new Error("Gates Local is closing to update."), { code: "update-installing" }); } };
     const f = await fixture(options);
@@ -1867,7 +1890,7 @@ describe("image presets (fake ComfyUI file lists)", () => {
         await f.module.download("flux2-klein-4b");
         await done(1);
         expect(f.downloads.at(-1)).toMatchObject({ name: "flux-2-klein-4b-fp8.safetensors", state: "error", ended: true });
-        expect(f.downloads.at(-1)?.message).toMatch(/^flux-2-klein-4b-fp8\.safetensors is not the file expected: its sha256 is [0-9a-f]{64}, not [0-9a-f]{64}\. It was not put with ComfyUI's models; the bytes stay in flux-2-klein-4b-fp8\.safetensors\.part\.$/);
+        expect(f.downloads.at(-1)?.message).toBe("flux-2-klein-4b-fp8.safetensors is not the file expected, so it was not put with ComfyUI's models. Download it again.");
         expect((await readdir(path.join(root, "diffusion_models", "gates-local"))).toSorted()).toEqual(["flux-2-klein-4b-fp8.safetensors.part"]);
         expect(served.filter((s) => s.includes("qwen_3_4b"))).toEqual([]);
       });
@@ -1881,8 +1904,48 @@ describe("image presets (fake ComfyUI file lists)", () => {
         version = 2;
         await f.module.download("template:image_sdxl_simple");
         await done(2);
-        expect(f.downloads.at(-1)).toMatchObject({ state: "error", message: expect.stringMatching(/^sd_xl_base_1.0.safetensors is not the file expected: its sha256 is [0-9a-f]{64}, not [0-9a-f]{64}\./) });
+        expect(f.downloads.at(-1)).toMatchObject({ state: "error", message: expect.stringMatching(/^sd_xl_base_1.0.safetensors is not the file expected/) });
         expect(await readdir(path.join(root, "checkpoints", "gates-local"))).not.toContain("sd_xl_base_1.0.safetensors");
+      });
+
+      it("a workflow cannot send a download outside the five model folders: not by .., an absolute path, a link or a folder of another kind", async () => {
+        const text = JSON.stringify(routes["/templates/image_sdxl_simple.json"]);
+        const outside = await mkdtemp(path.join(tmpdir(), "gates-image-outside-")); dirs.push(outside);
+        const bad = ["custom_nodes", "../outside", `checkpoints/../../${path.basename(outside)}`, outside, "checkpoints/linked"];
+        const names = bad.map((_, i) => `bad${i}.json`);
+        const workflows = bad.map((directory, i) => [`/userdata/workflows%2Fbad${i}.json`, JSON.parse(text.replaceAll('"directory":"checkpoints"', `"directory":${JSON.stringify(directory)}`))] as const);
+        const hostile = await setup("pins only", { ...routes, [list]: names, ...Object.fromEntries(workflows) });
+        await mkdir(path.join(hostile.root, "checkpoints"), { recursive: true });
+        await symlink(outside, path.join(hostile.root, "checkpoints", "linked"));
+        for (const picked of [undefined, hostile.root]) {
+          hostile.f.pickFolder(picked);
+          const { others } = await hostile.f.module.presets();
+          for (const [i, name] of names.entries()) {
+            expect(others?.find((p) => p.id === `saved:${name}`)?.needs, bad[i]).toEqual({ files: ["sd_xl_base_1.0.safetensors"] });
+            await expect(hostile.f.module.download(`saved:${name}`), bad[i]).rejects.toMatchObject({ code: "image-download" });
+          }
+        }
+        expect(await readdir(hostile.root)).toEqual(["checkpoints"]);
+        expect(await readdir(outside)).toEqual([]);
+        expect(served).toEqual([]);
+        // control: a model folder the person linked to another drive is theirs, and ComfyUI loads from it
+        const { f, root, done } = await setup();
+        await symlink(outside, path.join(root, "checkpoints"));
+        await f.module.download("template:image_sdxl_simple");
+        await done(1);
+        expect(await readdir(path.join(outside, "gates-local"))).toEqual(["sd_xl_base_1.0.safetensors"]);
+      });
+
+      it("a part that starts again gives its space back: it does not make its own download too big for the disk", async () => {
+        const { f, root, done } = await setup("checked");
+        await f.module.download("flux2-klein-4b");
+        await done(1); // refused by its sha256: its bytes stay, with no note, and are written over next time
+        const part = path.join(root, "diffusion_models", "gates-local", "flux-2-klein-4b-fp8.safetensors.part");
+        const handle = await openFile(part, "r+");
+        try { await handle.truncate(4_070_624_520); } finally { await handle.close(); }
+        free = 8_044_982_048;
+        expect((await f.module.download("flux2-klein-4b")).files).toHaveLength(2);
+        await done(2);
       });
 
       it("refuses one ComfyUI on another computer, a file with no address, and a second download while one runs", async () => {
@@ -2289,6 +2352,20 @@ describe("image presets (fake ComfyUI file lists)", () => {
       const retry = await f.module.generate({ prompt: "ignored", threadId: thread.id, retryOf: failed.jobId }); await f.module.wait(retry.jobId);
       expect(f.events.at(-1)).toMatchObject({ jobId: retry.jobId, state: "done", choice: { preset: "z-image-int8", width: 1024, height: 1024 } });
     });
+  });
+
+  it("a retry of a thread's failed default is still the default after another thread picks a setup", async () => {
+    const f = await fixture(); const a = f.store.createThread(), b = f.store.createThread();
+    f.configure({ missingModel: true });
+    const failed = await f.module.generate({ prompt: "a tree", threadId: a.id }); await f.module.wait(failed.jobId);
+    expect(f.events.at(-1)).toMatchObject({ state: "error" });
+    f.configure({ missingModel: false });
+    const moss = { preset: "moss-image", width: 1024, height: 1024 };
+    f.choose(moss);
+    const other = await f.module.generate({ prompt: "a tree", threadId: b.id }); await f.module.wait(other.jobId);
+    expect(f.events.at(-1)).toMatchObject({ state: "done", choice: moss });
+    const retry = await f.module.generate({ prompt: "ignored", threadId: a.id, retryOf: failed.jobId }); await f.module.wait(retry.jobId);
+    expect(f.events.at(-1)).toMatchObject({ jobId: retry.jobId, state: "done", choice: { preset: "z-image-int8", width: 1024, height: 1024 } });
   });
 
   it("refuses an unknown preset or a size it does not run at before any job, and names a missing file once", async () => {
@@ -2700,6 +2777,8 @@ const ownEngine = (installed: () => boolean) => ({
   start: async () => {}, stop: async () => {}, onExit: () => {},
 });
 
+const engineAt = (port: number) => ({ ...ownEngine(() => true), address: () => `http://127.0.0.1:${port}` });
+
 async function timedPicture() {
   vi.useFakeTimers({ toFake: ["Date", "performance"] });
   const times = { saved: 0 };
@@ -2862,6 +2941,19 @@ describe("what the image module keeps, reads and says", () => {
     await restarted.module.presets();
     const read = JSON.parse(await readFile(path.join(dataDir, "image-files.json"), "utf8")) as { classes?: unknown };
     expect(read.classes).toEqual(expect.any(Array));
+  });
+
+  it("the app's own engine keeps its file list at a new port after a restart; another ComfyUI at the old port does not get it", async () => {
+    const f = await fixture({ own: engineAt(41001) });
+    const first = await f.module.presets();
+    expect(first.presets.length).toBeGreaterThan(0);
+    const restarted = await fixture({ dataDir: f.dataDir, own: engineAt(41002) });
+    restarted.configure({ answering: false });
+    expect((await restarted.module.presets()).presets).toEqual(first.presets);
+    expect(restarted.module.runnable()).toBe(true);
+    const outside = await fixture({ dataDir: f.dataDir });
+    outside.configure({ answering: false, comfyUrl: "http://127.0.0.1:41001" });
+    expect((await outside.module.presets()).presets).toEqual([]);
   });
 
   it("a thumbnail that fails is written to the log, and the picture is kept", async () => {

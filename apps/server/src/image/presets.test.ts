@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { APP_FILES, comfyInfo, KLEIN_COMPACT_FILES, KLEIN_FILES, MOSS_FILES, SDXL_FILES, ZIMAGE_FILES, type FakeFiles } from "../../test/comfy/info.ts";
 import { readFileSync } from "node:fs";
 import { imageFitVerdict, type GpuStatus, type ImageChoice, type ImageEvent } from "@gates-local/contracts";
-import { cardBytes, comfyLists, DEFAULT_CHOICE, DEFAULT_ORDER, defaultChoice, imageOffLine, imageToolChoice, isDefaultChoice, jobGraph, listPresets, presetFiles, PRESETS, resolveChoice, RETIRED, tiersFor, workflowPreset, type Preset } from "./presets.ts";
+import { cardBytes, comfyLists, DEFAULT_CHOICE, DEFAULT_ORDER, defaultChoice, imageOffLine, imageToolChoice, isDefaultChoice, jobGraph, listPresets, presetFiles, PRESETS, resolveChoice, RETIRED, smallerFit, tiersFor, workflowPreset, type Preset } from "./presets.ts";
 import { createGpuLease } from "../gpu/lease.ts";
 import { openThreadStore, type ThreadStore } from "../threads/store.ts";
 import { createImageModule } from "./module.ts";
@@ -255,6 +255,27 @@ describe("themes", () => {
   });
 });
 
+describe("the setup a refusal offers instead", () => {
+  const all = lists(KLEIN_FILES, KLEIN_COMPACT_FILES, ZIMAGE_FILES, MOSS_FILES);
+  const pixel = resolveChoice({ preset: "flux2-klein-4b-pixel", width: 768, height: 768 }).preset;
+  const offer = (group: string, free: number, room?: number, ram?: number) => smallerFit(all, { group, bytes: 8 * GIB }, free * GIB, { room: room === undefined ? undefined : room * GIB, ram });
+
+  it("is one of the same look when the picker has one that fits, else a general one, never another style", () => {
+    expect(offer(pixel.group, 5, 16)).toBe("FLUX.2 Klein 4B pixel art 640×640");
+    expect(offer("General", 7, 16)).toBe("Z-Image Turbo int8 1024×1024");
+    // on 16 GB the only characters row is the refused full Klein
+    expect(offer("Characters", 5, 16, 20 * GIB)).toBe("FLUX.2 Klein 4B general 896×896");
+    expect(offer("Characters", 5, 8)).toBe("FLUX.2 Klein 4B characters 512×672");
+    expect(smallerFit(lists(KLEIN_COMPACT_FILES), { group: "General", bytes: 4 * GIB }, 3 * GIB, {})).toBeUndefined();
+  });
+
+  it("is never MOSS-Image on a computer without the memory for it", () => {
+    expect(offer("General", 5, 16, 64 * GIB)).toBe("MOSS-Image 1024×1024");
+    expect(offer("General", 5, 16, 20 * GIB)).toBe("FLUX.2 Klein 4B general 896×896");
+    expect(smallerFit(lists(MOSS_FILES), { group: "Icons", bytes: 8 * GIB }, 5 * GIB, { room: 16 * GIB, ram: 20 * GIB })).toBeUndefined();
+  });
+});
+
 describe("workflows ComfyUI has", () => {
   const info = comfyInfo(SDXL_FILES);
   const zimage = keepWorkflow("template:image_z_image_turbo", "Z-Image Turbo", "ComfyUI templates", template("image_z_image_turbo"), info);
@@ -282,6 +303,13 @@ describe("workflows ComfyUI has", () => {
     expect(needsWith({ [name]: { directory: "checkpoints", url: "http://huggingface.co/x.safetensors" } })).toEqual({ files: [name] });
     expect(needsWith({ [name]: { url: hf } })).toEqual({ files: [name] });
     expect(needsWith({ [name]: { directory: "checkpoints", url: "not an address" } })).toEqual({ files: [name] });
+  });
+
+  it("offer no download into a folder that is not one of the five a setup's files go in", () => {
+    const name = "sd_xl_base_1.0.safetensors", url = "https://huggingface.co/stabilityai/sdxl/resolve/main/sd_xl_base_1.0.safetensors";
+    for (const directory of ["custom_nodes", "../../elsewhere", "loras/../../custom_nodes", "/etc", "loras/", "loras/linked", "..\\..\\x", "constructor", "__proto__", ""]) {
+      expect(needsWith({ [name]: { directory, url } }), directory).toEqual({ files: [name] });
+    }
   });
 
   it("run at the size the file was saved with, its memory estimated from the largest file it loads", () => {

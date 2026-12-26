@@ -18,12 +18,12 @@ import type { PictureFacts } from "../pictures/table.ts";
 import type { ThreadStore } from "../threads/store.ts";
 import { threadChanged } from "../threads/sync.ts";
 import { CANCEL_WAIT_MS, createComfyClient, type ComfyClientDeps } from "./client.ts";
-import { downloadFile, haveFile, partBytes, sizeOf, volumeFree, volumeOf, type DownloadOptions } from "./download.ts";
+import { downloadFile, haveFile, partBytes, sizeOf, volumeFree, volumeOf, staleBytes, type DownloadOptions } from "./download.ts";
 import { isLocalComfy } from "./installed.ts";
 import { appPreset, cardBytes, DEFAULT_CHOICE, defaultChoice, describeChoice, isDefaultChoice, judgeRow, listPresets, liveChoice, MIN_ROOM, NO_GPU, presetFiles, resolveChoice, sameRow, SLOW, smallerFit, tiersFor, workflowPreset, type ComfyLists, type KnownWorkflow, type Preset } from "./presets.ts";
 import { createComfyService, type ComfyService } from "./service.ts";
 import { engineStatus, mayWrite, type Seen, type StatusWriter } from "./engine-status.ts";
-import { extraModelPathsLine, MODEL_KINDS, type OwnComfy } from "./own.ts";
+import { extraModelPathsLine, isModelKind, MODEL_KINDS, type OwnComfy } from "./own.ts";
 
 export function sharedFolder(dirs: readonly string[]): string {
   let at = path.resolve(dirs[0] ?? ".");
@@ -36,7 +36,7 @@ const FILES_NAME = "image-files.json";
 const Source = S.Struct({ directory: S.optional(S.String), url: S.optional(S.String), bytes: S.optional(S.Finite), sha256: S.optional(S.String) });
 const Workflow = S.Struct({ id: S.String, name: S.String, group: S.String, graph: S.optional(S.Unknown), why: S.optional(S.String), sources: S.optional(S.Record(S.String, Source)), family: S.optional(S.String) });
 // external: ComfyUI reports its model folders only while running, through /internal/folder_paths
-const KnownFiles = S.Struct({ baseUrl: S.String, readAt: S.Finite, files: S.Record(S.String, S.Array(S.String)), classes: S.optional(S.Array(S.String)), workflows: S.optional(S.Array(Workflow)), folders: S.optional(S.Record(S.String, S.Array(S.String))) });
+const KnownFiles = S.Struct({ baseUrl: S.String, own: S.optional(S.Boolean), readAt: S.Finite, files: S.Record(S.String, S.Array(S.String)), classes: S.optional(S.Array(S.String)), workflows: S.optional(S.Array(Workflow)), folders: S.optional(S.Record(S.String, S.Array(S.String))) });
 type KnownFiles = typeof KnownFiles.Type;
 type ImageSettings = { imageGen: boolean; comfyUrl?: string; imageChoice?: ImageChoice; imageFolder?: string };
 
@@ -66,7 +66,7 @@ export interface ImageDeps extends ComfyClientDeps {
   faultForTest?: "stuck-picture-gives-the-card-back" | "stop-an-engine-the-app-did-not-start" | "picture-without-lease";
   localAddresses?(): readonly string[];
   lookupHost?(name: string): Promise<readonly string[]>;
-  download?: Pick<DownloadOptions, "fetch" | "allow" | "freeBytes" | "intervalMs"> & { readonly records?: false };
+  download?: Pick<DownloadOptions, "fetch" | "allow" | "freeBytes" | "intervalMs" | "idleMs"> & { readonly records?: false };
   log?(line: string): void;
 }
 
@@ -216,6 +216,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
   const jobs = new Map<string, { controller: AbortController; ended: Promise<void>; committing: boolean }>();
   let status: ImageStatus = { state: "off", owner: "none" };
   let owned: { pid: number; baseUrl: string } | undefined;
+  let startingAt: string | undefined;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
   let activeJob: string | undefined;
@@ -257,12 +258,18 @@ export function createImageModule(deps: ImageDeps): ImageModule {
   let known: KnownFiles | undefined;
   try { known = S.decodeUnknownSync(KnownFiles)(JSON.parse(readFileSync(filesPath, "utf8"))); }
   catch { known = undefined; }
+  // why: the app's own engine takes a free port at each app start, so its address does not name it
+  const listOf = (baseUrl: string): KnownFiles | undefined => {
+    const own = ownMark(baseUrl).own === true;
+    return known !== undefined && (known.own === true) === own && (own || known.baseUrl === baseUrl) ? known : undefined;
+  };
   const remember = (baseUrl: string, lists: ComfyLists, read: { templates?: readonly KnownWorkflow[]; saved?: readonly KnownWorkflow[]; installed?: readonly KnownWorkflow[]; folders?: Record<string, string[]> } = {}) => {
-    const before = known?.baseUrl === baseUrl ? known.workflows ?? [] : [];
+    const last = listOf(baseUrl);
+    const before = last?.workflows ?? [];
     const kept = (prefix: string, fresh: readonly KnownWorkflow[] | undefined) => fresh ?? before.filter((w) => w.id.startsWith(prefix));
     const workflows = [...kept("template:", read.templates), ...kept("saved:", read.saved), ...kept("file:", read.installed)];
-    const folders = read.folders ?? (known?.baseUrl === baseUrl ? known.folders : undefined);
-    known = { baseUrl, readAt: Date.now(), files: lists.files, ...lists.classes === undefined ? {} : { classes: lists.classes }, ...workflows.length > 0 ? { workflows } : {}, ...folders === undefined ? {} : { folders } };
+    const folders = read.folders ?? last?.folders;
+    known = { baseUrl, ...ownMark(baseUrl), readAt: Date.now(), files: lists.files, ...lists.classes === undefined ? {} : { classes: lists.classes }, ...workflows.length > 0 ? { workflows } : {}, ...folders === undefined ? {} : { folders } };
     try {
       const tmp = `${filesPath}.${process.pid}.tmp`;
       writeFileSync(tmp, JSON.stringify(known));
@@ -270,7 +277,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
     } catch (error) { log(`ComfyUI file list not kept: ${detail(error)}`); }
   };
   const knownFiles = (): KnownFiles | undefined => {
-    try { return known?.baseUrl === config().baseUrl ? known : undefined; }
+    try { return listOf(config().baseUrl); }
     catch { return undefined; }
   };
   let extraFor: { record: KnownFiles; presets: readonly Preset[] } | undefined;
@@ -319,14 +326,14 @@ export function createImageModule(deps: ImageDeps): ImageModule {
     // external: ComfyUI runs a job on one card, so free memory on several cards does not add up
     return { freeBytes: gpu.cards?.[0]?.freeBytes ?? gpu.freeBytes, tenants: gpu.tenants, holders: holdersSummary(gpu.tenants, gib) };
   });
-  const fit = async (cfg: ReturnType<typeof config>, needBytes: number, want: Want, signal: AbortSignal, freeing: (on: boolean) => void): Promise<Want | undefined> => {
+  const fit = async (cfg: ReturnType<typeof config>, setup: ReturnType<typeof resolveChoice>, want: Want, signal: AbortSignal, freeing: (on: boolean) => void): Promise<Want | undefined> => {
     if (!await isLocalHost(cfg.hostname, deps.localAddresses?.() ?? localAddresses(), deps.lookupHost ?? lookupHost, signal)) return undefined;
     signal.throwIfAborted();
     if (onProcessor(cfg.baseUrl)) return undefined;
     const stats = await client(cfg.baseUrl).stats(signal).catch(() => undefined);
     signal.throwIfAborted();
     if (stats && stats.devices.length > 0 && stats.devices.every((device) => device.type === "cpu")) return undefined;
-    const estimate = deps.requiredBytes ?? needBytes;
+    const estimate = deps.requiredBytes ?? setup.size.bytes;
     const decide = async () => {
       let asked = false;
       const handoff = await deps.memory?.handoff(want, signal, { onLeave: (on) => { if (on) { asked = true; freeing(true); } } });
@@ -337,7 +344,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
       if (!Number.isFinite(gpu.freeBytes) || gpu.freeBytes < 0) throw new Error(asked ? "GPU free memory could not be measured after unloading what held it. Retry when the GPU status is available." : "GPU free memory could not be measured. Retry when the GPU status is available.");
       if (imageFitVerdict({ estimateBytes: estimate, freeBytes: gpu.freeBytes, creditedBytes: 0 }).verdict === "fits") return fits();
       const others = (gpu.tenants ?? []).filter((tenant) => !(owned !== undefined && tenant.pid === owned.pid));
-      const smaller = smallerFit(knownFiles(), estimate, gpu.freeBytes, extras());
+      const smaller = smallerFit(knownFiles(), { group: setup.preset.group, bytes: estimate }, gpu.freeBytes, { room: lastRoom, ram: lastRam }, extras());
       const said = fitSentence(estimate, gpu.freeBytes, others, handoff === undefined ? [] : handoff.stayed, smaller);
       throw imageFitError(estimate, gpu.freeBytes, gpu.holders, handoff?.engine === "busy" ? `${said} ${ENGINE_BUSY_NOTE}` : said);
     };
@@ -373,10 +380,13 @@ export function createImageModule(deps: ImageDeps): ImageModule {
     const where = service !== deps.own ? " Its log is in journalctl --user -u comfyui.service." : logFile === undefined ? "" : ` Its log is ${logFile}.`;
     const up = async () => {
       if (canStart) {
-        await service.start();
-        const after = await service.inspect();
-        if (!after.active || after.pid <= 0) throw new Error(`ComfyUI started but is not running.${where}`);
-        owned = { pid: after.pid, baseUrl };
+        startingAt = baseUrl;
+        try {
+          await service.start();
+          const after = await service.inspect();
+          if (!after.active || after.pid <= 0) throw new Error(`ComfyUI started but is not running.${where}`);
+          owned = { pid: after.pid, baseUrl };
+        } finally { startingAt = undefined; }
       }
       const deadline = Date.now() + (deps.startupTimeoutMs ?? 60_000);
       while (!await comfy.healthy()) {
@@ -415,6 +425,8 @@ export function createImageModule(deps: ImageDeps): ImageModule {
   const say = (p: ImageDownload) => { lastDownload = p; emit("image.download", p); };
   const learned = new Map<string, number>();
   type Cfg = ReturnType<typeof config>;
+  // why: a workflow's file names the kind, so only the five known folder names ever reach a path
+  const placeOf = (cfg: Cfg, kind: string): string | undefined => isModelKind(kind) ? downloadPlace(cfg)?.dirOf?.(kind) : undefined;
   const downloadPlace = (cfg: Cfg): { root?: string; picked: boolean; dirOf?: (kind: string) => string | undefined } | undefined => {
     if (!isLocalComfy(cfg.baseUrl)) return undefined;
     const picked = deps.settings().imageFolder;
@@ -427,7 +439,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
     return { root: sharedFolder(firsts), picked: false, dirOf: (kind) => { const first = folders[kind]?.[0]; return first === undefined ? undefined : path.join(first, "gates-local"); } };
   };
   const folderFor = (cfg: Cfg, kind: string): string => {
-    const dir = downloadPlace(cfg)?.dirOf?.(kind);
+    const dir = placeOf(cfg, kind);
     return dir === undefined ? `ComfyUI's models/${kind} folder` : path.dirname(dir);
   };
   const freeAt = (dir: string) => (deps.download?.freeBytes ?? volumeFree)(dir).then((b) => Math.floor(b));
@@ -448,10 +460,9 @@ export function createImageModule(deps: ImageDeps): ImageModule {
   const knownSize = (f: Planned) => (deps.download?.records === false ? undefined : f.bytes) ?? learned.get(f.url);
   const plannedFiles = (id: string, names: readonly string[], cfg: Cfg): Planned[] => {
     const preset = appPreset(id) ?? extras().find((p) => p.id === id);
-    const place = downloadPlace(cfg);
     return names.flatMap((name) => {
       const source = preset?.sources?.[name];
-      const dir = source?.directory === undefined ? undefined : place?.dirOf?.(source.directory);
+      const dir = source?.directory === undefined ? undefined : placeOf(cfg, source.directory);
       return source?.url === undefined || dir === undefined ? [] : [{ name: path.basename(name), url: source.url, dir, ...source.sha256 === undefined ? {} : { sha256: source.sha256 }, ...source.bytes === undefined ? {} : { bytes: source.bytes } }];
     });
   };
@@ -476,18 +487,18 @@ export function createImageModule(deps: ImageDeps): ImageModule {
   };
   const roomFor = async (files: readonly Planned[], sizes: readonly (number | undefined)[]) => {
     const left = await leftOf(files, sizes);
-    const volumes = new Map<number, { dirs: string[]; need: number }>();
+    const volumes = new Map<number, { dirs: string[]; need: number; back: number }>();
     for (const [i, f] of files.entries()) {
       const bytes = left[i];
       if (bytes === undefined || bytes === 0) continue;
       const volume = await volumeOf(f.dir);
-      const at = volumes.get(volume) ?? { dirs: [], need: 0 };
-      at.dirs.push(path.dirname(path.dirname(f.dir))); at.need += bytes;
+      const at = volumes.get(volume) ?? { dirs: [], need: 0, back: 0 };
+      at.dirs.push(path.dirname(path.dirname(f.dir))); at.need += bytes; at.back += await staleBytes(f.dir, f.name, f.url);
       volumes.set(volume, at);
     }
-    for (const { dirs, need } of volumes.values()) {
+    for (const { dirs, need, back } of volumes.values()) {
       const folder = sharedFolder(dirs);
-      const free = await freeAt(folder);
+      const free = await freeAt(folder) + back;
       if (free < need) throw imageError("image-disk", `Not enough disk space in ${folder}: ${gib(need)} is left to fetch and ${gib(free)} is free.`);
     }
   };
@@ -653,7 +664,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
         if (!retry.created) return { jobId: retry.jobId };
         prompt = retry.prompt;
         choice = retry.choice;
-        unset = saved === undefined && isDefaultChoice(retry.choice);
+        unset = kept === undefined && isDefaultChoice(retry.choice);
       } else resolveChoice(choice, extras());
       if (!prompt.trim()) throw imageError("bad-params", "Describe the image you want to make.");
       const sent = choice;
@@ -704,7 +715,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
             activeJob = jobId;
             event("running", { progress: 0 });
             move(writer, { state: "busy", answering: false }, cfg.baseUrl);
-            let { size } = resolveChoice(choice, extras());
+            let setup = resolveChoice(choice, extras());
             const freeing = (on: boolean) => event("running", on ? { progress: 0, phase: "freeing" } : { progress: 0 });
             const read = async (from: Awaited<ReturnType<typeof ensure>>) => {
               try { remember(cfg.baseUrl, await from.files(signal)); }
@@ -716,7 +727,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
               if (same(settled, choice)) return;
               choice = settled;
               republish();
-              ({ size } = resolveChoice(choice, extras()));
+              setup = resolveChoice(choice, extras());
               event("running", { progress: 0 });
             };
             stage = "image-missing";
@@ -724,7 +735,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
             if (early) await read(early);
             if (unset) await settle();
             stage = "image-fit";
-            staged = await fit(cfg, size.bytes, { kind: "image", setup: imageSetup(choice) }, signal, freeing);
+            staged = await fit(cfg, setup, { kind: "image", setup: imageSetup(choice) }, signal, freeing);
             stage = "image-missing";
             const comfy = early ?? await ensure(writer, cfg.baseUrl, cfg.managed, signal);
             if (unset && !early) {
@@ -733,7 +744,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
               await settle();
               if (!same(was, choice)) {
                 stage = "image-fit";
-                staged = await fit(cfg, size.bytes, { kind: "image", setup: imageSetup(choice) }, signal, freeing);
+                staged = await fit(cfg, setup, { kind: "image", setup: imageSetup(choice) }, signal, freeing);
               }
             }
             stage = "image-render";
@@ -768,7 +779,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
             await rename(pendingPath, path.join(deps.dataDir, imagePath));
             await deps.thumbnail?.(jobId, bytes).catch((error: unknown) => log(`thumbnail for ${jobId} not made: ${detail(error)}`));
             if (unset && pinIn !== undefined) deps.store.fillImageChoice(pinIn, choice);
-            const made = await pngFacts(bytes) ?? size;
+            const made = await pngFacts(bytes) ?? setup.size;
             if (staged !== undefined) deps.memory?.settled(staged);
             staged = undefined;
             event("done", { progress: 1, imagePath, runMs }, { width: made.width, height: made.height, seed, ...steps === undefined ? {} : { steps }, runMs, bytes: bytes.length });
@@ -907,10 +918,9 @@ export function createImageModule(deps: ImageDeps): ImageModule {
       return stats?.devices.filter((d) => d.type !== "cpu").reduce((sum, d) => sum + (d.torch_vram_total ?? 0), 0);
     },
     killRuntimeNow() {
-      if (!owned) return;
-      const { pid, baseUrl } = owned;
-      owned = undefined;
-      serviceAt(baseUrl).killRuntimeNow?.(pid);
+      const baseUrl = startingAt ?? owned?.baseUrl, pid = startingAt === undefined ? owned?.pid : undefined;
+      owned = undefined; startingAt = undefined;
+      if (baseUrl !== undefined) serviceAt(baseUrl).killRuntimeNow?.(pid);
     },
     async download(id) {
       const cfg = config();
@@ -991,7 +1001,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
           const totalBytes = said?.file === place.file ? said.totalBytes : undefined;
           const setup = said?.file === place.file && said.setupTotalBytes !== undefined && said.setupCompletedBytes !== undefined ? { setupCompletedBytes: said.setupCompletedBytes, setupTotalBytes: said.setupTotalBytes } : {};
           say({ name: file.name, ...place, state: cancelled ? "cancelled" : "error", completedBytes, ...totalBytes === undefined ? {} : { totalBytes }, ...setup, ...cancelled ? {} : { message: detail(error) }, ended: true });
-          log(`image download ${file.name}: ${detail(error)}`);
+          log(`image download ${file.name}: ${detail(error)}${error instanceof Error && error.cause !== undefined ? ` (${detail(error.cause)})` : ""}`);
           break;
         }
       }

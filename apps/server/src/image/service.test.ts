@@ -6,6 +6,12 @@ it.each(["inactive", "failed", "active", "activating", "deactivating", "reloadin
   expect(await createComfyService("linux", systemctl).inspect()).toEqual({ present: true, active: activeState === "active", activeState, pid: 42 });
 });
 
+it("the deadline stop of a start still under way asks for no MainPID: the unit may have none yet", () => {
+  const read = vi.fn(() => "0"), stop = vi.fn();
+  createComfyService("linux", vi.fn(async () => ""), { read, stop }).killRuntimeNow?.();
+  expect(stop).toHaveBeenCalledExactlyOnceWith(["--user", "stop", "--no-block", "comfyui.service"]);
+});
+
 it("never invokes systemctl on Windows", async () => {
   const systemctl = vi.fn(); const service = createComfyService("win32", systemctl);
   expect(await service.inspect()).toMatchObject({ present: false, active: false, pid: 0 });

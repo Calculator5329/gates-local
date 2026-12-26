@@ -101,8 +101,9 @@ that holder is Ollama and Ollama's `/api/ps` still lists chat models of this
 app's after the unload and the wait, it names them and says to try again,
 never to close another app; a model that is gone from the list is not named.
 When a listed setup and size with a lower need would fit (`smallerFit`, the
-picker's own list), the sentence names it once; when none would, it says
-nothing about size. The status detail
+picker's own list for this card), the sentence names it once: one of the same
+look first, then a general one, never another style's; when none would, it
+says nothing about size. The status detail
 and the log keep the long form: remaining need, free memory, shortfall,
 credited resident memory and occupants in GiB with one decimal; error fields
 retain raw bytes. A chat model that was already resident when a chat of this
@@ -154,7 +155,7 @@ and GPU bytes, checks room without unloading any model, generates one
 image, checks progress, thread persistence and authenticated HTTP serving,
 closes only the ComfyUI it started with the same PID, then compares whisper
 again even on a failed generation. It keeps its DB and image in
-`gates-local-real-check` under the OS temp folder (`--data-dir` changes it). It has **not** been run
+a new folder for each run under `~/.cache/gates-local-real-check` (`--data-dir` changes it). It has **not** been run
 by the implementation lane.
 
 The swap, run for real:
@@ -226,16 +227,19 @@ first folder of each kind, which ComfyUI lists as `gates-local/<file>`.
 - The size comes from a HEAD request. The free space is checked first.
 - The bytes go to `<file>.part`, and the file is renamed once complete. A part
   already there resumes with a Range request on a fresh link.
+- A connection that drops, 30 seconds with nothing arriving, and a disk that
+  fills each end the download in their own words. The part is kept.
 - The sha256 is checked against the app's record (`setups/files.json`). For a
-  file with no record, the first download pins it in `image-pins.json`, and a
-  later download that differs ends with a warning.
+  file with no record it is checked against the one Hugging Face publishes, and
+  the first download pins it in `image-pins.json`. When Hugging Face publishes
+  another than the record or the pin, the download is refused before it starts.
 - Progress goes out on the `image.download` push: the `PullProgress` shape the
   chat-model downloads use, plus the setup, the file's place in its list, and
   `ended` on the last word (every file in, or stopped or failed on this one).
   `image.presets` carries the running download, so a picker opened later shows
   it.
 - A row in `others` has `needs.download` only when every missing file has a
-  Hugging Face address and a folder kind; the picker shows Download then.
+  Hugging Face address and names one of the five model folders (`MODEL_KINDS`); the picker shows Download then.
 - `image.stopDownload` stops that setup's download. The part is kept, and the
   next download carries on from it.
 - `image.start` is the empty picker's Start ComfyUI (or Check again): it

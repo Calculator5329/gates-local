@@ -226,6 +226,17 @@ describe("what an installed file is", () => {
     expect(fewStep("juggernaut.safetensors", header({}, { "modelspec.title": "Juggernaut XL" }))).toBe(false);
   });
 
+  it("hyper or lcm in the middle of a word names no few-step model; the names such models go by do", () => {
+    for (const name of ["HyperRealistic-XL", "hyperrealism_v3", "dreamlcmart", "XL_hyperDetailed", "superhyper"]) expect(fewStep(`${name}.safetensors`, header({})), name).toBe(false);
+    expect(fewStep("plain.safetensors", header({}, { "modelspec.title": "Hyperrealistic portraits" }))).toBe(false);
+    for (const name of ["Hyper-SDXL-8steps", "HyperSD15", "xl_hyper4s", "epicrealismXL_v8Hyper", "dreamshaperXLHyper", "photonLCM_v1", "realisticLCMv2", "lcm"]) expect(fewStep(`${name}.safetensors`, header({})), name).toBe(true);
+  });
+
+  it("a FLUX.2 Klein checkpoint says where ComfyUI loads such a model from, never that the app has no Klein setup", () => {
+    const [row] = installedWorkflows([{ kind: "checkpoints", name: "my-klein.safetensors", bytes: 1000, family: "flux2-klein-4b" }]).map(workflowPreset);
+    expect(row?.refused).toBe("A FLUX.2 Klein 4B model; ComfyUI loads it from diffusion_models, not checkpoints.");
+  });
+
   it("a checkpoint of a family Image mode has no setup for is listed, refused with that reason", () => {
     expect(installedWorkflows([{ kind: "checkpoints", name: "flux1-dev.safetensors", bytes: 1000, family: "flux1" }]).map(workflowPreset)).toEqual([
       expect.objectContaining({ id: "file:checkpoints/flux1-dev.safetensors", name: "flux1-dev", refused: "A FLUX.1 checkpoint; Image mode has no FLUX.1 setup to run it in." }),

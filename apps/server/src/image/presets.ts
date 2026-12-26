@@ -4,6 +4,7 @@ import * as S from "effect/Schema";
 import { applyControls, findControls } from "./controls.ts";
 import { convertWorkflow, WorkflowRefusal, type ApiGraph, type ObjectInfo } from "./convert.ts";
 import { huggingFace } from "./download.ts";
+import { isModelKind } from "./own.ts";
 import klein from "./setups/flux2-klein-4b.json" with { type: "json" };
 import kleinCompact from "./setups/flux2-klein-4b-compact.json" with { type: "json" };
 import kleinPixel from "./setups/flux2-klein-4b-pixel.json" with { type: "json" };
@@ -218,7 +219,7 @@ const row = (p: Preset): ImagePreset => ({
 });
 
 const fetchable = (source: ModelSource | undefined): boolean => {
-  if (source?.url === undefined || source.directory === undefined) return false;
+  if (source?.url === undefined || source.directory === undefined || !isModelKind(source.directory)) return false;
   try { return huggingFace(new URL(source.url), false); } catch { return false; }
 };
 
@@ -288,9 +289,12 @@ export function jobGraph(preset: Preset, info: ObjectInfo, values: { prompt: str
   catch (error) { throw error instanceof WorkflowRefusal ? Object.assign(new Error(`${preset.name}: ${error.message}`), { code: "image-model" }) : error; }
 }
 
-export function smallerFit(lists: ComfyLists | undefined, needBytes: number, roomBytes: number, extra: readonly Preset[] = []): string | undefined {
-  for (const p of lists === undefined ? [] : availablePresets(lists, extra)) {
-    const size = p.sizes.find((s) => s.bytes < needBytes && s.bytes <= roomBytes);
+export function smallerFit(lists: ComfyLists | undefined, asked: { readonly group: string; readonly bytes: number }, freeBytes: number, card: { readonly room?: number; readonly ram?: number }, extra: readonly Preset[] = []): string | undefined {
+  if (lists === undefined) return undefined;
+  const rows = availablePresets(lists, extra, card.room, card.ram).filter((p) => p.family !== "moss" || mossFits(card.ram));
+  const looks = [(p: ImagePreset) => p.group === asked.group, (p: ImagePreset) => p.group === GROUPS.general, (p: ImagePreset) => p.style === undefined];
+  for (const p of looks.flatMap((like) => rows.filter(like))) {
+    const size = p.sizes.find((s) => s.bytes < asked.bytes && s.bytes <= freeBytes);
     if (size !== undefined) return `${p.name} ${size.width}×${size.height}`;
   }
   return undefined;

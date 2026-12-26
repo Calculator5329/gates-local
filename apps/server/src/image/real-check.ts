@@ -1,7 +1,7 @@
 // why: a manual check on a real GPU and ComfyUI; nothing imports it and verify never runs it
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -77,6 +77,11 @@ async function whisperSnapshot() {
   const tenant = tenants[0];
   assert(tenant?.usedBytes !== undefined, "whisper must have a measurable GPU memory reading");
   return { pid: tenant.pid, gpuBytes: tenant.usedBytes };
+}
+
+export async function runFolder(base = path.join(os.homedir(), ".cache", "gates-local-real-check")): Promise<string> {
+  await mkdir(base, { recursive: true });
+  return mkdtemp(path.join(base, "run-"));
 }
 
 export async function realCheck(dataDir: string, comfyUrl?: string, swap?: SwapOptions) {
@@ -158,5 +163,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (values.warm && swapModel === undefined) throw new Error("--warm needs --swap-model: the chat model that is already in memory.");
   const swap = swapModel === undefined ? undefined : { model: swapModel, numCtx: Number(values["num-ctx"] ?? 16384), ollamaUrl: values["ollama-url"] ?? DEFAULT_EXTERNAL_BASE_URL, ...(values.warm ? { warm: true } : {}) };
   if (swap && !(Number.isInteger(swap.numCtx) && swap.numCtx > 0)) throw new Error("--num-ctx must be a positive whole number.");
-  await realCheck(values["data-dir"] ?? path.join(os.tmpdir(), "gates-local-real-check"), values["comfy-url"], swap);
+  await realCheck(values["data-dir"] ?? await runFolder(), values["comfy-url"], swap);
 }

@@ -4,7 +4,8 @@ export interface ComfyService {
   inspect(): Promise<{ present: boolean; active: boolean; activeState: string; pid: number }>;
   start(): Promise<void>;
   stop(): Promise<void>;
-  killRuntimeNow?(ownedPid: number): void;
+  // why: no pid means the start this app asked for and has not seen answered yet
+  killRuntimeNow?(ownedPid?: number): void;
 }
 
 export interface DeadlineSystemctl {
@@ -50,8 +51,8 @@ export function createComfyService(platform = process.platform, systemctl: Syste
     killRuntimeNow(ownedPid) {
       if (platform !== "linux") return;
       try {
-        const current = deadline.read(["--user", "show", "comfyui.service", "--property=MainPID", "--value"]);
-        if (Number(current.trim()) === ownedPid) deadline.stop(["--user", "stop", "--no-block", "comfyui.service"]);
+        const mine = ownedPid === undefined || Number(deadline.read(["--user", "show", "comfyui.service", "--property=MainPID", "--value"]).trim()) === ownedPid;
+        if (mine) deadline.stop(["--user", "stop", "--no-block", "comfyui.service"]);
       } catch {}
     },
   };

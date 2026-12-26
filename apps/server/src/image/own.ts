@@ -34,6 +34,7 @@ export type OwnComfyOptions = {
 };
 
 export const MODEL_KINDS = ["checkpoints", "loras", "diffusion_models", "text_encoders", "vae"] as const;
+export const isModelKind = (kind: string): boolean => (MODEL_KINDS as readonly string[]).includes(kind);
 
 // external: YAML single-quoted strings keep backslashes as they are, so Windows paths survive
 export function extraModelPaths(folder: string): string {
@@ -151,6 +152,7 @@ export function createOwnComfy(opts: OwnComfyOptions): OwnComfy {
   };
   const heldListeners: ((version: string) => void)[] = [];
   let child: ChildProcess | undefined;
+  let launching: ChildProcess | undefined;
   let exited: Promise<void> = Promise.resolve();
   let ending: ChildProcess | undefined;
   const listeners: ((pid: number) => void)[] = [];
@@ -235,10 +237,13 @@ export function createOwnComfy(opts: OwnComfyOptions): OwnComfy {
       try {
         run = spawn(files.python, args, { cwd: files.cwd, env: engineChildEnv(process.env, opts.appDataDir), stdio: ["ignore", log, log], detached: platform !== "win32", windowsHide: true });
       } finally { closeSync(log); }
-      await new Promise<void>((resolve, reject) => {
-        run.once("spawn", resolve);
-        run.once("error", reject);
-      });
+      launching = run;
+      try {
+        await new Promise<void>((resolve, reject) => {
+          run.once("spawn", resolve);
+          run.once("error", reject);
+        });
+      } finally { launching = undefined; }
       child = run;
       exited = new Promise((resolve) => run.once("exit", () => {
         if (child === run) child = undefined;
@@ -260,7 +265,8 @@ export function createOwnComfy(opts: OwnComfyOptions): OwnComfy {
       clearTimeout(timer);
     },
     killRuntimeNow(ownedPid) {
-      if (child !== undefined && child.pid === ownedPid) { ending = child; signalRun(child, "SIGKILL"); }
+      const run = child ?? launching;
+      if (run !== undefined && (ownedPid === undefined || run.pid === ownedPid)) { ending = run; signalRun(run, "SIGKILL"); }
     },
     onExit: (listener) => { listeners.push(listener); },
   };
