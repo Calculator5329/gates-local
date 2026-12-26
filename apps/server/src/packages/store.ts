@@ -1,6 +1,9 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
 import * as Schema from "effect/Schema";
 import { PY_ROOT, WHEELS, type CatalogLine, type ShelfMounts } from "@gates-local/harness/sandbox";
 import type { Compile } from "./compile.ts";
@@ -21,8 +24,39 @@ type Item = typeof Item.Type;
 const Installed = Schema.Struct({ items: Schema.Record(Schema.String, Item) });
 
 export class StoreError extends Error {}
+// why: a fault of the connection, not of the file, so asking once more can help
+class DroppedError extends StoreError {}
+class StalledError extends DroppedError {}
 
-const DOWNLOAD_IDLE_MS = 30_000;
+export type DownloadWaits = { idleMs: number; againMs: readonly number[] };
+const DOWNLOAD_WAITS: DownloadWaits = { idleMs: 30_000, againMs: [1_000, 3_000] };
+// external: HTTP 408 and 429 ask the caller to come back, as a 5xx from an overloaded server does
+const askAgain = (status: number) => status >= 500 || status === 408 || status === 429;
+const STALLED = "The download stalled for 30 seconds. Retry.";
+
+export type DiskSync = { tree: (dir: string, signal: AbortSignal) => Promise<void>; file: (fd: number) => void };
+// why: one sync of the drive; an fsync for each of a package's thousands of files is far slower
+export const DISK_SYNC: DiskSync = { tree: async (dir, signal) => { await promisify(execFile)("sync", ["-f", dir], { signal }); }, file: fsyncSync };
+
+export function writeWhole(file: string, value: unknown, sync?: (fd: number) => void) {
+  mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    const fd = openSync(temp, "w");
+    try { writeFileSync(fd, JSON.stringify(value)); sync?.(fd); } finally { closeSync(fd); }
+    renameSync(temp, file);
+  } catch (error) { rmSync(temp, { recursive: true, force: true }); throw error; }
+}
+export type Fault = "damaged" | "unreadable";
+export function readWhole<S extends Schema.ConstraintDecoder<unknown>>(file: string, schema: S): { value?: S["Type"]; fault?: Fault } {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? {} : { fault: "unreadable" }; }
+  const json = parseJson(text);
+  const decoded = json.ok ? decode(schema, json.value) : undefined;
+  return decoded?.ok ? { value: decoded.value } : { fault: "damaged" };
+}
+export const isFull = (error: unknown) => error instanceof Error && "code" in error && error.code === "ENOSPC";
 const SCRIPT_NAME = /^[A-Za-z0-9][\w.-]{0,63}$/;
 const ENTRY_POINT = /^([A-Za-z_][\w.]*):([A-Za-z_][\w]*(?:\.[A-Za-z_]\w*)*)$/;
 
@@ -48,7 +82,7 @@ async function reach(start: URL, both: AbortSignal, signal: AbortSignal, idle: A
   for (let hop = 0; ; hop++) {
     let response: Response;
     try { response = await get(at, { signal: both, credentials: "omit", redirect: "manual" }); }
-    catch (error) { signal.throwIfAborted(); throw idle.aborted ? new StoreError("The download stalled for 30 seconds. Retry.") : new StoreError("The download could not connect. Check your connection and retry.", { cause: error }); }
+    catch (error) { signal.throwIfAborted(); throw idle.aborted ? new StalledError(STALLED) : new DroppedError("The download could not connect. Check your connection and retry.", { cause: error }); }
     const location = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
     if (location === null) return response;
     await response.body?.cancel();
@@ -60,15 +94,15 @@ async function reach(start: URL, both: AbortSignal, signal: AbortSignal, idle: A
   }
 }
 
-export async function fetchVerified(pin: { url: string; size: number; hash: string }, signal: AbortSignal, progress: (bytes: number) => void, get: typeof fetch): Promise<Buffer> {
+async function fetchVerified(pin: { url: string; size: number; hash: string }, signal: AbortSignal, progress: (bytes: number) => void, get: typeof fetch, idleMs: number): Promise<Buffer> {
   const url = new URL(pin.url);
   if (url.protocol !== "https:") throw new StoreError("A package address is not HTTPS; nothing was downloaded.");
   const idle = new AbortController();
-  let timer = setTimeout(() => idle.abort(), DOWNLOAD_IDLE_MS);
+  let timer = setTimeout(() => idle.abort(), idleMs);
   const both = AbortSignal.any([signal, idle.signal]);
   try {
     const response = await reach(url, both, signal, idle.signal, get);
-    if (!response.ok || !response.body) throw new StoreError(`The package index answered HTTP ${response.status} for ${path.posix.basename(url.pathname)}. Retry later.`);
+    if (!response.ok || !response.body) throw new (askAgain(response.status) ? DroppedError : StoreError)(`The package index answered HTTP ${response.status} for ${path.posix.basename(url.pathname)}. Retry later.`);
     const [algorithm, expected] = pin.hash.split(":") as ["sha256" | "sha512", string];
     const hash = createHash(algorithm);
     const parts: Buffer[] = [];
@@ -76,7 +110,7 @@ export async function fetchVerified(pin: { url: string; size: number; hash: stri
     try {
       for await (const chunk of response.body) {
         clearTimeout(timer);
-        timer = setTimeout(() => idle.abort(), DOWNLOAD_IDLE_MS);
+        timer = setTimeout(() => idle.abort(), idleMs);
         bytes += chunk.length;
         if (bytes > pin.size) throw new StoreError(`${path.posix.basename(url.pathname)} is larger than its pinned size; nothing was installed.`);
         hash.update(chunk);
@@ -86,8 +120,10 @@ export async function fetchVerified(pin: { url: string; size: number; hash: stri
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof StoreError) throw error;
-      throw idle.signal.aborted ? new StoreError("The download stalled for 30 seconds. Retry.") : new StoreError("The download was cut off. Retry.", { cause: error });
+      throw idle.signal.aborted ? new StalledError(STALLED) : new DroppedError("The download was cut off. Retry.", { cause: error });
     }
+    // why: with no length stated, a connection closed early looks like the end of the file
+    if (bytes < pin.size && !response.headers.has("content-length")) throw new DroppedError("The download was cut off. Retry.");
     if (bytes !== pin.size) throw new StoreError(`${path.posix.basename(url.pathname)} is not its pinned size; nothing was installed.`);
     if (hash.digest("hex") !== expected) throw new StoreError(`${path.posix.basename(url.pathname)} did not match its checksum; nothing was installed.`);
     return Buffer.concat(parts);
@@ -187,12 +223,15 @@ export interface StoreDeps {
   pins: Pins;
   fetch?: typeof fetch;
   compile?: Compile;
+  waits?: DownloadWaits;
+  sync?: DiskSync;
   log?: (line: string) => void;
 }
 export type Store = ReturnType<typeof openStore>;
 
 // why: runtimes first (wheels compile with Python), and an npm parent before what nests in it
 const order = (a: Artifact) => a.kind === "runtime" ? 0 : a.kind === "wheel" ? 1 : 2 + a.pin.path.split("/node_modules/").length;
+const inside = (dir: string) => existsSync(dir) ? readdirSync(dir).map(name => path.join(dir, name)) : [];
 const remove = (dir: string) => rmSync(dir, { recursive: true, force: true });
 // why: a tar is its files plus a header and padding each, so twice the pinned size bounds it
 const tarOf = (a: Artifact, data: Buffer) => readTarGz(data, 1, a.pin.unpacked * 2 + 64e6);
@@ -201,11 +240,13 @@ export function openStore(deps: StoreDeps) {
   const { root, pins } = deps;
   const all = artifactsOf(pins);
   const get = deps.fetch ?? fetch;
+  const waits = deps.waits ?? DOWNLOAD_WAITS;
+  const sync = deps.sync ?? DISK_SYNC;
   const record = path.join(root, "installed.json");
   const items = new Map<string, Item>();
-  const loaded = existsSync(record) ? parseJson(readFileSync(record, "utf8")) : undefined;
-  const decoded = loaded?.ok ? decode(Installed, loaded.value) : undefined;
-  if (decoded?.ok) for (const [key, item] of Object.entries(decoded.value.items)) items.set(key, item);
+  const { value: loaded, fault: recordFault } = readWhole(record, Installed);
+  for (const [key, item] of Object.entries(loaded?.items ?? {})) items.set(key, item);
+  if (recordFault) deps.log?.(`packages: the record of installed files is ${recordFault}`);
   rmSync(path.join(root, ".work"), { recursive: true, force: true });
 
   // why: an item kept from an older list sits at its recorded version, which a new pin may not name
@@ -216,15 +257,32 @@ export function openStore(deps: StoreDeps) {
       : path.join(root, "npm", name);
   };
   const dirOf = (a: Artifact) => dirAt(a.key, a.pin.version);
-  const save = () => {
-    mkdirSync(root, { recursive: true });
-    const temp = `${record}.${process.pid}.tmp`;
-    writeFileSync(temp, JSON.stringify({ items: Object.fromEntries(items) }));
-    renameSync(temp, record);
-  };
+  const save = () => writeWhole(record, { items: Object.fromEntries(items) }, sync.file);
   // why: an npm folder holds the packages nested in it, so their records go with it
   const withNested = (gone: readonly string[]) => new Set([...gone, ...[...items.keys()].filter(key => gone.some(parent => parent.startsWith("npm:") && key.startsWith(`${parent}/`)))]);
   const forget = (key: string) => { for (const gone of withNested([key])) items.delete(gone); };
+
+  // why: a kill after an install's rename and before its record leaves a folder no record names
+  function sweep() {
+    if (recordFault === "unreadable") return;
+    const kept = [...items].map(([key, item]) => dirAt(key, item.version));
+    // why: only a name this list knows, at any version, is surely a package of the app's own
+    const ofPackage = (at: string, names: readonly string[]) => names.some(name => path.basename(at).startsWith(`${name}-`) && /^\d/.test(path.basename(at).slice(name.length + 1)));
+    const wheels = pins.wheels.map(w => w.name);
+    const known = [
+      ...inside(path.join(root, "runtimes")).filter(at => ofPackage(at, ["python", "node"])),
+      ...inside(path.join(root, "wheels")).filter(at => ofPackage(at, wheels)),
+      ...all.filter(a => a.kind === "npm" && !unsafeName(a.pin.path)).map(dirOf),
+    ];
+    for (const at of known) if (!kept.some(dir => dir === at || dir.startsWith(at + path.sep))) remove(at);
+  }
+  function dropLost(): ReadonlySet<string> {
+    const lost = withNested([...items].filter(([key, item]) => !existsSync(dirAt(key, item.version))).map(([key]) => key));
+    for (const key of lost) items.delete(key);
+    return lost;
+  }
+  const lostAtOpen = dropLost();
+
   const current = (a: Artifact) => { const item = items.get(a.key); return item !== undefined && item.version === a.pin.version && item.hash === a.pin.hash; };
 
   const need = (cells: readonly Cell[]) => all.filter(a => neededBy(a, cells));
@@ -239,9 +297,35 @@ export function openStore(deps: StoreDeps) {
     catch (error) { deps.log?.(`packages: ${a.key} was not precompiled: ${(error as Error).message.slice(0, 200)}`); }
   };
 
+  let syncFailed = false;
+  async function syncTree(dir: string, signal: AbortSignal) {
+    try { await sync.tree(dir, signal); }
+    catch (error) {
+      if (signal.aborted || syncFailed) return;
+      syncFailed = true;
+      deps.log?.(`packages: installs are not synced to disk: ${(error as Error).message.slice(0, 200)}`);
+    }
+  }
+
+  let heardAt = -Infinity;
+  async function download(pin: Artifact["pin"], signal: AbortSignal, progress: (bytes: number) => void): Promise<Buffer> {
+    for (let tries = 0; ; tries++) {
+      let got = 0;
+      try { return await fetchVerified(pin, signal, bytes => { got += bytes; heardAt = performance.now(); progress(bytes); }, get, waits.idleMs); }
+      catch (error) {
+        const pause = waits.againMs[tries];
+        // why: with no file hearing anything of late the network is gone, and asking again only waits
+        const silent = error instanceof StalledError && performance.now() - heardAt > waits.idleMs / 2;
+        if (!(error instanceof DroppedError) || pause === undefined || silent) throw error;
+        progress(-got);
+        await sleep(pause, undefined, { signal });
+      }
+    }
+  }
+
   async function install(a: Artifact, signal: AbortSignal, progress: (bytes: number) => void): Promise<void> {
     if (a.kind === "npm" && unsafeName(a.pin.path)) throw new StoreError(`The package list names an unsafe path: ${a.pin.path}`);
-    const data = await fetchVerified(a.pin, signal, progress, get);
+    const data = await download(a.pin, signal, progress);
     signal.throwIfAborted();
     const dir = dirOf(a);
     const work = path.join(root, ".work", `${a.key.replace(/[^\w.-]/g, "_")}-${process.pid}-${Date.now()}`);
@@ -266,6 +350,7 @@ export function openStore(deps: StoreDeps) {
           if (file.startsWith(work + path.sep) && existsSync(file)) chmodSync(file, 0o755);
         }
       }
+      await syncTree(work, signal);
       signal.throwIfAborted();
       if (a.kind !== "npm") bytes = folderBytes(work);
       if (a.kind === "npm") {
@@ -283,23 +368,27 @@ export function openStore(deps: StoreDeps) {
       try { save(); } catch (error) { forget(a.key); remove(dir); throw error; }
     } catch (error) {
       // why: nested packages moved into work leave with it, so the parent and their records go too
-      if (moved && existsSync(work)) { forget(a.key); remove(dir); }
+      const broken = moved && existsSync(work);
       remove(work);
-      if ((error as NodeJS.ErrnoException).code === "ENOSPC") throw new StoreError("The disk is full. Free some space, then retry.");
+      if (broken) { forget(a.key); remove(dir); }
+      if (isFull(error)) throw new StoreError("The disk is full. Free some space, then retry.");
       throw error;
     }
   }
 
   function collect(keep: readonly Cell[]): number {
     const wanted = new Set(need(keep).filter(current).map(a => a.key));
+    const unused = withNested([...items.keys()].filter(k => !wanted.has(k)));
+    if (unused.size === 0) return 0;
     let freed = 0;
-    for (const key of withNested([...items.keys()].filter(k => !wanted.has(k)))) {
+    for (const key of unused) {
       const item = items.get(key)!;
       if (!unsafeName(key.slice(key.indexOf(":") + 1)) && !unsafeName(item.version)) remove(dirAt(key, item.version));
       freed += item.bytes;
       items.delete(key);
     }
-    save();
+    // why: a stale record does no harm: the next start drops every line whose folder is gone
+    try { save(); } catch (error) { deps.log?.(`packages: the record was not saved: ${(error as Error).message}`); }
     return freed;
   }
 
@@ -338,5 +427,5 @@ export function openStore(deps: StoreDeps) {
   }
 
   const keptBytes = (a: Artifact) => (current(a) ? items.get(a.key)?.bytes : undefined);
-  return { all, need, missing, install, collect, diskBytes, keptBytes, complete, mounts, current, normalName };
+  return { all, need, missing, recordFault, sweep, lostAtOpen, dropLost, install, collect, diskBytes, keptBytes, complete, mounts, current, normalName };
 }

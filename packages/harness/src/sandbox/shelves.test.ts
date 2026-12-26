@@ -30,6 +30,18 @@ function shelf() {
   return { wheel, ws, mounts };
 }
 
+describe("a shell call and the shelves it mounts", () => {
+  it("holds them from the moment it is asked until it has ended, a call that never starts included", async () => {
+    const { ws, mounts } = shelf();
+    const seen: string[] = [];
+    const shelves: ShelfMounts = { ...mounts, hold: () => { seen.push("held"); return () => { seen.push("let go"); }; } };
+    const call = runSandbox({ command: "true", sources: [], workspace: ws, shelves, beforeLaunch: () => { throw new Error("stopped before launch"); } });
+    expect(seen).toEqual(["held"]);
+    await expect(call).rejects.toThrow();
+    expect(seen).toEqual(["held", "let go"]);
+  });
+});
+
 const probe = await probeSandbox();
 const mustRun = process.platform === "linux" && process.env["GATES_LOCAL_REQUIRE_HOST_TOOLS"] === "1";
 const absent = !mustRun && (process.platform !== "linux" || !existsSync("/usr/bin/python3")

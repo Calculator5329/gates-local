@@ -368,6 +368,11 @@ const scopeOf = (pid: number | undefined, unit: string): string | undefined => {
 };
 
 export async function runSandbox(input: SandboxInput): Promise<string> {
+  const release = input.shelves?.hold?.();
+  try { return await runHeld(input); } finally { release?.(); }
+}
+
+async function runHeld(input: SandboxInput): Promise<string> {
   input.signal?.throwIfAborted();
   for (const source of input.sources) if (!/^[\w-]+$/.test(source.id)) throw new Error("Invalid Library source id");
   const gone = checkSources(input.sources);

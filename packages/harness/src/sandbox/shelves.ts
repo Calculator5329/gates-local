@@ -21,6 +21,7 @@ export interface CatalogLine {
  * `catalog`: every pinned package, for the install wrapper's answers and the shell's notes.
  * `shelves`: the switched-on shelves with the packages they name, for the tool description.
  * `asked`: called with the packages a command asked for and did not get.
+ * `hold`: keeps the mounted folders on disk until the returned function is called.
  */
 export interface ShelfMounts {
   python?: { root: string; exe: string; version: string };
@@ -32,6 +33,7 @@ export interface ShelfMounts {
   catalog: readonly CatalogLine[];
   shelves: readonly { label: string; python: readonly string[]; node: readonly string[] }[];
   asked?: (asks: readonly { language: ShelfLanguage; name: string }[]) => void;
+  hold?: () => () => void;
 }
 
 export const PY_ROOT = "/opt/gates/python";
