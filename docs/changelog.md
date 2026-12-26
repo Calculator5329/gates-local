@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: restore the draft after editing a sent question
+
+- Edit used to replace unsent words and attachments. Editing a copy now keeps the previous draft underneath it. Cancel edit or send the copy to get the draft back.
+
 ## 2026-12-25: keep both unsent drafts after a late send
 
 - If another window sent a queued message while it was being edited, starting the next edit could lose the changed words. Cancelling that next edit now brings both unsent texts back on separate lines, along with their attachments.

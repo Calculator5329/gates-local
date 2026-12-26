@@ -52,7 +52,7 @@ import {
 } from "../lib/session/index.ts";
 import { NA, type NoticeActKind, type State, type WaitingReply, behindSetup, getState, runningTurn, setState, streamingHere, useStore, waitingReplies } from "../lib/store/store.ts";
 import { drawsPicture } from "../thread/turn.ts";
-import { editDraft, getDraft, useDraft } from "../lib/store/drafts.ts";
+import { cancelQueuedDraft, currentDraftKey, editDraft, getDraft, useDraft } from "../lib/store/drafts.ts";
 import { PHONE, SheetHead, Skel, closePop, closeTip, esc, isTouch, openTip, place, togglePop, useMedia } from "../lib/ui/ui.tsx";
 
 // external: a remote desktop's browser can report (hover: none) with a keyboard present
@@ -137,6 +137,7 @@ export function Composer() {
   const isStreaming = useStore(streamingHere);
   const editingId = useStore((s) => s.editingQueued);
   const editing = editingId !== null;
+  const hasBackup = useDraft(d => d.beforeEdit !== undefined);
   const running = useStore((s) => runningTurn(s, s.threadId)?.turnId ?? null);
   const drawingNow = useStore(runningKind) === "image";
   const touch = useMedia(PHONE_TOUCH);
@@ -285,6 +286,15 @@ export function Composer() {
         }}
       >
         <QueueTray />
+        {hasBackup && !editing ? (
+          <div className="qt-r">
+            <span className="qt-t">Editing a copy</span>
+            <button type="button" className="co-act" data-testid="chat.composer.cancel-copy" onClick={andFocus(() => {
+              cancelQueuedDraft(currentDraftKey());
+              setState({ notice: null, stopAsk: null });
+            })}>Cancel edit</button>
+          </div>
+        ) : null}
         <div className="att"><AttachmentImages images={images} removable /><AttachedFiles files={files} removable /><RefusedFiles /></div>
         <input
           type="file"

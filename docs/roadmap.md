@@ -599,6 +599,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *2026-11-14:* the queue in memory is the server's now; `watchDraft` puts a saved queue in its place only when the save says the server still owes it and the queue did not change during the read (`draft-persistence.ts`). A new reading must retry with an owed save while the server's queue holds rows, and check those rows survive.
       *Already done, checked 2026-12-25:* `watchDraft` no longer writes the queue in memory (8a630d20); a retry with an owed save kept the server's rows in a throwaway test, which is not checked in.
 - [ ] <!-- workspace:id=work:65a5597f-86b6-5c56-9b4e-f676b095e755 --> Edit on a sent message replaces the current draft without a backup in `Thread.tsx`'s `UserBubble`.
+      *In progress 2026-12-25:* The composer keeps the previous draft and offers Cancel edit. The browser case checks text and an attached file on both Cancel and Send.
       *Accept:* editing and then cancelling or sending preserves the earlier unsent draft.
 - [ ] <!-- workspace:id=work:35f11948-721a-5afd-8730-2671bebfd1a9 --> Two overlapping first sends can leave a stray draft in the first created chat (`session/threads.ts`, `session/chat.ts`).
       *Accept:* hold both creates, change the draft between sends, then settle them in either order without a duplicate unsent copy.
