@@ -540,6 +540,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       `memory.events` `oom_kill` count before collect, so the model still
       hears "went over its 512 MB cap" when `sh` swallows the 137. The hub
       filters these out for now (workspace-tools `oom_notify.py`, 307359f).
+      *In progress 2026-12-25:* The shell watches the scope’s memory counters and reports confirmed kills. The unit result and both real shell cases still need checking.
       *Accept:* the cap test passes, the scope's unit result is not oom-kill,
       and a shell `python3 …; echo ok` that goes over the cap still reports the
       cap to the model.

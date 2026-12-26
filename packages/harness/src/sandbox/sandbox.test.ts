@@ -148,7 +148,7 @@ describe.skipIf(bwrapAbsent)(`real bwrap confinement${probe.available ? "" : ` [
   });
   it("kills a process that allocates 1 GiB inside the scope and returns an error", async () => {
     const before = process.memoryUsage().rss;
-    await expect(runSandbox({ command: "python3 -c \"x = b'a' * (1 << 30); print('allocated')\"", sources, timeoutMs: 30000 })).rejects.toThrow(/killed|memory/i);
+    await expect(runSandbox({ command: "python3 -c \"x = b'a' * (1 << 30); print('allocated')\"", sources, timeoutMs: 30000 })).rejects.toThrow(/it went over its 512 MB memory cap/);
     expect(process.memoryUsage().rss - before).toBeLessThan(256 * 1024 * 1024);
     expect(await runSandbox({ command: "echo still here", sources })).toContain("still here");
   }, 40000);
@@ -157,6 +157,8 @@ describe.skipIf(bwrapAbsent)(`real bwrap confinement${probe.available ? "" : ` [
     // marks it failed with result oom-kill, which also raises a desktop OOM notice.
     const out = await runSandbox({ command: "python3 -c \"x = b'a' * (1 << 30)\"; echo \"after the hog: $?\"", sources, timeoutMs: 30000 });
     expect(out).toContain("after the hog: 137");
+    expect(out).toMatch(/\[a process went over the 512 MB memory cap and was killed\]$/);
+    expect(await runSandbox({ command: "echo small", sources })).toBe("small\n");
   }, 40000);
   it("hits the task cap before 200 background sleeps", async () => {
     const spawnMany = 'import subprocess\nps = []\ntry:\n    for i in range(200): ps.append(subprocess.Popen(["sleep", "30"]))\nexcept OSError as e:\n    print("capped at", len(ps), e.errno)\n    raise SystemExit(3)\nprint("ran", len(ps))';
