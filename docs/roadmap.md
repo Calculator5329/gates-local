@@ -22,6 +22,7 @@ never shows a whisper stop, start or restart.
 - [ ] A chat started with only a text file is named "Attached images" (`thread/threads.ts`).
 - [ ] No button brings the reader back to the end after scrolling up.
 - [ ] Renaming an old chat moves it to the top as "now" (`apps/server/src/threads/store.ts`).
+      *In progress 2026-12-25:* Preserved the timestamp on disk and the position of tied rows. Added store and browser checks through a reload.
 - [ ] The fifth attached file lands out of sight in the message box (`composer/attachment-images.tsx`).
 - [ ] Copy on a long code block is only at its top.
 - [ ] A long title is saved cut at 46 letters, so the hover tip is cut too (`format.ts`).

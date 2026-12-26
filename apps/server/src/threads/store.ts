@@ -124,7 +124,7 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
     listThreads: db.prepare(`SELECT id, title, created_at, updated_at, image_count, ${choiceColumn} FROM threads ORDER BY updated_at DESC, id`),
     getThread: db.prepare(`SELECT id, title, created_at, updated_at, image_count, ${choiceColumn} FROM threads WHERE id = ?`),
     insertThread: db.prepare("INSERT INTO threads (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)"),
-    renameThread: db.prepare("UPDATE threads SET title = ?, updated_at = MAX(updated_at, ?) WHERE id = ?"),
+    renameThread: db.prepare("UPDATE threads SET title = ? WHERE id = ?"),
     setImageChoice: db.prepare("UPDATE threads SET image_choice_json = ? WHERE id = ?"),
     fillImageChoice: db.prepare("UPDATE threads SET image_choice_json = ? WHERE id = ? AND image_choice_json IS NULL"),
     setImageCount: db.prepare("UPDATE threads SET image_count = ? WHERE id = ?"),
@@ -327,7 +327,7 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
       checkId("threadId", threadId);
       const clean = checkTitle(title);
       const thread = transaction(() => {
-        const res = stmt.renameThread.run(clean, now(), threadId);
+        const res = stmt.renameThread.run(clean, threadId);
         if (Number(res.changes) === 0) throw new ThreadNotFoundError(threadId);
         return loadThread(threadId);
       });
