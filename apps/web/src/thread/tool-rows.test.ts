@@ -84,6 +84,16 @@ describe("a call's line in its opened row", () => {
     expect(cmdOf(await oneRow(reply([step("image", "done", "Image queued", { detail: call("image", { prompt: "a ship at dawn" }) })])))).toBe("a ship at dawn");
   });
 
+  it("an opened call shows the source, limits, position and timeout alongside its main argument", async () => {
+    const query = call("sql", { query: "select title from books", source: "shelf", limit: 5 });
+    const read = call("read", { path: "note.md", offset: 100, limit: 50 });
+    const shell = call("shell", { command: "ls", timeoutMs: 3000 });
+    const shown = async (name: string, detail: string) => cmdOf(await oneRow(reply([step(name, "done", "Reading", { detail })])));
+    expect(await shown("sql", query)).toBe("select title from books\nsource: shelf\nlimit: 5");
+    expect(await shown("read", read)).toBe("note.md\noffset: 100\nlimit: 50");
+    expect(await shown("shell", shell)).toBe("$ ls\ntimeoutMs: 3000");
+  });
+
   it("an image call's prompts show one per line, and an older step's single prompt still shows", async () => {
     expect(cmdOf(await oneRow(reply([step("image", "done", "Images queued", { detail: call("image", { prompts: ["a ship at dawn", "a ship at dusk"] }) })])))).toBe("a ship at dawn\na ship at dusk");
     expect(cmdOf(await oneRow(reply([step("image", "done", "Image queued", { detail: call("image", { prompt: "a lone lighthouse" }) })])))).toBe("a lone lighthouse");
