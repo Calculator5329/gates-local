@@ -9,7 +9,7 @@ import path from "node:path";
 import type { Channel, ModelLoad } from "@gates-local/contracts";
 import { afterEach, expect, it } from "vitest";
 import { createApp } from "../app.ts";
-import { sendStarted } from "../chat/send-started.ts";
+import { sendStarted, sendTaken } from "../chat/send-started.ts";
 import { createGpuLease, type GpuLease } from "../gpu/lease.ts";
 import { json, startFakeServer, type FakeServer, type Route } from "../fit/fake-http.ts";
 import { defaultSettings } from "../settings/store.ts";
@@ -112,7 +112,7 @@ async function setup(ps: string[], routes: Record<string, Route>, lease?: GpuLea
   const thread = store.createThread({});
   const send = () => Promise.resolve(sendStarted(app, { threadId: thread.id, content: "hello", model: MODEL, numCtx: 16384 }, { clientId: 1 }));
   const remove = () => Promise.resolve(app.handlers["models.remove"]?.({ name: MODEL }, { clientId: 1 }));
-  return { app, loader, ollama, loads, send, remove, pulls };
+  return { app, loader, ollama, loads, send, remove, pulls, threadId: thread.id };
 }
 
 it("opening Models again keeps a failed update while the old model is installed", async () => {
@@ -266,6 +266,26 @@ it("a turn waits while an image job holds the GPU, then streams once the job end
   await (await sending).ended;
   expect(chats(ollama)).toBe(1);
   expect(lease.status()).toEqual({ holder: null, holders: 0, waiting: [] });
+});
+
+it("Stop cancels a turn waiting behind a picture without disturbing the picture", async () => {
+  const lease = createGpuLease();
+  const releaseImage = await lease.acquire("image");
+  try {
+    const { app, ollama, threadId } = await setup([MODEL], { "POST /api/chat": (_b, res) => reply(res) }, lease);
+    const turn = await sendTaken(app, { threadId, content: "hello", model: MODEL, numCtx: 16384 });
+    await until(() => lease.status().waiting.includes("chat"));
+    const admission = turn.admission.catch((error: unknown) => error);
+    await app.handlers["reply.stop"]({ id: turn.id }, { clientId: 1 });
+    expect(lease.status()).toEqual({ holder: "image", holders: 1, waiting: [] });
+    expect(await admission).toMatchObject({ code: "cancelled" });
+    await turn.ended;
+    expect(app.activeTurns()).toBe(0);
+    expect(chats(ollama)).toBe(0);
+    expect(lease.status()).toEqual({ holder: "image", holders: 1, waiting: [] });
+  } finally {
+    releaseImage();
+  }
 });
 
 it("an image job waits until a streaming turn ends", async () => {

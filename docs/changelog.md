@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Stop while a picture holds the GPU
+
+- The previous test shut down the whole app to cancel a waiting reply. The new check presses Stop through the reply handler and sees the reply end as cancelled, without a chat request or any interruption to the picture.
+
 ## 2026-12-25: a setup plan that checks free memory
 
 - The tier recommendation alone could choose a model that did not fit right now. `pnpm --silent setup:plan` checks the model and context against free memory, explains when to leave pictures off and totals the missing model files. Add `--no-images` for text only. The plan makes no changes.

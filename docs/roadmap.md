@@ -462,7 +462,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Done 2026-11-09:* “Keep the words of a reply that is stopped, fails or is cut off” routes endings through `runTurn`'s final save in `apps/server/src/app.ts`.
 - [x] <!-- workspace:id=work:74ac98c1-70c4-54a8-b7f8-efe9a7fa546e --> Shutdown stops the owned Ollama even when ComfyUI's close stalls past the hard deadline.
       *Done 2026-11-09:* “Recover from a render crash, and quit without leaving anything running” adds the deadline stop in `apps/server/src/shutdown.ts`.
-- [ ] <!-- workspace:id=work:cf0d95d4-92c3-5e83-9cb9-e618033d1682 --> Cancel a turn that waits for the GPU: a turn queued behind an image
+- [x] <!-- workspace:id=work:cf0d95d4-92c3-5e83-9cb9-e618033d1682 --> Cancel a turn that waits for the GPU: a turn queued behind an image
       job holds no claim yet, and Stop only aborts once the claim lands.
       *Accept:* a test queues a turn behind a held image claim, presses
       Stop, and the turn ends cancelled with the image job untouched.
