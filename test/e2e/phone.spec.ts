@@ -16,14 +16,16 @@ import type { Page } from "@playwright/test";
 import { CONTROL_URL } from "./env.ts";
 import { fakeComfy } from "./fake-comfy.ts";
 import { expect, listButton, sendMessage, stack, test } from "./fixtures.ts";
+import { numberedRoute } from "./numbered-route.ts";
+import { painted } from "./waits.ts";
 
 test.use({ viewport: { width: 412, height: 915 } });
 
 let comfy: Awaited<ReturnType<typeof fakeComfy>> | undefined;
 test.afterEach(async () => { await comfy?.close(); comfy = undefined; });
 
-async function phoneReset(seed?: "design", image?: { comfyUrl: string }): Promise<{ port: number; socket: string }> {
-  const body = { scenario: "models", phone: true, seed, ...(image === undefined ? {} : { comfyUrl: image.comfyUrl, imageTool: true }) };
+async function phoneReset(seed?: "design", image?: { comfyUrl: string }, more: Record<string, unknown> = {}): Promise<{ port: number; socket: string }> {
+  const body = { scenario: "models", ...more, phone: true, seed, ...(image === undefined ? {} : { comfyUrl: image.comfyUrl, imageTool: true }) };
   const r = await fetch(`${CONTROL_URL}/reset`, { method: "POST", body: JSON.stringify(body) });
   if (!r.ok) throw new Error(`/reset: ${r.status} ${await r.text()}`);
   const { phonePort, phoneSocket } = (await r.json()) as { phonePort?: unknown; phoneSocket?: unknown };
@@ -95,14 +97,15 @@ test("a phone loads the client through Serve's stand-in, sends a message and see
  */
 const SETTINGS_SECTIONS = [["General", 0], ["Models", 3], ["Instructions", 2], ["Library", 0], ["Tools", 1], ["Image generation", 0], ["Runtime", 1], ["Advanced", 0], ["Shortcuts", 0]] as const;
 
-/** Which requests are still unanswered, and which the server refused as computer-only. */
-function watchRequests(page: Page): { open: Map<string, string>; refused: string[] } {
+/** Every method asked for, which requests are still unanswered, and which the server refused as computer-only. */
+function watchRequests(page: Page): { asked: string[]; open: Map<string, string>; refused: string[] } {
+  const asked: string[] = [];
   const open = new Map<string, string>();
   const refused: string[] = [];
   page.on("websocket", (ws) => {
     ws.on("framesent", ({ payload }) => {
       const { id, method } = JSON.parse(payload.toString()) as { id?: string; method?: string };
-      if (id !== undefined && method !== undefined) open.set(id, method);
+      if (id !== undefined && method !== undefined) { asked.push(method); open.set(id, method); }
     });
     ws.on("framereceived", ({ payload }) => {
       const { type, id, error } = JSON.parse(payload.toString()) as { type?: string; id?: string; error?: { code?: string } };
@@ -111,13 +114,14 @@ function watchRequests(page: Page): { open: Map<string, string>; refused: string
       open.delete(id);
     });
   });
-  return { open, refused };
+  return { asked, open, refused };
 }
 
-async function showSection(page: Page, section: string): Promise<void> {
+/** Shows a section of Settings; `anew` leaves it first, so nothing opened in it is still open. */
+async function showSection(page: Page, section: string, anew = false): Promise<void> {
   if ((await page.locator('[role="menu"]:visible').count()) > 0) await page.keyboard.press("Escape");
   const bar = page.locator(".set-bar h2");
-  if ((await bar.isVisible()) && (await bar.textContent()) === section) return;
+  if (!anew && (await bar.isVisible()) && (await bar.textContent()) === section) return;
   const back = page.getByTestId("settings.shell.back");
   if (await back.isVisible()) await back.click();
   if (!(await page.locator(".set-list").isVisible())) {
@@ -128,25 +132,82 @@ async function showSection(page: Page, section: string): Promise<void> {
   await expect(bar).toHaveText(section);
 }
 
+/** What a tap can open over the rest: a menu, a warning, a "sure?" box or a dialog. The last one is on top. */
+const topLayer = (page: Page) => page.locator(':is([role="menu"], [role="alertdialog"], .cfm, .mp-dlg):visible').last();
+const inLayer = (page: Page) => topLayer(page).locator(":is(button, input):visible:not([disabled])");
+/** Which layer is on top, or null. */
+const layerName = async (page: Page) => (await topLayer(page).count()) === 0 ? null : topLayer(page).evaluate((el) => el.id || el.getAttribute("aria-label") || el.className);
+
 /**
- * Taps every button and switch a section shows, once each from a clean section, and answers how
- * many there were. It covers controls that write on the first tap; a write behind a confirmation
- * or inside a menu is not reached.
+ * Taps everything in the layer `open` leaves on screen, each from a fresh `open`, and everything
+ * in a layer such a tap opens in turn. Answers the words of each control it tapped.
  */
-async function tapEverything(page: Page, section: string, atLeast: number): Promise<number> {
+async function tapBehind(page: Page, open: () => Promise<void>): Promise<string[]> {
+  await open();
+  await painted(page);
+  const name = await layerName(page);
+  if (name === null) return [];
+  const tapped: string[] = [];
+  const count = await inLayer(page).count();
+  for (let i = 0; i < count; i++) {
+    const tap = async () => {
+      await open();
+      await expect.poll(() => layerName(page)).toBe(name);
+      const control = inLayer(page).nth(i);
+      tapped.push((await control.innerText()).split("\n")[0] || (await control.getAttribute("aria-label")) || name);
+      // an item drawn as off still takes a finger's tap, which must write nothing either
+      await control.click({ timeout: 5000, force: (await control.getAttribute("aria-disabled")) === "true" });
+    };
+    await tap();
+    await painted(page);
+    const next = await layerName(page);
+    if (next !== null && next !== name) tapped.push(...await tapBehind(page, tap));
+  }
+  return [...new Set(tapped)];
+}
+
+/**
+ * Taps every button and switch a section shows, once each from a clean section, then everything in
+ * a menu or confirmation such a tap opens. Answers how many controls there were and what was behind them.
+ * `waiting` holds the page's unanswered requests: a section's controls are counted once its reads are in.
+ */
+async function tapEverything(page: Page, section: string, atLeast: number, waiting: ReadonlyMap<string, string>): Promise<{ count: number; behind: string[] }> {
+  const whole = async () => {
+    await expect.poll(() => [...waiting.values()], { message: `what ${section} asked for` }).toEqual([]);
+    await painted(page);
+  };
   await showSection(page, section);
+  await whole();
   const controls = page.locator('.set-in :is(button, [role="switch"]):visible:not([disabled])');
   await expect.poll(() => controls.count(), { message: `controls in ${section}` }).toBeGreaterThanOrEqual(atLeast);
   const count = await controls.count();
+  const behind: string[] = [];
   for (let i = 0; i < count; i++) {
-    await showSection(page, section);
-    if ((await controls.count()) > i) await controls.nth(i).click({ timeout: 5000 });
+    behind.push(...await tapBehind(page, async () => {
+      await showSection(page, section, true);
+      await whole();
+      await expect.poll(() => controls.count()).toBeGreaterThan(i);
+      await controls.nth(i).click({ timeout: 5000 });
+    }));
   }
-  return count;
+  return { count, behind };
+}
+
+/** The chat with nothing open over it. */
+async function bareChat(page: Page): Promise<void> {
+  const back = page.getByTestId("settings.shell.back");
+  if (await back.isVisible()) await back.click();
+  const done = page.getByTestId("settings.shell.done");
+  if (await done.isVisible()) await done.click();
+  if ((await layerName(page)) !== null) await page.keyboard.press("Escape");
+  await expect(topLayer(page)).toHaveCount(0);
+  if (await page.locator("#app.drawer").count() > 0) await page.keyboard.press("Escape");
+  await expect(page.locator("#app.drawer")).toHaveCount(0);
 }
 
 test("the phone reads, sends, stops and switches models, and nothing it offers is refused", async ({ page }) => {
   test.setTimeout(120_000);
+  test.info().annotations.push({ type: "budget", description: "Every control of nine Settings sections tapped from a clean section, and everything in the menus they open." });
   // image generation set up on the computer, with Tools › Make images on
   comfy = await fakeComfy();
   const { port } = await phoneReset("design", { comfyUrl: comfy.url });
@@ -198,10 +259,10 @@ test("the phone reads, sends, stops and switches models, and nothing it offers i
   await showSection(page, "Library");
   await expect(page.locator(".set-in")).toContainText("Available on the computer.");
 
-  // Tap every control the phone still shows: a first-tap writer someone forgot to gate is refused here.
-  const tapped: Record<string, number> = {};
-  for (const [section, atLeast] of SETTINGS_SECTIONS) tapped[section] = await tapEverything(page, section, atLeast);
-  console.log(`TAPPED ${JSON.stringify(tapped)}`);
+  // Tap every control the phone still shows, and what those open: a writer someone forgot to gate is refused here.
+  const tapped: Record<string, unknown> = {};
+  for (const [section, atLeast] of SETTINGS_SECTIONS) tapped[section] = await tapEverything(page, section, atLeast, open);
+  expect(tapped["Models"], "the sweep reached inside a model's menu").toMatchObject({ behind: expect.arrayContaining([expect.stringMatching(/Ollama name|Copied|Couldn't copy/)]) });
 
   // Make images, turned on at the computer: the phone shows it on, with no switch to tap.
   await showSection(page, "Tools");
@@ -211,5 +272,95 @@ test("the phone reads, sends, stops and switches models, and nothing it offers i
   await expect(makeImages.getByRole("switch")).toHaveCount(0);
 
   await expect.poll(() => [...open.values()], { message: "every request was answered" }).toEqual([]);
-  expect(refused, "no control that writes on the first tap was refused (confirmations and menu items are not tapped)").toEqual([]);
+  expect(refused, "no control, menu item or confirmation the phone offers was refused").toEqual([]);
 });
+
+test("a chat's menus and the warning before a send stops another chat offer nothing the phone may not do", async ({ page }) => {
+  test.info().annotations.push({ type: "budget", description: "Every item of three menus tapped from a bare chat, then one chat's reply stopped for another's." });
+  const { port } = await phoneReset("design");
+  const { asked, open, refused } = watchRequests(page);
+  await page.addInitScript(() => localStorage.setItem("gates-local.first-run-done", "1"));
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await expect(page.locator(".composer:not(.blocked)")).toBeAttached({ timeout: 10_000 });
+
+  const threadMenu = async () => {
+    await bareChat(page);
+    await page.getByTestId("chat.header.open-threads").click();
+    await page.locator(".sb .sb-row .sb-thread").first().focus();
+    await page.keyboard.press("Shift+F10");
+  };
+  const composerMenu = (button: string) => async () => { await bareChat(page); await page.getByTestId(button).click(); };
+  const tapped = {
+    thread: await tapBehind(page, threadMenu),
+    add: await tapBehind(page, composerMenu("chat.composer.add")),
+    options: await tapBehind(page, composerMenu("chat.composer.options")),
+  };
+  expect(tapped.thread).toEqual(expect.arrayContaining(["Rename", "Export as Markdown"]));
+  expect(tapped.add).toEqual(expect.arrayContaining(["Attach a file"]));
+  expect(tapped.options).toEqual(expect.arrayContaining(["Thinking"]));
+  await bareChat(page);
+
+  // one chat answers on the bigger model; a send on the other must stop it, and says so first
+  await stack.scenario("slow-drip", { holdAfterTokens: 46 });
+  const pick = async (model: string) => {
+    await page.locator("#modelBtn").click();
+    await page.locator(`#picker .pk-r[data-m="${model}"] .pk-select`).click();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#picker")).toBeHidden();
+  };
+  await pick("gemma4:12b");
+  await sendMessage(page, "Keep answering");
+  await expect(page.locator(".turn.a .md").last()).not.toBeEmpty();
+  await page.getByTestId("chat.header.new-thread").click();
+  await pick("qwen3.5:9b");
+  await sendMessage(page, "Take the memory");
+  await page.getByTestId("chat.stop-warning.never").check();
+  await page.getByTestId("chat.stop-warning.confirm").click();
+  await expect(page.locator(".turn.u").last()).toContainText("Take the memory");
+
+  expect(asked.filter((method) => method === "reply.send"), "both messages were sent").toHaveLength(2);
+  await expect.poll(() => [...open.values()], { message: "every request was answered" }).toEqual([]);
+  expect(refused, "nothing behind a second tap was refused").toEqual([]);
+});
+
+/** Runtime states a phone meets on its first screen, each with what it tells the person to do at the computer. */
+const DOWN = [
+  { name: "a runtime that failed", status: { state: "error", owner: "app", failure: "start", detail: "Ollama did not start." }, title: "Ollama didn't start", settings: "Didn't start", says: "Gates Local can't fix this from here. On the computer, press Retry in Gates Local." },
+  { name: "no runtime answering", status: { state: "missing", owner: "none", detail: "Ollama isn't installed." }, title: "Ollama isn't installed", settings: "Not installed", says: "On the computer, install Ollama from ollama.com, then press Retry." },
+] as const;
+for (const { name, status, title, settings, says } of DOWN) {
+  test(`${name}: the phone says what to do on the computer, and its Retry only looks again`, async ({ page }) => {
+    const { port } = await phoneReset(undefined, undefined, { scenario: "wrong-service", runtimeMode: "system", controlledRuntimePorts: true });
+    // the server looks for real and finds no Ollama; what it says of it is this state, which a fake cannot fail into
+    await page.routeWebSocket(/\/ws\?/, (routed) => {
+      const { page: ws, server } = numberedRoute(routed);
+      const said = (v: unknown): unknown => typeof v !== "object" || v === null ? v
+        : "baseUrl" in v && "state" in v ? { ...v, ...status }
+        : "runtime" in v ? { ...v, runtime: said(v.runtime) } : v;
+      server.onMessage((raw) => {
+        const m = JSON.parse(raw.toString()) as Record<string, unknown>;
+        ws.send(JSON.stringify("result" in m ? { ...m, result: said(m["result"]) } : "payload" in m ? { ...m, payload: said(m["payload"]) } : m));
+      });
+    });
+    const { asked, open, refused } = watchRequests(page);
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await expect(page.locator(".fr h1")).toHaveText(title);
+    await expect(page.locator(".fr")).toContainText(says);
+    await expect(page.getByTestId("first-run.cta.go")).toHaveText("Retry");
+
+    const looks = () => asked.filter((method) => method === "runtime.discover").length;
+    const before = looks();
+    await page.getByTestId("first-run.cta.go").click();
+    await expect.poll(looks, { message: "Retry looks for Ollama again" }).toBe(before + 1);
+    // Settings › Runtime, the other way on from here, has no Retry or switch of its own
+    await page.getByTestId("first-run.cta.link").click();
+    await expect(page.locator(".set-bar h2")).toHaveText("Runtime");
+    await expect(page.locator(".set-in")).toContainText(settings);
+    await expect(page.getByTestId("settings.runtime.retry")).toHaveCount(0);
+    await expect(page.getByTestId("settings.runtime.switch")).toHaveCount(0);
+
+    await expect.poll(() => [...open.values()], { message: "every request was answered" }).toEqual([]);
+    expect(asked, "the phone never asks the computer to start or repair a runtime").not.toContain("runtime.retry");
+    expect(refused).toEqual([]);
+  });
+}

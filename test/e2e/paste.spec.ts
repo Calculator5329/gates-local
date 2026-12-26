@@ -39,6 +39,9 @@ async function chats(prompt?: string) {
   return state.requests.filter(r => r.path === "/api/chat").map(r => r.body).filter(body => prompt === undefined || body.messages.some(message => message.role === "user" && message.content === prompt));
 }
 
+/** Replies that arrive at once: a case about what a turn carries must not wait on 60 paced words, which a busy machine spreads past the limit. */
+const quickReplies = (installed: readonly string[]) => stack.scenario("models", { installed, tokenDelayMs: 0, firstTokenDelayMs: 0 });
+
 // Guards the owner's ask to paste text, including the app's own right-click Paste.
 test("paste text at the selection, grow, and undo", async ({ page, context, open }) => {
   await open(); await waitReady(page);
@@ -130,6 +133,7 @@ test.describe("vision turns", () => {
   // Guards the owner's ruling (chat row 17): a text-only follow-up says nothing about the earlier image.
   test("a text-only follow-up in an image thread says nothing about the earlier image (chat row 17)", async ({ page, open }, info) => {
     await open(); await waitReady(page);
+    await quickReplies(["qwen3.5:4b", VISION]);
     await page.locator("#modelBtn").click();
     await page.locator("#pkSearch").fill(VISION);
     await page.locator(`#picker .pk-r[data-m="${VISION}"]`).click();
@@ -165,6 +169,7 @@ test.describe("image history", () => {
   // Guards the owner's ask to paste images: they reach the model and persist (unsure: the edit and retry steps may be more than he asked).
   test("images reach Ollama, persist, edit and retry, and resend in follow-ups", async ({ page, open }) => {
     await open(); await waitReady(page);
+    await quickReplies([VISION]);
     await paste(page, { images: 2 });
     await sendMessage(page, "Describe these");
     await expect(page.locator(".turn.a.done")).toHaveCount(1);

@@ -6,6 +6,7 @@ const SETUP = ["reset backend", "page load", "page ready", "teardown"];
 const LONG_BY_NATURE = /flicker audit|state-swap survey|measure mixed Markdown/;
 
 interface Journey { readonly title: string; readonly ms: number; readonly setupMs: number; readonly noted: boolean }
+const runOf = (test: TestCase, result: TestResult) => `${test.id}#${result.retry}`;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 /** One report for a whole run: the suite against its budget, what setup cost, and long journeys nobody explained. */
@@ -25,20 +26,22 @@ export function report(suiteMs: number, journeys: readonly Journey[], setup: Rea
 export default class BudgetReporter implements Reporter {
   private readonly setupOf = new Map<string, number>();
   private readonly setup = new Map<string, number>();
-  private readonly journeys: Journey[] = [];
+  /** By test id: a journey run a second time counts once, by its last run. */
+  private readonly journeys = new Map<string, Journey>();
 
-  onStepEnd(test: TestCase, _result: TestResult, step: TestStep): void {
+  onStepEnd(test: TestCase, result: TestResult, step: TestStep): void {
     if (!SETUP.includes(step.title)) return;
     this.setup.set(step.title, (this.setup.get(step.title) ?? 0) + step.duration);
-    this.setupOf.set(test.id, (this.setupOf.get(test.id) ?? 0) + step.duration);
+    const run = runOf(test, result);
+    this.setupOf.set(run, (this.setupOf.get(run) ?? 0) + step.duration);
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
     if (result.status === "skipped" || LONG_BY_NATURE.test(test.titlePath().join(" "))) return;
-    this.journeys.push({ title: test.title, ms: result.duration, setupMs: this.setupOf.get(test.id) ?? 0, noted: test.annotations.some((a) => a.type === "budget" && a.description) });
+    this.journeys.set(test.id, { title: test.title, ms: result.duration, setupMs: this.setupOf.get(runOf(test, result)) ?? 0, noted: test.annotations.some((a) => a.type === "budget" && a.description) });
   }
 
   onEnd(result: FullResult): void {
-    for (const line of report(result.duration, this.journeys, this.setup)) console.log(line);
+    for (const line of report(result.duration, [...this.journeys.values()], this.setup)) console.log(line);
   }
 }

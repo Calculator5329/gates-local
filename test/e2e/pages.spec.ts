@@ -36,8 +36,9 @@ async function shot(page: Page, name: string, ...changed: Locator[]): Promise<vo
 test("a page arrives and runs, a follow-up makes v2, the stepper goes back, close and a chip reopen", async ({ page, open }) => {
   test.info().annotations.push({ type: "budget", description: "Three streamed page versions, one held part way, two reloads, a save and a narrow window walked with the keyboard." });
   await open(); await waitReady(page);
-  // the slider reply stops part way into its page until released
-  await configure({ prompts: { [LOAN_PROMPTS[1]]: { holdAfterTokens: 60 } } });
+  // the slider reply stops part way into its page until released; 20 words come at a time, since a page
+  // is 410 words and one every 8 ms spent 15 of this test's 20 s, and half as much again on a busy machine
+  await configure({ burstTokens: 20, prompts: { [LOAN_PROMPTS[1]]: { holdAfterTokens: 60 } } });
 
   await test.step("the first page opens the panel and runs", async () => {
     await start(page, LOAN_PROMPTS[0]);

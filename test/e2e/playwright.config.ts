@@ -32,6 +32,8 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   retries: 0,
+  // A second run only says which kind of red it is: a test that needed one still fails the run.
+  failOnFlakyTests: true,
   timeout: 30_000,
   expect: { timeout: 5_000 },
   // packet/reporter.ts: every failed test leaves a bug packet in its output folder (packet/packet.md).
@@ -50,7 +52,7 @@ export default defineConfig({
   },
   projects: [
     // Browser journeys are *.spec.ts; a *.test.ts here (seed.test.ts) is a vitest unit test.
-    { name: "e2e", testMatch: realSmoke ? /real-smoke\.spec\.ts$/ : /\.spec\.ts$/, testIgnore: realSmoke ? [] : [/shots\.spec\.ts/, /real-smoke\.spec\.ts/], grepInvert: /@timing/ },
+    { name: "e2e", retries: 1, testMatch: realSmoke ? /real-smoke\.spec\.ts$/ : /\.spec\.ts$/, testIgnore: realSmoke ? [] : [/shots\.spec\.ts/, /real-smoke\.spec\.ts/], grepInvert: /@timing/ },
     { name: "timing", testMatch: /\.spec\.ts$/, grep: /@timing/ },
     { name: "shots", testMatch: /(^|[\\/])shots\.spec\.ts$/ },
     { name: "readme", testMatch: /readme-shots\.spec\.ts$/ },

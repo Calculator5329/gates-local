@@ -235,7 +235,7 @@ export const FEATURES: readonly Feature[] = [
     server: ["chat/reply.ts", "chat/replies.ts", "app/handlers.ts"],
     calls: ["reply.stop"],
     pushes: [],
-    specs: ["stop-retry.spec.ts", "streaming.spec.ts", "reply-ended.spec.ts"],
+    specs: ["stop-retry.spec.ts", "streaming.spec.ts", "reply-ended.spec.ts", "timeline-gaps.spec.ts"],
     testIds: ["chat.composer.stop-square", "chat.reply.retry"],
   },
   {

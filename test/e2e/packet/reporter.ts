@@ -3,12 +3,14 @@
 // without rerunning anything:
 //   packet.md    title and file:line, the error and its source lines, the last
 //                steps, the page as text, console errors and failed requests,
-//                the server's log for the test's seconds, and the verdicts
+//                the server's log for the test's seconds, what the second run
+//                did (flaky or broken), and the verdicts
 //   frames.png   about 12 frames, most in the last 4 s before the failure
 //   video.webm   the whole test, when the run recorded video
 //   packet.json  the same facts for scripts; paths relative to packet/
 //   server.log   the server's lines during the test
-// A green test writes nothing. The forwarder outside the repo picks the
+// A failed test is run once more and still leaves one packet, about the first
+// failure. A green test writes nothing. The forwarder outside the repo picks the
 // packets out of a run's results and adds the commit range.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -66,11 +68,37 @@ const clip = (text: string, lines: number) => {
 const fence = (text: string, lang = "text") => `\`\`\`${lang}\n${text.replaceAll("```", "ʼʼʼ")}\n\`\`\``;
 const offset = (at: number, start: number) => `+${((at - start) / 1000).toFixed(1)}s`;
 
+interface SecondRun { readonly verdict: "flaky" | "broken"; readonly status: string; readonly durationMs: number; readonly error: string | null; readonly trace: string | null }
+
+function secondRun(result: TestResult, test: TestCase): Omit<SecondRun, "trace"> & { readonly trace: string | undefined } {
+  const passed = result.status === test.expectedStatus;
+  const error = result.errors[0] ?? result.error;
+  return {
+    verdict: passed ? "flaky" : "broken", status: result.status, durationMs: result.duration,
+    error: passed ? null : plain(error?.message ?? error?.value ?? `status ${result.status}`),
+    trace: result.attachments.find(a => a.name === "trace" && a.path)?.path,
+  };
+}
+
+function secondRunLines(again: SecondRun | null, firstError: string, retries: number): string[] {
+  if (again === null) return [retries === 0 ? "Not run: this project runs a test once." : "Not run: the run ended before it."];
+  const took = `${(again.durationMs / 1000).toFixed(1)} s`;
+  if (again.verdict === "flaky") return [`**Flaky**: it passed the second time, after ${took}. The run still counts it as failed. Look for what the first run raced.`];
+  const same = again.error?.split("\n")[0] === firstError.split("\n")[0];
+  return [
+    `**Broken**: it failed the second time too (${again.status} after ${took})${same ? ", with the same first line." : ", with another error:"}`,
+    ...(same || again.error === null ? [] : ["", fence(clip(again.error, 20))]),
+    ...(again.trace === null ? [] : ["", `Its trace: \`${again.trace}\`.`]),
+  ];
+}
+
 export default class PacketReporter implements Reporter {
   private server: Line[] = [];
   private queue: Promise<void> = Promise.resolve();
   private browser: Promise<Browser> | undefined;
   private config: FullConfig | undefined;
+  /** First failures waiting for their second run, by test id. */
+  private readonly waiting = new Map<string, { readonly test: TestCase; readonly result: TestResult }>();
 
   onBegin(config: FullConfig): void {
     this.config = config;
@@ -85,14 +113,27 @@ export default class PacketReporter implements Reporter {
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
+    const first = this.waiting.get(test.id);
+    if (first !== undefined) {
+      this.waiting.delete(test.id);
+      this.packet(test, first.result, result.status === "interrupted" ? undefined : result);
+      return;
+    }
     if (result.status === "passed" || result.status === "skipped" || result.status === "interrupted" || result.status === test.expectedStatus) return;
-    // One packet at a time: each opens a page in the shared sheet browser.
-    this.queue = this.queue.then(() => this.write(test, result)).catch((error: unknown) => {
+    if (result.retry < test.retries) this.waiting.set(test.id, { test, result });
+    else this.packet(test, result, undefined);
+  }
+
+  /** One packet at a time: each opens a page in the shared sheet browser. */
+  private packet(test: TestCase, result: TestResult, second: TestResult | undefined): void {
+    this.queue = this.queue.then(() => this.write(test, result, second)).catch((error: unknown) => {
       console.error(`[packet] could not write the packet for ${test.title}: ${error instanceof Error ? error.message : String(error)}`);
     });
   }
 
   async onEnd(): Promise<void> {
+    // a run cut off before a second run came still leaves the first failure's packet
+    for (const { test, result } of this.waiting.values()) this.packet(test, result, undefined);
     await this.queue;
     await (await this.browser?.catch(() => undefined))?.close();
   }
@@ -103,7 +144,7 @@ export default class PacketReporter implements Reporter {
     return this.browser;
   }
 
-  private async write(test: TestCase, result: TestResult): Promise<void> {
+  private async write(test: TestCase, result: TestResult, second: TestResult | undefined): Promise<void> {
     const file = (name: string) => result.attachments.find(a => a.name === name && a.path)?.path;
     const trace = file("trace");
     const video = result.attachments.find(a => a.contentType.startsWith("video/") && a.path)?.path;
@@ -146,6 +187,7 @@ export default class PacketReporter implements Reporter {
     const serverLines = this.server.filter(line => line.at >= startAt && line.at <= endAt + 500);
     writeFileSync(path.join(dir, "server.log"), serverLines.map(line => `${offset(line.at, startAt)} ${line.text}`).join("\n") + "\n");
 
+    const again = second === undefined ? null : secondRun(second, test);
     const json = {
       test: title,
       file: where.slice(0, where.lastIndexOf(":")),
@@ -165,7 +207,7 @@ export default class PacketReporter implements Reporter {
       errorLocation: error.location ? { file: path.relative(ROOT, error.location.file).split(path.sep).join("/"), line: error.location.line } : null,
       steps: steps.slice(-15).map(step => ({ at: step.start - startAt, ms: step.end - step.start, title: step.title, failed: step.failed })),
       notes: notes.map(note => ({ at: note.at - startAt, kind: note.kind, text: note.text })),
-      secondRun: null,
+      secondRun: again === null ? null : { ...again, trace: rel(again.trace) },
     };
     writeFileSync(path.join(dir, "packet.json"), JSON.stringify(json, null, 2) + "\n");
 
@@ -208,7 +250,7 @@ export default class PacketReporter implements Reporter {
       "",
       "## Second run",
       "",
-      "Not run: retries stay 0, so this is the first and only attempt.",
+      ...secondRunLines(json.secondRun, message, test.retries),
       "",
       "## Verdict",
       "",
