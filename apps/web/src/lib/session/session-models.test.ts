@@ -365,6 +365,41 @@ describe("a pick the server refuses on its own, newer reading", () => {
     expect(store.getState().notice).toBeNull();
   });
 
+  it("clears a refusal already shown when the person picks a smaller size for the same model", async () => {
+    const loads = [{ model: GEMMA, numCtx: 16384, state: "error", message: REFUSED }, { model: GEMMA, numCtx: 8192, state: "ready" }];
+    const { session, store, hydrated } = await boot({ "models.load": () => Promise.resolve(loads.shift()) });
+    await hydrated();
+    session.pickModel(GEMMA);
+    await vi.waitFor(() => expect(store.getState().notice).toBe(REFUSED));
+    session.setContext(8192);
+    session.pickModel(GEMMA);
+    expect(store.getState().notice).toBeNull();
+  });
+
+  it("ignores a late refusal after switching context on the same model", async () => {
+    const answer = defer<unknown>();
+    const { session, store, hydrated, calls } = await boot({ "models.load": () => answer.promise });
+    await hydrated();
+    session.pickModel(GEMMA);
+    await vi.waitFor(() => expect(calls).toContain("models.load"));
+    session.setContext(8192);
+    answer.resolve({ model: GEMMA, numCtx: 16384, state: "error", message: REFUSED });
+    await settle();
+    expect(store.getState().notice).toBeNull();
+  });
+
+  it("does not start the old context after the check for running replies", async () => {
+    const answer = defer<readonly never[]>();
+    const { session, hydrated, calls } = await boot({ "turns.blocking": () => answer.promise });
+    await hydrated();
+    session.pickModel(GEMMA);
+    await vi.waitFor(() => expect(calls).toContain("turns.blocking"));
+    session.setContext(8192);
+    answer.resolve([]);
+    await settle();
+    expect(calls).not.toContain("models.load");
+  });
+
   it("says nothing when the person has picked another model before the answer", async () => {
     const answer = defer<unknown>();
     const { session, store, hydrated, calls } = await boot({ "models.load": () => answer.promise });
@@ -416,6 +451,21 @@ describe("the model starts loading on the first key typed", () => {
     session.typedInComposer();
     await settle();
     expect(asked).toEqual([]);
+  });
+
+  it("typing at 8k loads even when the same model is starting at 16k", async () => {
+    const { asked, answers } = loadsAsked();
+    const { session, store, push, hydrated } = await boot(answers);
+    await hydrated();
+    const model = store.getState().model;
+    session.typedInComposer();
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    push("models.load", { model, numCtx: 16384, state: "loading" });
+    session.setContext(8192);
+    session.typedInComposer();
+    session.typedInComposer();
+    await settle();
+    expect(asked).toEqual([{ model, numCtx: 16384 }, { model, numCtx: 8192 }]);
   });
 
   it("a model already loading is not asked again", async () => {

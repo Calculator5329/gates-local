@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: changing context during a model load
+
+- Switching from 16k to 8k could leave the 16k refusal under the composer, or start the old request after the switch. The app drops late results for the previous size and lets the first key start the new size even during the previous load.
+
 ## 2026-12-25: more than one NVIDIA card
 
 - A small display card listed first could hide picture setups. The machine report could also offer setups too big for any one card. Pictures now use the largest card. The Settings chat panel shows the combined memory and GPU count, and the machine report keeps a margin on each card.

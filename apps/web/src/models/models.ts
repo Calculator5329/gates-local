@@ -1,7 +1,7 @@
 import { type BlockingTurn, type CallOptions, type MemoryState, type MethodName, type ModelInfo, type Params, type Payload, type ResultOf, type RuntimeStatus, type SyncMetadata, type SyncRow, WireError, methodSync, pushSync, runtimeUsable } from "@gates-local/contracts";
 import { draftHolds } from "../lib/store/drafts.ts";
 import { type ModelDecision, choosable, modelChoice as pickChoice, modelKey, modelNameKey } from "./pick.ts";
-import { describeModel, k } from "../lib/words/format.ts";
+import { ctxFor, describeModel, k } from "../lib/words/format.ts";
 import { imageMode } from "../image/image-choice.ts";
 import { saveLoadTimes } from "../lib/store/load-times.ts";
 import { NA, type State, chatReady, getState, setState } from "../lib/store/store.ts";
@@ -162,7 +162,7 @@ export function createModels({ applyServerEvent, call, probe, act, isNA, restore
       chosen: model,
       ...(st.threadId === null ? { newChatPicked: true } : {}),
       ...(st.threadId === null ? {} : { threadModels: { ...st.threadModels, [st.threadId]: model } }),
-      ...(refusal !== null && st.notice === refusal && st.model !== model ? { notice: null } : {}),
+      ...(refusal !== null && st.notice === refusal ? { notice: null, noticeOffer: null } : {}),
     }));
     const s = getState();
     if (!s.unavailable["models.load"] && chatReady(s)) void preload(model, s.numCtx, true);
@@ -171,24 +171,32 @@ export function createModels({ applyServerEvent, call, probe, act, isNA, restore
   // external: Ollama queues a load behind a running reply
   async function preload(model: string, numCtx: number, pick = false): Promise<void> {
     if (Object.values(getState().turns).some((turn) => turn.model === model && turn.end === undefined)) return;
-    if ((await blockingFor(model, numCtx)).length !== 0 || getState().model !== model) return;
+    const stillSelected = () => {
+      const s = getState();
+      return s.model === model && s.numCtx === numCtx;
+    };
+    if ((await blockingFor(model, numCtx)).length !== 0 || !stillSelected()) return;
     const r = await act("models.load", { model, numCtx, ...(pick ? { pick } : {}) }, `load ${model}`);
-    if (r.ok && r.value.state === "error" && r.value.message !== undefined && getState().model === model) {
+    if (r.ok && r.value.state === "error" && r.value.message !== undefined && stillSelected()) {
       const { offer } = r.value;
       refusal = offer === undefined ? r.value.message : memoryRefusal(model, r.value.numCtx);
       setState({ notice: refusal, noticeOffer: offer === undefined ? null : { notice: refusal, model, numCtx: r.value.numCtx, offer } });
     }
   }
 
-  const typedAt = new Map<string, number>();
+  const typedAt = new Map<string, { ctx: number; at: number }>();
 
   function typedInComposer(): void {
     const s = getState();
     const model = s.model;
-    if (model === undefined || imageMode(s) || s.unavailable["models.load"] || !chatReady(s) || s.loads[model]?.state === "loading") return;
+    if (model === undefined || imageMode(s) || s.unavailable["models.load"] || !chatReady(s)) return;
+    const ctx = ctxFor(s.numCtx, s.models, model);
+    const load = s.loads[model];
+    if (load?.state === "loading" && load.numCtx === ctx) return;
     const now = Date.now();
-    if (now - (typedAt.get(model) ?? Number.NEGATIVE_INFINITY) < TYPED_LOAD_EVERY_MS) return;
-    typedAt.set(model, now);
+    const last = typedAt.get(model);
+    if (last?.ctx === ctx && now - last.at < TYPED_LOAD_EVERY_MS) return;
+    typedAt.set(model, { ctx, at: now });
     void preload(model, s.numCtx);
   }
 
