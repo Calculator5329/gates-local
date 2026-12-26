@@ -335,6 +335,19 @@ it("Retry replaces a picture that failed or was cancelled, and after a finished 
   expect(await retriedAfter("done")).toEqual(["new question"]);
 });
 
+it("Retry keeps a finished picture between its question and unfinished text", async () => {
+  const question: Message = { id: "u1", threadId: "t1", role: "user", content: "draw and tell", createdAt: 1 };
+  const partial: Message = { id: "a1", threadId: "t1", role: "assistant", content: "half", createdAt: 3, interrupted: true };
+  const messages = { t1: [question, picture("done"), partial] };
+  setState({ ...READY, view: "thread", threadId: "t1", turns: {}, replies: new Map(), messages });
+  chat.retry();
+  await settle();
+  expect(sends().map(p => p.retryOf)).toEqual(["u1"]);
+  setState({ turns: {}, messages, replies: repliesOf({ ...starting("rt"), retryOf: "u1" }) });
+  chat.recordChanged({ kind: "is", reply: live("rt", 2), saved: [{ ...question, id: "m-rt" }] });
+  expect(getState().messages["t1"]?.map(m => m.id)).toEqual(["m-rt", "p1"]);
+});
+
 it("taking the offer for a held message sends it once the server says it has the choice, and not when it was refused", async () => {
   wired.choose = chooseForQueued;
   wired.sendNow = (id) => chat.sendQueuedNow(id);
