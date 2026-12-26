@@ -5,7 +5,7 @@ import type { ClipboardEvent } from "react";
 import type { ModelInfo } from "@gates-local/contracts";
 import { setState } from "../lib/store/store.ts";
 import { insertAtCursor } from "./draft-insertion.ts";
-import { type DraftKey, currentDraftKey, getDraft, replaceDraft } from "../lib/store/drafts.ts";
+import { type DraftKey, currentDraftKey, draftSource, getDraft, replaceDraft } from "../lib/store/drafts.ts";
 import { type RefusedFile, refuseFiles } from "./refused-files.ts";
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("gates-local:native-paste", event => {
@@ -53,9 +53,8 @@ export function paste(e: ClipboardEvent<HTMLTextAreaElement>): void {
   e.preventDefault();
   if (pasteKind([], files) === "files") { void attachFiles(files); return; }
   const key = currentDraftKey();
-  const version = getDraft(key).version;
   setState(s => ({ pasting: s.pasting + 1 }));
-  addImages(key, version, files.filter(f => f.type.startsWith("image/")))
+  addImages(key, files.filter(f => f.type.startsWith("image/")))
     .catch(() => setState({ notice: "The clipboard could not be read. Try pasting again." })).finally(() => setState(s => ({ pasting: s.pasting - 1 })));
 }
 
@@ -106,7 +105,7 @@ export function attachFiles(files: readonly File[], folders: readonly string[] =
   if (!images.length && !others.length) return Promise.resolve();
   setState(s => ({ pasting: s.pasting + 1 }));
   return Promise.all([
-    images.length ? addImages(key, version, images) : undefined,
+    images.length ? addImages(key, images) : undefined,
     others.length ? addFiles(key, version, others) : undefined,
   ]).then(() => undefined)
     .catch(() => setState({ notice: "The files could not be read. Try again." }))
@@ -138,7 +137,8 @@ async function addFiles(key: DraftKey, version: number, candidates: readonly Fil
 let reservedFiles = 0;
 
 // why: paste, the chooser and drops share one function, so limits and compression match
-async function addImages(key: DraftKey, version: number, candidates: readonly File[]): Promise<void> {
+async function addImages(key: DraftKey, candidates: readonly File[]): Promise<void> {
+  const source = draftSource(getDraft(key));
   const room = MAX_IMAGES - getDraft(key).images.length - reserved;
   const accepted = candidates.slice(0, Math.max(0, room));
   if (accepted.length < candidates.length) setState({ notice: `Attach up to ${MAX_IMAGES} images per message.` });
@@ -150,7 +150,7 @@ async function addImages(key: DraftKey, version: number, candidates: readonly Fi
         if (file.size === 0) throw new Error(`${file.name || "The pasted image"} is empty, so there is no image to send.`);
         const prepared = file.size <= MAX_IMAGE_BYTES ? file : await (await import("./image-compression.ts")).compressImage(file);
         const image = await readImage(prepared);
-        if (getDraft(key).version === version) replaceDraft(key, { images: [...getDraft(key).images, image] }, true);
+        if (draftSource(getDraft(key)) === source) replaceDraft(key, { images: [...getDraft(key).images, image] }, true);
       } catch (error) { setState({ notice: error instanceof Error ? error.message : "This image could not be read." }); }
     }
   } finally { reserved -= accepted.length; }

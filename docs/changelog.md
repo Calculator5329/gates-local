@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Keep an image paste with its unsent draft
+
+- Pressing New thread while already on the new chat screen kept the words but lost a picture still being read. The picture now follows those words until that draft is cleared or replaced.
+
 ## 2026-12-25: Keep the reason a queued message is on hold
 
 - A second restart could blame you for stopping a reply. New queue entries keep the reason across restarts. Earlier entries with no reason say “On hold”.
