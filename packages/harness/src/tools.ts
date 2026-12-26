@@ -370,7 +370,7 @@ async function readContents(file: FileHandle, size: number, name: string, input:
       summary: `Found ${lines.length}${more === undefined ? "" : "+"} ${lines.length === 1 && more === undefined ? "line" : "lines"} in ${name}`,
     };
   }
-  const limit = integer(input, "limit", defaultReadBytes, READ_CAP);
+  const limit = integer(input, "limit", size > READ_CAP ? defaultReadBytes : READ_CAP, READ_CAP);
   const buffer = Buffer.alloc(Math.max(LONGEST_CHARACTER, limit));
   const bytes = buffer.subarray(0, await readAt(buffer, offset));
   // why: allow one complete character even if the model asked for a single byte

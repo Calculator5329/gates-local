@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Small files could be cut short on a narrow context
+
+- Reserving half the tool budget for another read cut files that previously fit in one request. The smaller first read now applies only above the file paging limit. Shorter instructions keep room for the result.
+
 ## 2026-12-25: Check the chat changes in Chromium
 
 - The window could drop a typed value after a link click, hide a search result from the keyboard and move an answer on reload. The browser journeys now cover those cases along with attachment visibility, file-only chat names, Markdown export, deletion confirmation, sent-message edits and replies arriving during history loading.

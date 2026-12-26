@@ -47,7 +47,7 @@ export function toolDefinitions(platform: NodeJS.Platform = process.platform, op
   // why: a model that drew a chart with a script said it could not give the person the file
   const shown = options.workspace ? " A file a command makes or changes in /workspace is shown to the person as a file card they can open and save, so to give them a file, leave it there." : "";
   return [
-    ...(options.read === false ? [] : [def("read", "List a Library folder or read a file, up to 9,000 bytes a call. offset skips bytes in a file or entries in a folder. find gives only the lines holding a text, each after its offset. Use /library/<source id>/<relative path>." + (options.workspace ? " Read your own files at /workspace/<relative path>." : ""), { path: string, limit: number, offset: { type: "integer", minimum: 0 }, find: string }, ["path"])]),
+    ...(options.read === false ? [] : [def("read", "Read /library/<source id>/<relative path>. offset skips bytes or folder entries. find returns matching lines with byte offsets." + (options.workspace ? " Read your own files at /workspace/<relative path>." : ""), { path: string, limit: number, offset: { type: "integer", minimum: 0 }, find: string }, ["path"])]),
     ...(options.workspace ? [
       def("write", "Make or replace a file in the chat's workspace. path is relative to it.", { path: string, content: string }, ["path", "content"]),
       def("edit", "In a workspace file, replace the one place old appears with new.", { path: string, old: string, new: string }, ["path", "old", "new"]),
