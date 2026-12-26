@@ -118,6 +118,16 @@ async function settle(packages: Packages, done: (status: PackagesStatus) => bool
 }
 
 describe("the Packages switches", () => {
+  it("an update blocks new shelf downloads and retries before saving the switch", async () => {
+    const { service } = fixture();
+    const packages = service(undefined, { admit: () => { throw new Error("Updating"); } });
+    const ref = { shelf: "aye", language: "python" } as const;
+    try {
+      await expect(packages.handlers["packages.set"]({ ...ref, on: true }, desk)).rejects.toThrow("Updating");
+      expect(() => packages.handlers["packages.retry"](ref, desk)).toThrow("Updating");
+      expect(cellState(packages.handlers["packages.status"]({}, desk), "aye", "python")).toBe("off");
+    } finally { packages.close(); }
+  });
   it("switching a shelf off mid-download stops it and frees what it took; the other shelf stays on", async () => {
     const { base, pins, stalled, service } = fixture();
     const packages = service();
@@ -126,9 +136,12 @@ describe("the Packages switches", () => {
     stalled.add(pins.wheels[1]!.url);
     const started = await packages.handlers["packages.set"]({ shelf: "bee", language: "python", on: true }, desk);
     expect(cellState(started, "bee", "python")).toBe("downloading");
+    const installing = packages.installing();
     const after = await packages.handlers["packages.set"]({ shelf: "bee", language: "python", on: false }, desk);
     expect(cellState(after, "bee", "python")).toBe("off");
     expect(cellState(after, "aye", "python")).toBe("on");
+    expect(installing).toBe(true);
+    expect(packages.installing()).toBe(false);
     expect(after.diskBytes).toBe(onlyAye.diskBytes);
     const kept = path.join(base, "packages", "linux-x64");
     expect(readdirSync(path.join(kept, "wheels"))).toEqual(["demoa-1.0"]);

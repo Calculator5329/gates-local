@@ -279,6 +279,15 @@ describe("missing", () => {
     expect(existsSync(installedBinary(appDataDir, manifest().version))).toBe(false);
   });
 
+  it("an update reserved while looking for Ollama prevents an install", async () => {
+    let updating = false;
+    const { rt, seen } = await makeRuntime({ externalBaseUrl: await nothingAt(), allowInstall: true, updating: () => updating });
+    const start = rt.ensure();
+    updating = true;
+    expect(await start).toMatchObject({ state: "missing", detail: expect.stringContaining("update") });
+    expect(seen.some(s => s.state === "installing")).toBe(false);
+  });
+
   it("with Ollama off PATH, first launch installs the pinned version and runs it", async () => {
     const tarball = buildFakeRelease(work);
     const release = await startReleaseServer(tarball);

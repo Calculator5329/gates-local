@@ -41,6 +41,7 @@ export type EnginePlan =
 export const planFor = (plan: EnginePlan, cpu: boolean): EnginePlan => cpu && plan.kind === "build" && plan.cpu !== undefined ? plan.cpu : plan;
 
 export interface ImageSetupDeps {
+  admit?(): void;
   appDataDir: string;
   own: Pick<OwnComfy, "installed" | "build" | "holdCard" | "heldCard" | "failedCard" | "tryCard" | "onHeld">;
   image: Pick<ImageModule, "status" | "engine" | "start" | "download"> & Partial<Pick<ImageModule, "stopIdle" | "setupLeft">>;
@@ -55,6 +56,7 @@ export interface ImageSetupDeps {
 }
 
 export interface ImageSetupModule {
+  running(): boolean;
   info(): Promise<ImageSetup>;
   run(): Promise<{ started: boolean }>;
   saw(channel: string, payload: unknown): void;
@@ -142,6 +144,7 @@ export function createImageSetup(deps: ImageSetupDeps): ImageSetupModule {
   void deps.gpuStatus().then(follow).catch((error: unknown) => log(`device not checked: ${error instanceof Error ? error.message : String(error)}`));
 
   return {
+    running: () => running !== undefined,
     info: async () => (await read()).info,
     run() {
       if (running !== undefined) return running;
@@ -168,6 +171,7 @@ export function createImageSetup(deps: ImageSetupDeps): ImageSetupModule {
   };
 
   async function begin(): Promise<{ started: true }> {
+    deps.admit?.();
     const { info, plan, cpu, toCard } = await read();
     const preset = SETUP_PRESET;
     if (info.why !== undefined || plan === undefined) throw Object.assign(new Error(info.why ?? NO_ENGINE), { code: "image-setup" });

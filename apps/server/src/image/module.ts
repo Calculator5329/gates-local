@@ -82,6 +82,7 @@ export interface ImageEngine {
 
 export interface ImageModule extends MemoryEngine {
   activeJobs?(): number;
+  downloading?(): boolean;
   current(): ImageStatus;
   engine(): ImageEngine;
   status(): Promise<ImageStatus>;
@@ -620,6 +621,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
       };
     },
     activeJobs: () => jobs.size,
+    downloading: () => downloads !== undefined,
     status: async () => {
       const read = await discover();
       await readRoom().catch(() => undefined);
@@ -923,6 +925,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
       if (baseUrl !== undefined) serviceAt(baseUrl).killRuntimeNow?.(pid);
     },
     async download(id) {
+      deps.admit?.();
       const cfg = config();
       if (!cfg.enabled) throw imageError("image-off", "Image generation is off. Turn it on in Settings first.");
       if (downloads !== undefined) throw imageError("image-download", "A model download is already running; it finishes first.");

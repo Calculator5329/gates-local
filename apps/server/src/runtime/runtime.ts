@@ -47,6 +47,7 @@ export type RuntimeOptions = {
   systemModelsDirs?: readonly string[];
   manifest?: InstallManifest;
   allowInstall?: boolean;
+  updating?: () => boolean;
   searchBinary?: boolean;
   allowStart?: boolean;
   mode?: RuntimeMode;
@@ -477,6 +478,7 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
       const installing = noted({ state: "installing", owner: "app", baseUrl: appBaseUrl, detail: "Installing Ollama." }, c.note);
       const disk = manifest.unpackedBytes === undefined ? {} : { diskBytes: manifest.unpackedBytes };
       const from = await keptBytes(appDataDir, manifest);
+      if (options.updating?.()) return setStatus({ state: "missing", owner: "none", baseUrl: appBaseUrl, detail: "Install Ollama after the update." });
       setStatus({ ...installing, install: { receivedBytes: from, totalBytes: manifest.sizeBytes, ...disk } });
       let said = { at: Date.now(), bytes: from };
       const mine = { abort: new AbortController(), lastBytesAt: Date.now(), bytes: from, fetching: true };

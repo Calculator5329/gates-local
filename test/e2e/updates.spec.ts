@@ -96,6 +96,20 @@ test("an update turns the footer's update icon to Update without moving or resiz
   await expect(page.locator(".sb-foot .upd")).toBeDisabled();
 });
 
+test("a download and picture setup need confirmation before an update", async ({ page, open }) => {
+  const update = await updates(page);
+  await open();
+  await waitReady(page);
+  update.work(["model download: alpha:7b", "installation: Picture setup"]);
+  update.show();
+  await page.getByRole("button", { name: "Update to def5678", exact: true }).click();
+  const ask = page.getByRole("group", { name: "Confirm update" });
+  await expect(ask.locator("li")).toHaveText(["Download of alpha:7b stops. Use Retry to resume it.", "Picture setup stops."]);
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveAttribute("data-update-started", "yes");
+});
+
 // Guards the owner's ruling on auto update: one ask that names what stops (unsure: the wording came from a council row).
 test("a reply running: one ask, in the footer's panel, that names the reply; cancel keeps writing and accept starts it", async ({ page, open }) => {
   const update = await updates(page);

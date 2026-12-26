@@ -316,6 +316,7 @@ describe("image lifecycle (injected fake Comfy HTTP/WebSocket and Ollama)", () =
     const options = { admit: () => { throw Object.assign(new Error("Gates Local is closing to update."), { code: "update-installing" }); } };
     const f = await fixture(options);
     await expect(f.module.generate({ prompt: "Do not start" })).rejects.toMatchObject({ code: "update-installing" });
+    await expect(f.module.download("flux2-klein-4b")).rejects.toMatchObject({ code: "update-installing" });
     expect(f.module.activeJobs?.()).toBe(0);
     expect(f.calls).toEqual([]);
   });
@@ -1765,8 +1766,12 @@ describe("image presets (fake ComfyUI file lists)", () => {
       it("fetches each missing file into a gates-local folder inside ComfyUI's first folder of its kind", async () => {
         const { f, root, done } = await setup();
         // FLUX.2's VAE is there already (MOSS-Image loads it too): only Klein's other two are fetched
-        expect(await f.module.download("flux2-klein-4b")).toEqual({ files: ["flux-2-klein-4b-fp8.safetensors", "qwen_3_4b.safetensors"] });
+        const pending = f.module.download("flux2-klein-4b");
+        const active = f.module.downloading?.();
+        expect(await pending).toEqual({ files: ["flux-2-klein-4b-fp8.safetensors", "qwen_3_4b.safetensors"] });
         await done(2);
+        expect(active).toBe(true);
+        expect(f.module.downloading?.()).toBe(false);
         expect(await readFile(path.join(root, "diffusion_models", "gates-local", "flux-2-klein-4b-fp8.safetensors"), "utf8")).toBe("flux-2-klein-4b-fp8.safetensors v1");
         expect(await readFile(path.join(root, "text_encoders", "gates-local", "qwen_3_4b.safetensors"), "utf8")).toBe("qwen_3_4b.safetensors v1");
         const finished = f.downloads.filter((p) => p.state === "done");

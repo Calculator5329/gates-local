@@ -12,6 +12,7 @@ import { cellKey, DISK_SYNC, isFull, openStore, readWhole, StoreError, writeWhol
 export interface PackagesDeps extends Pick<StoreDeps, "fetch" | "compile" | "waits" | "sync" | "log"> {
   dir: string;
   pinsFile?: string;
+  admit?(): void;
   platform?: NodeJS.Platform;
   free?: (dir: string) => Promise<number>;
 }
@@ -94,6 +95,7 @@ export function createPackages(deps: PackagesDeps) {
         "packages.set": refuse,
         "packages.retry": refuse,
       } satisfies Partial<Handlers>,
+      installing: () => false,
       stamp: revisions.stamp,
       onChange: (_listener: (value: PackagesStatus) => void) => () => {},
       mounts: (): ShelfMounts | undefined => undefined,
@@ -296,6 +298,7 @@ export function createPackages(deps: PackagesDeps) {
     const cell = cellOf(ref);
     const key = cellKey(cell);
     if (on) {
+      deps.admit?.();
       const added = !wanted.has(key);
       wanted.add(key);
       try { saveWanted(); } catch (error) {
@@ -353,6 +356,7 @@ export function createPackages(deps: PackagesDeps) {
       "packages.status": (_params, ctx) => { const value = current; ctx?.capture?.([revisions.stamp(value)]); return value; },
       "packages.set": async ({ shelf, language, on }, ctx) => { const value = await set({ shelf, language }, on); ctx?.capture?.([revisions.stamp(value)]); return value; },
       "packages.retry": (ref, ctx) => {
+        deps.admit?.();
         const cell = cellOf(ref);
         if (wanted.has(cellKey(cell)) && !store.complete(cell)) start(cell);
         const value = current;
@@ -360,6 +364,7 @@ export function createPackages(deps: PackagesDeps) {
         return value;
       },
     } satisfies Partial<Handlers>,
+    installing: () => jobs.size > 0,
     stamp: revisions.stamp,
     onChange(listener: (value: PackagesStatus) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     mounts,

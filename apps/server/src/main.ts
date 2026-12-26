@@ -176,6 +176,7 @@ export async function main(options: { imports?: Omit<ImportsDeps, "sources"> } =
       },
       ...(modelRegistry === undefined ? {} : { modelRegistry }),
       runtime: {
+        updating: admission.installing,
         ...(pinned ? { externalBaseUrl: pinned.origin, appPort: Number(pinned.port || 80) } : {}),
         ...(discoverOnly ? { allowInstall: false, allowStart: false } : {}),
         ...(binary === "none" ? { searchBinary: false } : {}),
@@ -214,6 +215,7 @@ export async function main(options: { imports?: Omit<ImportsDeps, "sources"> } =
   imageModule = image;
   services.bindEngine(image);
   imageSetup = createImageSetup({
+    admit: admission.admit,
     appDataDir: dataDir, own, image,
     engine: (gpuName) => {
       if (engineTest === undefined && !offered) return process.arch === "x64" && (process.platform === "win32" || process.platform === "linux") ? "later" : undefined;
@@ -237,6 +239,7 @@ export async function main(options: { imports?: Omit<ImportsDeps, "sources"> } =
   let packages: Packages;
   try {
     packages = createPackages({
+      admit: admission.admit,
       dir: path.join(dataDir, "packages"), compile: sandboxCompile, log: (line) => log(line),
       ...(packagesOrigin ? { fetch: fetchFrom(packagesOrigin) } : {}),
     });
@@ -246,6 +249,10 @@ export async function main(options: { imports?: Omit<ImportsDeps, "sources"> } =
     turns: app.activeTurns(),
     downloads: services.pulls.pending().map((p) => p.name),
     imageJobs: image.activeJobs?.() ?? 0,
+    imageSetup: imageSetup.running(),
+    imageDownload: image.downloading?.() ?? false,
+    ollama: runtime.status().state === "installing",
+    packages: packages.installing(),
   });
   const uninterruptible = () => [...imports.activity(), ...libraryImports.activity()];
   const update = chooseUpdateModule(process.env, {

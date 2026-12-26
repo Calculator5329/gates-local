@@ -211,7 +211,7 @@ export function createHandlers({
     },
 
     "runtime.status": () => runtime.status(),
-    "runtime.retry": () => runtime.ensure(),
+    "runtime.retry": () => { deps.admit?.(); return runtime.ensure(); },
     "runtime.discover": () => runtime.lookIfDown(),
 
     "fit.table": () => fitTable.get(),

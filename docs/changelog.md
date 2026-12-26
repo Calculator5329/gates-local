@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: restart warnings for downloads and setup
+
+- Restart to update could interrupt picture setup, a picture model download, Ollama installation or a package installation without warning. The confirmation now names that work and explains how to resume a chat model download with Retry. Once a restart is approved, the app blocks new installs.
+
 ## 2026-12-25: finding a model from a folder and refreshing speeds
 
 - A folder’s newest model could be behind Show more. The picker now puts its most recently modified chat model just after the selected one.

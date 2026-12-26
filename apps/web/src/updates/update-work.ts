@@ -20,7 +20,8 @@ export function workLines(work: readonly string[] | undefined): string[] {
     const n = Number(/^\d+/.exec(w)?.[0]);
     if (/^\d+ running repl/.test(w)) return n === 1 ? "1 reply stops. Its text is kept." : `${n} replies stop. Their text is kept.`;
     const download = /^model download: (.+)$/.exec(w);
-    if (download) return `Download of ${download[1]} stops. It resumes.`;
+    if (download) return `Download of ${download[1]} stops. Use Retry to resume it.`;
+    if (w.startsWith("installation: ")) return `${w.slice("installation: ".length)} stops.`;
     if (/^\d+ image generation job/.test(w)) return n === 1 ? "1 image job stops." : `${n} image jobs stop.`;
     if (/^\d+ queued messages? in this window$/.test(w)) return n === 1 ? "1 queued message waits for Send now." : `${n} queued messages wait for Send now.`;
     if (/^\d+ unsent drafts? in this window$/.test(w)) return `${count(n, "unsent draft is", "unsent drafts are")} kept.`;

@@ -4,10 +4,15 @@ import { describe, expect, it } from "vitest";
 import { workLines } from "./update-work.ts";
 
 describe("the confirm's lines", () => {
+  it("warns about interruptible installations without calling them blockers", () => {
+    expect(workLines(["installation: Picture setup", "installation: Package installation"])).toEqual([
+      "Picture setup stops.", "Package installation stops.",
+    ]);
+  });
   it("say what stops and what happens to it, once, only for the work that runs", () => {
     expect(workLines(["1 running reply (including other windows)", "model download: qwen3:14b", "2 image generation jobs (queued or running)", "3 queued messages in this window", "1 unsent draft in this window", "Import: notes.zip"])).toEqual([
       "1 reply stops. Its text is kept.",
-      "Download of qwen3:14b stops. It resumes.",
+      "Download of qwen3:14b stops. Use Retry to resume it.",
       "2 image jobs stop.",
       "3 queued messages wait for Send now.",
       "1 unsent draft is kept.",

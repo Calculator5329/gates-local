@@ -116,6 +116,12 @@ describe("Set up images on Linux: the build follows the card", () => {
     } finally { removeDir(appDataDir); }
   });
 
+  it("refuses picture setup while an update is starting", async () => {
+    const ran: string[] = [];
+    const at = fixture(8 * GIB, fakeBuild("1.0.0", 3000, ran), { admit: () => { throw new Error("Updating"); } });
+    await expect(at.setup.run()).rejects.toThrow("Updating");
+    expect(ran).toEqual([]);
+  });
   it("two setups at once start one build, and both callers get its outcome", async () => {
     const ran: string[] = [];
     let readCard!: () => void;
@@ -126,11 +132,14 @@ describe("Set up images on Linux: the build follows the card", () => {
     // two windows' clicks, both before the first one's read of the card resolves
     const first = at.setup.run();
     const second = at.setup.run();
+    const busy = at.setup.running();
     readCard();
     const both = await Promise.all([first, second]);
     expect(both[0]).toEqual(both[1]);
     expect(both[0]).toEqual({ started: true });
     expect(await settled(at.setup)).toMatchObject({ progress: { step: "done" } });
+    expect(busy).toBe(true);
+    expect(at.setup.running()).toBe(false);
     expect(builds).toBe(1);
     expect(at.devices).toEqual(["gpu"]);
     // a refusal is the same for both too, and the next click is free to try again

@@ -2094,8 +2094,10 @@ describe("runtime.retry (W-06)", () => {
     const store = openThreadStore(path.join(cacheTmp(), "threads.sqlite"));
     cleanups.push(() => store.close());
     let ensured = 0;
+    let updating = false;
     const app = createApp({
       store,
+      admit: () => { if (updating) throw new Error("Updating"); },
       // a stub: the real runtime's ensure() may start Ollama, which these tests never do
       runtime: {
         status: () => ({ state: "wrong-service", owner: "none", baseUrl: "http://127.0.0.1:1", detail: "nginx" }),
@@ -2110,6 +2112,8 @@ describe("runtime.retry (W-06)", () => {
     cleanups.push(() => app.shutdown());
     expect((await app.handlers["runtime.status"]({}, { clientId: 1 })).state).toBe("wrong-service");
     expect(await app.handlers["runtime.retry"]?.({}, { clientId: 1 })).toMatchObject({ state: "ready" });
+    updating = true;
+    await expect(async () => app.handlers["runtime.retry"]?.({}, { clientId: 1 })).rejects.toThrow("Updating");
     expect(ensured).toBe(1);
   });
 });

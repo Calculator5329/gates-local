@@ -47,7 +47,7 @@ const OFFERED: UpdateStatus = {
 };
 const MOVED: UpdateStatus = { ...OFFERED, approval: "approval-2", activity: ["1 running reply", "model download: alpha:7b"] };
 const REPLY = "1 reply stops. Its text is kept.";
-const DOWNLOAD = "Download of alpha:7b stops. It resumes.";
+const DOWNLOAD = "Download of alpha:7b stops. Use Retry to resume it.";
 
 const matches = (el: FakeElement, selector: string) => {
   const [outer, inner] = selector.split(" ");
