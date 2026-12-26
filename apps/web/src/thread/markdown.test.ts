@@ -217,6 +217,20 @@ it("a table's cells carry their column's plain name, and under 420 px each row s
 });
 
 describe("what a reply's markdown draws", () => {
+  it("a long fence keeps the shorter example inside, and tilde fences are code too", () => {
+    const code = "```js\nhello\n```";
+    const out = html("````markdown\n" + code + "\n````\n~~~python\nprint(1)\n~~~");
+    expect(out.match(/<pre/g)).toHaveLength(2);
+    expect(out).toContain(code);
+    expect(out).toContain('class="cb-lang">python</span>');
+    expect(pageBlocks("````md\n```html\n" + DOC + "\n```\n````")).toEqual([]);
+    for (const fence of ["~~~~", "````"]) {
+      const block = fence + "html\n" + DOC + "\n" + fence;
+      expect(pageBlocks(block)).toEqual([{ start: 0, end: block.length, code: DOC, closed: true }]);
+      expect(rendererPages(block)).toEqual([{ code: DOC, closed: true }]);
+    }
+  });
+
   it("table columns keep escaped pipes and pipes in code, with short alignment rules", () => {
     const out = html("| Name | Amount | Note |\n|:-|-:|:-:|\n| A \\| B | $12.50 | `a|b` code |");
     expect(out).toContain("<span>A | B</span>");

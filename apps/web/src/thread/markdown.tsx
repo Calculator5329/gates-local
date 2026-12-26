@@ -1,7 +1,7 @@
 import { type ReactNode, memo, useCallback, useRef, useState } from "react";
 import { useCopy } from "../lib/ui/copy.ts";
 import { observeBox } from "../lib/ui/kit/events.ts";
-import { isPageDoc, linkKey, mayBePage } from "@gates-local/contracts";
+import { CODE_FENCE as FENCE, isPageDoc, linkKey, mayBePage, readFence as fenceAt } from "@gates-local/contracts";
 import { Icon } from "../lib/ui/icons.tsx";
 import { PageChip, WritingChip } from "../pages/PageChip.tsx";
 import { INLINE_MAX, InlineHtml, InlineWriting } from "../pages/InlineHtml.tsx";
@@ -40,7 +40,6 @@ function cells(line: string): string[] {
 
 const isRule = (line: string) => line.includes("|") && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(line);
 
-const FENCE = /^\s*```/;
 const MARK = /^(\s*)([-*+]|\d+[.)])(\s+)(.*)$/;
 const blank = (line: string | undefined) => (line ?? "").trim() === "";
 const indentOf = (line: string) => line.length - line.trimStart().length;
@@ -48,19 +47,6 @@ const indentOf = (line: string) => line.length - line.trimStart().length;
 interface Span {
   readonly end: number;
   readonly closed: boolean;
-}
-
-// why: a fence runs to its closing fence or, while it is still being written, to the end
-function fenceAt(lines: readonly string[], at: number): Span & { lang: string; text: string } {
-  const lang = /^\s*```\s*([\w+#.-]*)/.exec(lines[at] ?? "")?.[1] ?? "";
-  const body: string[] = [];
-  let i = at + 1;
-  while (i < lines.length && !FENCE.test(lines[i] ?? "")) {
-    if (i === lines.length - 1 && lines[i] === "") break;
-    body.push(lines[i++] ?? "");
-  }
-  const closed = i < lines.length && FENCE.test(lines[i] ?? "");
-  return { lang, text: body.join("\n"), closed, end: i + 1 };
 }
 
 const MATH_LINES = 60;

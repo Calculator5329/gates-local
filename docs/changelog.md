@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: examples inside code stay together
+
+- A code sample containing a shorter fenced example could break into separate boxes. Tildes showed up as text. Chat, saved pages and the list of earlier pages now use the same rule for finding the end of each block.
+
 ## 2026-12-25: table cells keep their text
 
 - A pipe in code or an escaped pipe could split a cell and push the last column out of a reply. Both stay inside their cell. Short separator lines work too, and a column can ask for prices to line up on the right.
