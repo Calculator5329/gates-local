@@ -106,6 +106,9 @@ it("a refused file's chip has its own look, an alert where a good one has a clip
   expect(chip.classList).toContain("refused");
   expect(all((el) => el.tagName === "use", chip).map((u) => u.getAttribute("href"))).toEqual(["#i-alert"]);
   expect(scrolled).toEqual(["ledger.bin"]);
+  showRefused(nextChat());
+  showRefused(id);
+  expect(scrolled, "revisiting the chat leaves the strip alone").toEqual(["ledger.bin"]);
 });
 
 it("the reason reaches the keyboard and screen readers as the description of both the chip's buttons, through a hidden line", () => {
