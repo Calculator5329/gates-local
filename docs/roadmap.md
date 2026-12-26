@@ -58,6 +58,7 @@ never shows a whisper stop, start or restart.
 - [ ] <!-- workspace:id=work:7a129976-2068-5ded-a20b-1707d73e9fa3 --> A drawn page whose script or stylesheet was blocked says so instead of showing a blank box (seen: a chart page that loads its library from the web).
       *Accept:* a drawn page that asks for an outside script shows one line naming what was blocked.
 - [ ] <!-- workspace:id=work:235b7c58-c5cf-5ab0-a023-da819a7092cf --> The model is told which files are already in the chat's folder, and the thread shows the folder when it holds something. Seen: with a script and its failing test in the folder, one model asked for the code 3 of 3 times.
+      *In progress 2026-12-25:* Added a bounded file list to the prompt. The folder button and browser check remain open.
       *Accept:* a test where the first request of a chat with two files in its folder names them to the model; a browser step sees the folder mark.
 - [ ] <!-- workspace:id=work:d23ec53a-80d4-5021-beea-a1a80a1c730c --> A reply never shows a `file:///workspace/...` link; a path the model writes for a file in the chat's folder becomes that file's card or plain text.
       *Accept:* a render test with such a link in the reply text.
@@ -161,6 +162,7 @@ never shows a whisper stop, start or restart.
       *Accept:* a repeatable journey that stops the server mid-reply ten times and keeps the streamed words every time.
       *Partly done 2026-12-25:* one cause is fixed: a second try deleted the first try's words before it had any. Left: the journey that stops the server ten times.
 - [ ] <!-- workspace:id=work:7138bd00-d28c-5334-bef0-0a5e33bde988 --> File and tool text reaches the model marked as data, not instructions. Waits on a decision.
+      *In progress 2026-12-25:* Added one reminder to the system prompt in both tool modes. A real model still needs to quote the planted text.
       *Accept:* a planted instruction in a Library file is quoted back, not followed, by the small test model.
 - [ ] <!-- workspace:id=work:1f81e0f5-ddc2-5076-861b-48d9b260f562 --> Fit tooltips are one line, and programs holding under 0.1 GB are not listed. Walk it on a quiet card first.
       *Accept:* a screenshot of the fit tip on a quiet card.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: a follow-up can name files made earlier in the chat
+
+- A model could ask for code already in the chat folder because earlier tool steps were missing from its prompt. It now gets up to 20 quoted names with sizes when there is room. Attached files already in the Library stay out of that list.
+- Both kinds of tool request tell the model to treat file names, file contents and tool results as data. We still need a real model run to see how it responds.
+
 ## 2026-12-25: JSON replies start appearing sooner
 
 - Replies that started with an arguments list could sit blank while the app waited to see whether the text was a tool call. An array, number or null rules a call out as soon as that value starts.
