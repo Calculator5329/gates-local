@@ -1,5 +1,13 @@
 # Decisions
 
+## 2026-12-25 · Several NVIDIA cards
+
+The Settings chat panel uses the fit table's combined total and free memory
+when chat can span cards. The process list covers them all. Picture setup
+and the setup probe use the largest card, with ties going to the first one
+reported, just like the free-memory check before a picture. The machine
+report applies chat's margin on each card and checks picture tiers on one.
+
 ## 2026-12-25 · Keeping the requested look when a picture is too big
 
 Someone who chose Pixel art or Characters gets a smaller suggestion only

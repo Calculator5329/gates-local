@@ -3,7 +3,15 @@
 // catalog entry's own estimate.
 import { expect, it } from "vitest";
 import type { FitTable } from "@gates-local/contracts";
-import { cardLine, phaseOf, rowOf } from "./fit-table.ts";
+import { cardLine, chatMemory, phaseOf, rowOf } from "./fit-table.ts";
+
+it("shows the whole chat pool in Settings without lending a second card to pictures", () => {
+  const gpu = { vendor: "nvidia", name: "RTX 4080", totalBytes: 16, freeBytes: 12, measuredAt: 1, systemMemoryAvailableBytes: 0, occupants: [] } as const;
+  expect(chatMemory(gpu, { kind: "gpu", totalBytes: 18, freeBytes: 13, usableBytes: 12, gpuCount: 2 }))
+    .toEqual({ ...gpu, name: "2 GPUs", totalBytes: 18, freeBytes: 13 });
+  expect(chatMemory(gpu, { kind: "gpu", totalBytes: 16, freeBytes: 10, usableBytes: 9 })).toBe(gpu);
+  expect(gpu.totalBytes).toBe(16);
+});
 
 const row = (model: string, numCtx: number, verdict: "fits" | "spills" | "refuse") =>
   ({ model, numCtx, verdict, needVramBytes: 1, freeVramBytes: 2, spillRamBytes: 0, source: "estimate", stops: [] }) as const;

@@ -1,4 +1,4 @@
-import type { FitMemory, FitReport, FitRow, FitTable, GpuOccupant } from "@gates-local/contracts";
+import type { FitMemory, FitReport, FitRow, FitTable, GpuOccupant, GpuStatus } from "@gates-local/contracts";
 import { cardGb, ctxFor } from "../lib/words/format.ts";
 
 export interface SlowNow {
@@ -62,6 +62,12 @@ export const stopsChat = (fit: TableFit | undefined): boolean => (fit?.stops.len
 export const refusedNow = (fit: TableFit | undefined): boolean => fit !== undefined && fit.verdict === "refuse" && !stopsChat(fit);
 
 export const canPick = (fit: TableFit | undefined): boolean => fit !== undefined && (fit.verdict !== "refuse" || stopsChat(fit));
+
+// why: the status describes the card that pictures use. Chat can span several cards.
+export function chatMemory(gpu: GpuStatus, memory: FitMemory | undefined): GpuStatus {
+  if (gpu.vendor !== "nvidia" || memory?.kind !== "gpu" || !memory.gpuCount || memory.gpuCount < 2 || memory.totalBytes === undefined) return gpu;
+  return { ...gpu, name: `${memory.gpuCount} GPUs`, totalBytes: memory.totalBytes, freeBytes: memory.freeBytes };
+}
 
 export function cardLine(m: FitMemory, whole: number | undefined): string {
   if (m.kind === "cpu") return "Runs in system memory";

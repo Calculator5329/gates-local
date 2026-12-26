@@ -36,14 +36,19 @@ export interface GpuStatusDeps {
 const isPython = (processName: string) => /python|comfy/i.test(processBasename(processName));
 
 function parseStatusTotals(text: string): { name: string; totalBytes: number; usedBytes: number; freeBytes: number } {
+  let largest: { name: string; totalBytes: number; freeBytes: number } | undefined;
+  let usedBytes = 0;
   for (const line of text.split(/\r?\n/)) {
     const parts = line.split(",").map((p) => p.trim());
     if (parts.length < 4) continue;
     const [total, used, free] = parts.slice(-3).map((p) => (/^\d+(\.\d+)?$/.test(p) ? Math.round(Number(p) * MIB) : undefined));
     if (total === undefined || used === undefined || free === undefined) continue;
-    return { name: parts.slice(0, -3).join(","), totalBytes: total, usedBytes: used, freeBytes: free };
+    // why: ComfyUI needs one card. The process list and chat fit cover every card.
+    usedBytes += used;
+    if (!largest || total > largest.totalBytes) largest = { name: parts.slice(0, -3).join(","), totalBytes: total, freeBytes: free };
   }
-  throw new FitError("gpu-unreadable", "nvidia-smi printed no GPU memory line");
+  if (!largest) throw new FitError("gpu-unreadable", "nvidia-smi printed no GPU memory line");
+  return { ...largest, usedBytes };
 }
 
 async function procMemAvailable(deps: GpuStatusDeps): Promise<number | undefined> {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: more than one NVIDIA card
+
+- A small display card listed first could hide picture setups. The machine report could also offer setups too big for any one card. Pictures now use the largest card. The Settings chat panel shows the combined memory and GPU count, and the machine report keeps a margin on each card.
+
 ## 2026-12-25: keeping a picture’s model and look
 
 - A picture that fit could fail if ComfyUI found a larger model during startup. The app now keeps the fitted setup while its files are available. If a named look is too big, smaller suggestions keep the same look. The refusal also counts just this app’s loaded chat models.

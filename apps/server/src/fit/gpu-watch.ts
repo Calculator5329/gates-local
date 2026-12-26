@@ -26,6 +26,7 @@ const key = (o: GpuStatus["occupants"][number]) => `${o.kind}\0${o.label}`;
 export function gpuChanged(prev: GpuStatus | undefined, next: GpuStatus, thresholdBytes = GPU_CHANGE_BYTES): boolean {
   if (prev === undefined) return true;
   if (prev.vendor !== next.vendor || prev.detail !== next.detail) return true;
+  if (prev.name !== next.name || prev.totalBytes !== next.totalBytes) return true;
   if (Math.abs((prev.freeBytes ?? 0) - (next.freeBytes ?? 0)) > thresholdBytes) return true;
   if (prev.occupants.length !== next.occupants.length) return true;
   const before = new Map(prev.occupants.map((o) => [key(o), o]));

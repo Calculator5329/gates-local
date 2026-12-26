@@ -19,6 +19,11 @@ afterEach(() => {
 });
 
 describe("gpuChanged", () => {
+  it("refreshes on a different card with the same free memory", () => {
+    expect(gpuChanged(status(9000), { ...status(9000), totalBytes: 24000 * MIB })).toBe(true);
+    expect(gpuChanged(status(9000), { ...status(9000), name: "RTX 4080" })).toBe(true);
+  });
+
   it("ignores moves of 64 MiB or less and catches larger ones", () => {
     expect(gpuChanged(status(9000), status(9064))).toBe(false);
     expect(gpuChanged(status(9000), status(9065))).toBe(true);

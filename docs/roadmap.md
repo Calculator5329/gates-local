@@ -634,7 +634,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* a default may step down to a fitting context while an explicit size retains its choice and truthful refusal.
 - [ ] <!-- workspace:id=work:df33005b-e223-558e-a587-00377eb43b07 --> Missing model context metadata is published as a 4k maximum by `runtime/models.ts`, so the picker/fit panel calls it the model's actual limit.
       *Accept:* absent metadata is labelled unknown or conservative, and a reported maximum remains authoritative.
-- [ ] <!-- workspace:id=work:e942de90-b6a2-5aa3-94b1-266259c70f5e --> `parseGpuTotals` and GPU status use only the first NVIDIA card; a multi-card machine can receive advice for the wrong memory pool.
+- [x] <!-- workspace:id=work:e942de90-b6a2-5aa3-94b1-266259c70f5e --> `parseGpuTotals` and GPU status use only the first NVIDIA card; a multi-card machine can receive advice for the wrong memory pool.
       *Accept:* two-card fixtures and a real check agree on which card Ollama uses and whose occupants are counted.
 - [x] <!-- workspace:id=work:7560b1d6-d0aa-572f-a938-b25ca0e59a8c --> CPU-only fit does not credit RAM another loaded model would release (`fitWithReadings`, `planLoad`). Closed 2026-12-25, already done (4ac2a722): memory another loaded model holds no longer refuses a load on the processor.
       *Accept:* measure available memory with a resident CPU model before adding reclaim credit, avoiding mmap double counting.

@@ -215,6 +215,15 @@ const broken: NvidiaSmiRunner = async () => {
 };
 
 describe("reading the GPU", () => {
+  it("reports combined chat memory but checks picture tiers on one card", async () => {
+    const gpu = await readGpuReading(smi("Display\nRenderer\n", "2048, 0, 2048\n4096, 0, 4096\n"));
+    expect(gpu).toMatchObject({ name: "2 GPUs", totalBytes: 6 * GIB, freeBytes: 6 * GIB });
+    const advice = advise(machine(gpu));
+    expect(advice.text).toEqual(advise(machine(nvidia(6))).text);
+    expect(advice.image).toEqual(advise(machine(nvidia(4))).image);
+    expect(advice.image).not.toEqual(advise(machine(nvidia(6))).image);
+  });
+
   it("reads the name and memory from nvidia-smi", async () => {
     await expect(readGpuReading(smi("Example GPU\n", "16376, 1000, 15376\n"))).resolves.toEqual({
       kind: "nvidia",

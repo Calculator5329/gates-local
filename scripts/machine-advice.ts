@@ -4,7 +4,7 @@
 import type { CatalogEntry, SetupDownload, SetupPlan, SetupProbe } from "@gates-local/contracts";
 import { decideFit, estimateBeforeDownload, preDownloadNeed } from "../apps/server/src/fit/fit.ts";
 import { defaultNvidiaSmi, readGpu } from "../apps/server/src/fit/gpu.ts";
-import type { NvidiaSmiRunner } from "../apps/server/src/fit/types.ts";
+import type { GpuCard, NvidiaSmiRunner } from "../apps/server/src/fit/types.ts";
 import { cardBytes, judgeRow, NO_GPU, presetFiles, PRESETS, tiersFor, type ComfyLists } from "../apps/server/src/image/presets.ts";
 import { markRecommended } from "../apps/server/src/runtime/catalog.ts";
 import { canonicalTag, curated, curatedModels } from "../apps/server/src/runtime/recommended.ts";
@@ -13,7 +13,7 @@ import { defaultSettings } from "../apps/server/src/settings/store.ts";
 
 const GPU_NAME_ARGS = ["--query-gpu=name", "--format=csv,noheader"] as const;
 
-export type GpuReading = { kind: "nvidia"; name?: string; totalBytes: number; freeBytes: number } | { kind: "none" } | { kind: "unreadable"; reason: string };
+export type GpuReading = { kind: "nvidia"; name?: string; totalBytes: number; freeBytes: number; cards?: readonly GpuCard[] } | { kind: "none" } | { kind: "unreadable"; reason: string };
 
 export interface MachineReadings {
   os: string;
@@ -48,6 +48,8 @@ const download = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 /** Judged as the app judges: against the GPU's memory and the system memory the machine has, by its tier. */
 function catalog(machine: MachineReadings, numCtx: number): CatalogEntry[] {
   const gpuTotalBytes = machine.gpu.kind === "nvidia" ? machine.gpu.totalBytes : 0;
+  const cards = machine.gpu.kind === "nvidia" ? machine.gpu.cards : undefined;
+  const gpuCount = cards?.length ?? (gpuTotalBytes > 0 ? 1 : 0);
   const entries = curatedModels().filter((c) => c.pullable).map((c) => ({
     name: c.name,
     label: c.label,
@@ -59,11 +61,11 @@ function catalog(machine: MachineReadings, numCtx: number): CatalogEntry[] {
       model: c.name,
       numCtx,
       downloadBytes: c.downloadBytes,
-      gpu: { gpuCount: gpuTotalBytes > 0 ? 1 : 0, freeBytes: gpuTotalBytes, totalBytes: gpuTotalBytes, measuredAt: machine.measuredAt },
+      gpu: { gpuCount, ...(cards && { cards }), freeBytes: gpuTotalBytes, totalBytes: gpuTotalBytes, measuredAt: machine.measuredAt },
       memTotalBytes: machine.ramTotalBytes,
     }),
   }));
-  const tier = tierFor({ gpuCount: machine.gpu.kind === "nvidia" ? 1 : 0, gpuTotalBytes, systemTotalBytes: machine.ramTotalBytes });
+  const tier = tierFor({ gpuCount, gpuTotalBytes, systemTotalBytes: machine.ramTotalBytes });
   return markRecommended(entries, numCtx, tier);
 }
 
@@ -91,15 +93,16 @@ function textAdvice(machine: MachineReadings, entries: readonly CatalogEntry[]):
 function imageAdvice(gpu: GpuReading): ImageAdvice {
   if (gpu.kind === "none") return { use: false, why: `Found no GPU the app can read (it reads GPU memory with nvidia-smi, so NVIDIA only). ${NO_GPU}` };
   if (gpu.kind === "unreadable") return { use: false, why: gpu.reason };
-  const rows = tiersFor(cardBytes(gpu.totalBytes));
-  if (rows.length === 0) return { use: false, why: `This GPU has ${memory(gpu.totalBytes)} of memory. ${NO_GPU}` };
+  const card = gpu.cards?.[0] ?? gpu;
+  const rows = tiersFor(cardBytes(card.totalBytes));
+  if (rows.length === 0) return { use: false, why: `This GPU has ${memory(card.totalBytes)} of memory. ${NO_GPU}` };
   const presets = rows.map((r) => ({ tier: r.tier, preset: PRESETS.find((p) => p.id === r.preset)! }));
   const setups = presets.map(({ tier, preset }) => ({ tier, name: preset.name, files: presetFiles(preset) }));
   const sizes = new Map(presets.flatMap(({ preset }) => presetFiles(preset).map((f) => [f, preset.sources?.[f]?.bytes ?? 0] as const)));
   const base = { use: true as const, setups, downloadBytes: [...sizes.values()].reduce((a, b) => a + b, 0) };
   // what other programs hold never changes the tier (owner ruling 2026-11-13): it is said, as information, when the card's setups would not all fit in it now
-  if (tiersFor(gpu.freeBytes).map((r) => r.preset).join() === rows.map((r) => r.preset).join()) return base;
-  return { ...base, note: `${memory(gpu.freeBytes)} is free on the GPU right now; other programs hold the rest.` };
+  if (tiersFor(card.freeBytes).map((r) => r.preset).join() === rows.map((r) => r.preset).join()) return base;
+  return { ...base, note: `${memory(card.freeBytes)} is free on the GPU right now; other programs hold the rest.` };
 }
 
 interface SetupOptions {
@@ -180,6 +183,7 @@ export async function readGpuReading(run: NvidiaSmiRunner = defaultNvidiaSmi): P
   try {
     const gpu = await readGpu(run);
     if (gpu.gpuCount === 0) return { kind: "none" };
+    if (gpu.cards) return { kind: "nvidia", name: `${gpu.gpuCount} GPUs`, totalBytes: gpu.totalBytes, freeBytes: gpu.freeBytes, cards: gpu.cards };
     const name = await run(GPU_NAME_ARGS).then((t) => t.split(/\r?\n/)[0]?.trim(), () => undefined);
     return { kind: "nvidia", ...(name ? { name } : {}), totalBytes: gpu.totalBytes, freeBytes: gpu.freeBytes };
   } catch (e) {

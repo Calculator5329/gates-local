@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { FitReport, GpuOccupant, GpuStatus } from "@gates-local/contracts";
 import { NO_GPU_TEXT, type SlowReason, type Verdict, aGpu, cardGb, decodeSpeed, describeModel, gb, holderName, k, needHow, noGpu, slowReason, verdictOf } from "../lib/words/format.ts";
 import { Icon } from "../lib/ui/icons.tsx";
-import { cardFit, fitFor } from "./fit-table.ts";
+import { cardFit, chatMemory, fitFor } from "./fit-table.ts";
 import { tpsText } from "../models/model-speed.tsx";
 import { measureOf } from "../measure/measures.ts";
 import { NA, type State, chatReady, setState, useStore } from "../lib/store/store.ts";
@@ -227,9 +227,15 @@ function FitLine({ r, size, slow }: { r: FitReport; size: number; slow: SlowReas
   );
 }
 
+function useChatGpu() {
+  const gpu = useStore(s => s.gpu);
+  const memory = useStore(s => s.fitTable?.memory);
+  return gpu === undefined || gpu === NA ? gpu : chatMemory(gpu, memory);
+}
+
 function useFitModel(model: string) {
   const numCtx = useStore((s) => s.numCtx);
-  const gpuRaw = useStore((s) => s.gpu);
+  const gpuRaw = useChatGpu();
   const catalog = useStore((s) => (s.catalog === NA ? undefined : s.catalog));
   const load = useStore((s) => s.loads[model]);
   const max = useStore((s) => s.models?.find((m) => m.name === model)?.maxContext);
@@ -281,7 +287,7 @@ export function GpuMemory() {
   const chat = useStore((s) => s.model);
   const shown = useStore((s) => s.fitPanel.model);
   const catalog = useStore((s) => (s.catalog === NA ? undefined : s.catalog));
-  const gpuRaw = useStore((s) => s.gpu);
+  const gpuRaw = useChatGpu();
   const model = shown ?? chat;
   const head = gpuHead(gpuRaw === NA ? undefined : gpuRaw);
   const action =

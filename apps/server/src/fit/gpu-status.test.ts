@@ -20,6 +20,13 @@ const linux = (over: Partial<GpuStatusDeps> = {}): GpuStatusDeps => ({
 });
 
 describe("gpu.status occupants", () => {
+  it.each([false, true])("checks pictures against the largest card and accounts for processes across both (reversed %s)", async reversed => {
+    const cards = ["NVIDIA GeForce GT 1030, 2048, 500, 1548", "NVIDIA GeForce RTX 4080, 16384, 3000, 13384"];
+    const status = await readGpuStatus(linux({ runNvidiaSmi: smi("", (reversed ? cards.toReversed() : cards).join("\n")) }));
+    expect(status).toMatchObject({ name: "RTX 4080", totalBytes: 16384 * MIB, freeBytes: 13384 * MIB });
+    expect(status.occupants).toMatchObject([{ kind: "unknown", bytes: 3500 * MIB }]);
+  });
+
   it("names whisper, the chat model, ComfyUI, other apps and the unattributed rest", async () => {
     const s = await readGpuStatus(
       linux({
