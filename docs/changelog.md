@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: a setup plan that checks free memory
+
+- The tier recommendation alone could choose a model that did not fit right now. `pnpm --silent setup:plan` checks the model and context against free memory, explains when to leave pictures off and totals the missing model files. Add `--no-images` for text only. The plan makes no changes.
+
 ## 2026-12-25: a read-only machine report for setup
 
 - Setup advice had no list of the models Ollama already had. `pnpm --silent setup:probe` now returns JSON with the CPU, memory, disk space, GPU occupants, local Ollama models and ComfyUI devices. It checks the default local ports without starting anything.

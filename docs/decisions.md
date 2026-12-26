@@ -1,5 +1,16 @@
 # Decisions
 
+## 2026-12-25 · Planning a setup from a live reading
+
+The JSON setup plan keeps the published tier for the computer's total memory.
+It checks the tier's choices against free memory with the same margins used
+for chat. It tries 16k context first, then 8k. On a CPU the plan turns
+thinking off. For pictures it checks the Fast setup against free GPU
+memory separately, since chat can unload before a picture. If the setup
+does not fit, the plan says why and leaves pictures off. The byte total
+covers model files, including every file the local engines could not verify.
+No files are fetched or installed by the plan.
+
 ## 2026-12-25 · After an installed update goes back
 
 **Default A, open to the owner.** If the installed app goes back to its old version, wait for a

@@ -1,7 +1,7 @@
 // pnpm machine-check: what this machine has and the best models it can run.
 // Reads only: nvidia-smi, system memory and free disk. It starts nothing,
 // downloads nothing and does not contact Ollama or ComfyUI. The advice is in
-// machine-advice.ts. Only setup:probe also asks the two local services for their lists.
+// machine-advice.ts. setup:probe and setup:plan also ask both local services for their lists.
 import type { GpuStatus, SetupProbe } from "@gates-local/contracts";
 import { COMFYUI_PORT, procListeningPids, readGpuStatus, systemdMainPid } from "../apps/server/src/fit/gpu-status.ts";
 import { httpGet } from "../apps/server/src/runtime/http.ts";
@@ -11,7 +11,8 @@ import { ComfyStats, decode, parseJson, TagsResponse } from "../apps/server/src/
 import { statfs } from "node:fs/promises";
 import os from "node:os";
 import { readMemAvailable } from "../apps/server/src/fit/gpu.ts";
-import { advise, formatReport, type MachineReadings, readGpuReading } from "./machine-advice.ts";
+import { comfyLists } from "../apps/server/src/image/presets.ts";
+import { advise, formatReport, setupPlan, type MachineReadings, readGpuReading } from "./machine-advice.ts";
 
 const OS_NAMES: Partial<Record<NodeJS.Platform, string>> = { linux: "Linux", win32: "Windows", darwin: "macOS" };
 
@@ -63,7 +64,15 @@ async function readSetup(): Promise<SetupProbe> {
   return setupProbe(gpu, os.totalmem(), disk.bavail * disk.bsize);
 }
 
-if (import.meta.main && process.argv.includes("--probe")) {
+if (import.meta.main && process.argv.includes("--plan")) {
+  const machine = await readSetup();
+  const images = !process.argv.includes("--no-images");
+  const info = images && machine.comfy ? await readLocal(`${machine.comfy.baseUrl}/object_info`) : null;
+  const files = info && typeof info === "object" && !Array.isArray(info) ? comfyLists(info as Record<string, unknown>) : undefined;
+  const plan = setupPlan(machine, { images, ...(files && { files }) });
+  console.log(JSON.stringify(plan));
+  if ("error" in plan) process.exitCode = 1;
+} else if (import.meta.main && process.argv.includes("--probe")) {
   console.log(JSON.stringify(await readSetup()));
 } else if (import.meta.main) {
   const [gpu, ramAvailableBytes, disk] = await Promise.all([readGpuReading(), readMemAvailable(), statfs(os.homedir())]);

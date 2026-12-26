@@ -3,12 +3,14 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { decodeResult } from "@gates-local/contracts";
+import { decodeResult, type SetupProbe } from "@gates-local/contracts";
 import { json, startFakeServer } from "../apps/server/src/fit/fake-http.ts";
 import { readGpuStatus } from "../apps/server/src/fit/gpu-status.ts";
+import { comfyLists } from "../apps/server/src/image/presets.ts";
+import { comfyInfo, KLEIN_FILES } from "../apps/server/test/comfy/info.ts";
 import { setupProbe } from "../scripts/machine-check.ts";
 import type { NvidiaSmiRunner } from "../apps/server/src/fit/types.ts";
-import { advise, formatReport, type GpuReading, type MachineReadings, readGpuReading } from "../scripts/machine-advice.ts";
+import { advise, setupPlan, formatReport, type GpuReading, type MachineReadings, readGpuReading } from "../scripts/machine-advice.ts";
 
 const GIB = 1024 ** 3;
 const KLEIN = { tier: "Fast", name: "FLUX.2 Klein 4B", files: ["flux-2-klein-4b-fp8.safetensors", "qwen_3_4b.safetensors", "flux2-vae.safetensors"] };
@@ -72,6 +74,60 @@ describe("the JSON setup probe", () => {
       expect(result).toMatchObject({ ollama: null, comfy: null });
       expect(server.requests.map(r => r.path).toSorted()).toEqual(["/", "/api/version", "/system_stats"]);
     } finally { await server.close(); }
+  });
+});
+
+function host(card: number, ram: number, free = card, available = ram - 2): SetupProbe {
+  const gpu = card ? { vendor: "nvidia" as const, totalBytes: card * GIB, freeBytes: free * GIB } : { vendor: "none" as const };
+  return {
+    os: { platform: "linux", arch: "x64", release: "6" }, cpu: { model: "Example", threads: 8 },
+    memory: { totalBytes: ram * GIB, availableBytes: available * GIB },
+    gpu: { ...gpu, occupants: [], systemMemoryAvailableBytes: available * GIB, measuredAt: 1 },
+    diskFreeBytes: 50 * GIB, probedAt: 1, ollama: null, comfy: null,
+  };
+}
+
+describe("the setup plan", () => {
+  it.each([
+    [16, 32, 13, "qwen3.5:9b", "flux2-klein-4b"],
+    [8, 16, 8, "qwen3.5:4b", "flux2-klein-4b"],
+    [0, 16, 0, "qwen3.5:4b", null],
+    [0, 8, 0, "qwen3.5:2b", null],
+  ] as const)("chooses within a %i GB card and %i GB of system memory", (card, ram, free, model, image) => {
+    const result = setupPlan(host(card, ram, free));
+    if ("error" in result) throw new Error(result.error);
+    expect(decodeResult("setup.plan", result).ok).toBe(true);
+    expect(result.text).toMatchObject({ model, numCtx: 16384, think: card > 0 });
+    expect(result.image).toMatchObject({ model: image, enabled: image !== null });
+    expect(result.downloads.map(d => d.what)).toEqual([model, ...(image ? KLEIN.files : [])]);
+    expect(result.downloads.every(d => d.bytes > 0 && d.source !== "" && !d.installed)).toBe(true);
+    expect(result.totalBytes).toBe(result.downloads.reduce((sum, d) => sum + d.bytes, 0));
+    expect(result.text.reason.length).toBeGreaterThan(10);
+    expect(result.image.reason.length).toBeGreaterThan(10);
+  });
+
+  it("counts only the files still missing and respects a request to skip images", () => {
+    const installed = { ...host(16, 32), ollama: { owner: "external" as const, baseUrl: "http://127.0.0.1:11434", version: "0.7", models: ["qwen3.5:9b"] } };
+    const files = comfyLists(comfyInfo({ ...KLEIN_FILES, vae: [] }));
+    const result = setupPlan(installed, { files });
+    if ("error" in result) throw new Error(result.error);
+    expect(result.downloads.filter(d => !d.installed).map(d => d.what)).toEqual(["flux2-vae.safetensors"]);
+    expect(result.totalBytes).toBe(result.downloads.find(d => d.what === "flux2-vae.safetensors")?.bytes);
+    expect(setupPlan(installed, { images: false })).toMatchObject({ image: { enabled: false, model: null }, totalBytes: 0 });
+  });
+
+  it("shortens context only if no pick fits at the default, and never suggests removing pictures from a text-only plan", () => {
+    expect(setupPlan(host(0, 8, 0, 5.7))).toMatchObject({ text: { model: "qwen3.5:2b", numCtx: 8192, think: false } });
+    const tight = setupPlan({ ...host(0, 8), diskFreeBytes: 1 });
+    expect(tight).toMatchObject({ error: expect.not.stringContaining("--no-images") });
+  });
+
+  it("leaves pictures out when the card is busy and refuses a plan that cannot fit", () => {
+    expect(setupPlan(host(16, 32, 1))).toMatchObject({ text: { model: "qwen3.5:9b" }, image: { enabled: false, model: null } });
+    expect(setupPlan(host(16, 32, 1, 1))).toMatchObject({ error: expect.stringContaining("memory") });
+    expect(setupPlan({ ...host(16, 32), diskFreeBytes: 1 })).toMatchObject({ error: expect.stringContaining("disk") });
+    const noCard = host(0, 16);
+    expect(setupPlan({ ...noCard, gpu: { ...noCard.gpu, vendor: "unreadable" } })).toMatchObject({ error: expect.stringContaining("GPU") });
   });
 });
 

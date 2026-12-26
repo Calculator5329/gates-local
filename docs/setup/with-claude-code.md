@@ -76,6 +76,15 @@ on port 8188 for its devices. It starts and downloads nothing. A null service
 means the probe could not verify it at that address. It may be stopped or
 listening elsewhere.
 
+Run `pnpm --silent setup:plan` to see the model names, context, file sizes
+and download sources in JSON. Add `--no-images` for text only. The plan
+uses the current free memory, tries the tier's choices at 16k before 8k,
+and counts only files it could not confirm as installed. When a service is
+offline, its files count toward the estimate. Check a running ComfyUI's
+list again if you have just added files. The total covers model files only.
+Add the engine sizes below separately. An error means no plan was made.
+Neither command installs a model or changes the app.
+
 ## 3. Make one plan and ask
 
 Show the person one list before downloading anything: each item, its size,

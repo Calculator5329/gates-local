@@ -1,13 +1,13 @@
 // What `pnpm machine-check` says about a machine, from readings passed in.
 // The text pick is the app's own Recommended rule (the catalog for a machine
 // with nothing installed yet), imported so the two cannot disagree. Reads only.
-import type { CatalogEntry } from "@gates-local/contracts";
-import { estimateBeforeDownload } from "../apps/server/src/fit/fit.ts";
+import type { CatalogEntry, SetupDownload, SetupPlan, SetupProbe } from "@gates-local/contracts";
+import { decideFit, estimateBeforeDownload, preDownloadNeed } from "../apps/server/src/fit/fit.ts";
 import { defaultNvidiaSmi, readGpu } from "../apps/server/src/fit/gpu.ts";
 import type { NvidiaSmiRunner } from "../apps/server/src/fit/types.ts";
-import { cardBytes, NO_GPU, presetFiles, PRESETS, tiersFor } from "../apps/server/src/image/presets.ts";
+import { cardBytes, judgeRow, NO_GPU, presetFiles, PRESETS, tiersFor, type ComfyLists } from "../apps/server/src/image/presets.ts";
 import { markRecommended } from "../apps/server/src/runtime/catalog.ts";
-import { curatedModels } from "../apps/server/src/runtime/recommended.ts";
+import { canonicalTag, curated, curatedModels } from "../apps/server/src/runtime/recommended.ts";
 import { tierFor } from "../apps/server/src/runtime/tiers.ts";
 import { defaultSettings } from "../apps/server/src/settings/store.ts";
 
@@ -100,6 +100,68 @@ function imageAdvice(gpu: GpuReading): ImageAdvice {
   // what other programs hold never changes the tier (owner ruling 2026-11-13): it is said, as information, when the card's setups would not all fit in it now
   if (tiersFor(gpu.freeBytes).map((r) => r.preset).join() === rows.map((r) => r.preset).join()) return base;
   return { ...base, note: `${memory(gpu.freeBytes)} is free on the GPU right now; other programs hold the rest.` };
+}
+
+interface SetupOptions {
+  images?: boolean;
+  files?: ComfyLists;
+}
+
+const skip = (reason: string) => ({ image: { tier: null, model: null, enabled: false, reason }, downloads: [] });
+
+function picturePlan(gpu: SetupProbe["gpu"], options: SetupOptions): Pick<SetupPlan, "image" | "downloads"> {
+  if (options.images === false) return skip("You asked for text only.");
+  if (gpu.vendor !== "nvidia") return skip("Pictures are off by default without a supported GPU.");
+  const tier = tiersFor(cardBytes(gpu.totalBytes ?? 0))[0];
+  const preset = PRESETS.find(p => p.id === tier?.preset);
+  const need = preset?.sizes[0]?.bytes;
+  if (!tier || !preset || !need) return skip("The card is too small for the image setups.");
+  const free = gpu.freeBytes ?? 0;
+  if (need > free) return skip(`${preset.name} needs about ${memory(need)} on the GPU. Only ${memory(free)} is free now.`);
+  const row = options.files && judgeRow(options.files, preset);
+  if (row?.why) return skip(row.why);
+  const downloads: SetupDownload[] = [];
+  for (const what of new Set(presetFiles(preset))) {
+    const file = preset.sources?.[what];
+    if (!file?.url || !file.bytes) return skip(`There is no download size or source for ${what}.`);
+    const installed = row !== undefined && !(row.needs?.files.includes(what) ?? false);
+    downloads.push({ what, bytes: file.bytes, source: file.url, installed });
+  }
+  const reason = `${preset.name} needs about ${memory(need)} of the ${memory(free)} free on the GPU. Run pictures and chat one at a time.`;
+  return { image: { tier: tier.tier, model: preset.id, enabled: true, reason }, downloads };
+}
+
+export function setupPlan(machine: SetupProbe, options: SetupOptions = {}): SetupPlan | { error: string } {
+  const { gpu, memory: ram } = machine;
+  if (gpu.vendor === "unreadable") return { error: "GPU memory could not be read. Check the driver and run the probe again." };
+  const card = gpu.vendor === "nvidia";
+  const tier = tierFor({ gpuCount: card ? 1 : 0, gpuTotalBytes: gpu.totalBytes ?? 0, systemTotalBytes: ram.totalBytes });
+  const freeVramBytes = card ? Math.min(gpu.freeBytes ?? 0, gpu.totalBytes ?? 0) : 0;
+  const memAvailableBytes = Math.min(ram.totalBytes, ram.availableBytes);
+  const installed = new Set(machine.ollama?.models.map(canonicalTag));
+  // Pick the tier by total memory, then admit only what fits in the free memory measured this time.
+  for (const numCtx of [defaultSettings("system").defaultNumCtx, 8192] as const) {
+    for (const model of tier.picks) {
+      const entry = curated(model);
+      if (!entry?.pullable) continue;
+      const needBytes = preDownloadNeed(entry.downloadBytes, numCtx);
+      const fit = decideFit({ model, numCtx, needBytes, freeVramBytes, memAvailableBytes, measuredAt: gpu.measuredAt });
+      if (fit.verdict === "refuse") continue;
+      const where = fit.verdict === "fits" ? "on the GPU" : card ? "using some system memory" : "in system memory";
+      const reason = `${entry.label} needs about ${memory(needBytes)} at ${numCtx / 1024}k context and fits ${where}.`;
+      const text = { tier: `${tier.by}-${tier.gb}gb`, model, numCtx, think: card, reason };
+      const pictures = picturePlan(gpu, options);
+      const chat = { what: model, bytes: entry.downloadBytes, source: "ollama", installed: installed.has(canonicalTag(model)) };
+      const downloads = [chat, ...pictures.downloads];
+      const totalBytes = downloads.reduce((sum, d) => sum + (d.installed ? 0 : d.bytes), 0);
+      if (totalBytes > machine.diskFreeBytes) {
+        const action = chat.installed || chat.bytes <= machine.diskFreeBytes ? "Free space or plan with --no-images." : "Free some space and check again.";
+        return { error: `The models need a ${download(totalBytes)} download and the disk has ${download(machine.diskFreeBytes)} free. ${action}` };
+      }
+      return { text, image: pictures.image, downloads, totalBytes };
+    }
+  }
+  return { error: "No recommended chat model fits in the free memory. Close other programs and check again." };
 }
 
 export function advise(machine: MachineReadings): Advice {
