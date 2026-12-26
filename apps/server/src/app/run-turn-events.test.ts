@@ -173,6 +173,47 @@ it("the app closing while a tool call runs saves the call as stopped, not as fai
   expect(saved).toMatchObject({ role: "assistant", interrupted: true, tools: [{ name: "image", state: "error", stopped: true }] });
 });
 
+it("a call that failed on its own as the app closed is saved as failed, not as stopped", async () => {
+  const step: ToolStep = { callId: "call-1", name: "read", state: "running", summary: "Reading" };
+  const fail = gate();
+  vi.mocked(tools.streamToolTurn).mockImplementationOnce(async function* failsLate() {
+    yield { type: "tool", step };
+    await fail.promise;
+    yield { type: "tool", step: { ...step, state: "error", summary: "Tool could not finish" } };
+    yield { type: "error", code: "cancelled", message: "cancelled" };
+  });
+  const r = rig({ tools: { generate: async () => ({ jobId: "job" }) }, chat: () => body(DONE) });
+  const { turnId } = await r.send("read it");
+  await until(() => r.events(turnId).some((e) => e.type === "tool"), "the running call");
+  const closed = r.app.shutdown();
+  fail.open();
+  await closed;
+  const last = r.rows().at(-1);
+  expect(last).toMatchObject({ interrupted: true, tools: [{ callId: "call-1", state: "error", summary: "Tool could not finish" }] });
+  expect(last?.tools?.[0]).not.toHaveProperty("stopped");
+});
+
+it("words held back as a possible tool call are saved when the app closes", async () => {
+  const start = '{"name":"read","arguments":{"path":"/lib';
+  let reads = 0;
+  const r = rig({
+    tools: { generate: async () => ({ jobId: "job" }) },
+    chat: (_n, signal) => new Response(new ReadableStream<Uint8Array>({ pull(controller) {
+      reads += 1;
+      if (reads === 1) return controller.enqueue(new TextEncoder().encode(piece(start)));
+      signal?.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+      return undefined;
+    } }, { highWaterMark: 0 })),
+  });
+  const { turnId } = await r.send("look it up");
+  await until(() => reads === 2, "the reply to be read past its first words");
+  expect(r.events(turnId).some((e) => e.type === "delta"), "the words are held").toBe(false);
+  await r.app.shutdown();
+  expect(r.terminal(turnId)).toMatchObject({ ended: { reason: "preempted" } });
+  expect(r.rows().at(-1)).toMatchObject({ role: "assistant", content: start, interrupted: true });
+  expect(r.firstTokens, "words that come after the end was asked mark no first word").toEqual([]);
+});
+
 it("a reply that fails on its own while a tool call runs saves the call as failed, with no stopped mark", async () => {
   const step: ToolStep = { callId: "call-1", name: "read", state: "running", summary: "Reading" };
   vi.mocked(tools.streamToolTurn).mockImplementationOnce(async function* broken() {
@@ -267,7 +308,7 @@ it("a reply that fails on its own starts over in the same place, and only its se
   expect(r.events(turnId).filter((e) => e.type === "error")).toEqual([expect.objectContaining({ code: "stream-error", message: "crash 2" })]);
 });
 
-it("a second attempt keeps none of the first attempt's words, on screen or on disk", async () => {
+it("a second attempt that answers replaces the first attempt's words, which stay on disk until then", async () => {
   const onDiskAtAgain: string[][] = [];
   const r = rig({
     chat: (n) => (n === 1 ? body(piece("first try "), failing("crash")) : body(piece("second try"), DONE)),
@@ -277,7 +318,7 @@ it("a second attempt keeps none of the first attempt's words, on screen or on di
   });
   const { id, turnId, ended } = await r.send("go");
   await ended;
-  expect(onDiskAtAgain).toEqual([["go"]]);
+  expect(onDiskAtAgain).toEqual([["go", "first try "]]);
   const again = r.heard.findIndex((h) => wordsOf(h)?.part.type === "again");
   const before = r.heard.slice(0, again).flatMap((h) => { const w = wordsOf(h); return w?.id === id ? [w.part] : []; });
   const after = r.heard.slice(again + 1).flatMap((h) => { const w = wordsOf(h); return w?.id === id ? [w.part] : []; });

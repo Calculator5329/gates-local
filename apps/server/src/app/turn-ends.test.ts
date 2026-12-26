@@ -7,6 +7,7 @@ import { workspaceDir } from "../workspace/dir.ts";
 import { afterEach, expect, it, vi } from "vitest";
 import { createApp, type AppDeps } from "../app.ts";
 import { sendStarted } from "../chat/send-started.ts";
+import type { ImageModule } from "../image/module.ts";
 import { defaultSettings } from "../settings/store.ts";
 import { createSources } from "../sources/index.ts";
 import { openThreadStore } from "../threads/store.ts";
@@ -54,7 +55,7 @@ interface RigOptions {
   readonly chat?: ChatReply;
   readonly show?: (started: boolean) => Response;
   readonly loader?: true;
-  readonly deps?: Pick<AppDeps, "settings" | "toolsEnabled" | "shellStatus" | "sources">;
+  readonly deps?: Pick<AppDeps, "settings" | "toolsEnabled" | "shellStatus" | "sources" | "image" | "imageTool">;
 }
 
 function rig(options: RigOptions = {}) {
@@ -111,10 +112,11 @@ function rig(options: RigOptions = {}) {
     const c = told.findLast((t) => (t.kind === "is" ? t.reply.id : t.id) === id);
     return c?.kind === "is" ? c.reply : undefined;
   };
+  const steps = (turnId: string) => said.flatMap((s) => (s.turnId === turnId && s.event.type === "tool" ? [s.event.step] : []));
   const words = (turnId: string) => said.some((s) => s.turnId === turnId && s.event.type === "delta");
   const send = (content = "hello", model = MODEL, more: { stopOthers?: true; threadId?: string; tools?: boolean } = {}) =>
     sendStarted(app, { threadId: thread.id, content, model, numCtx: 16384, ...more }, { clientId: 1 });
-  return { app, db, dir, thread, chats, switches, logs, terminal, ended, latest, words, send, h: app.handlers as Required<typeof app.handlers> };
+  return { app, db, dir, thread, chats, switches, logs, terminal, ended, latest, steps, words, send, h: app.handlers as Required<typeof app.handlers> };
 }
 
 const realPlatform = Object.getOwnPropertyDescriptor(process, "platform");
@@ -238,6 +240,92 @@ it("a reply that fails after a Stop is not run again, and keeps the words it had
   expect(r.logs.filter((line) => line.includes(RETRIED))).toEqual([]);
   expect(r.terminal(x.turnId)).toMatchObject([{ type: "error", partial: { content: "some words", interrupted: true } }]);
   expect(r.chats).toHaveLength(1);
+});
+
+const FIRST_WORDS = [{ model: MODEL, message: { role: "assistant", content: "first words" }, done: false }, { error: "llama runner process no longer running" }];
+const saved = (r: ReturnType<typeof rig>) => r.db.getThread(r.thread.id).messages.map((m) => [m.role, m.content, m.interrupted, m.times?.ended.reason]);
+
+/** The model process dies after the first words, and the second try waits for its first word. */
+async function secondTryWaits() {
+  const r = rig({ chat: (n, _model, signal) => (n === 1 ? ndjson(FIRST_WORDS) : new Response(new ReadableStream<Uint8Array>({ start(controller) {
+    signal?.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+  } }))) });
+  const x = await r.send();
+  await until(() => r.chats.length === 2, "the second try");
+  return { r, x };
+}
+
+it("a reply cut off because the model process died keeps its words and says why, when the second try cannot connect", async () => {
+  const r = rig({ chat: (n) => { if (n === 1) return ndjson(FIRST_WORDS); throw new TypeError("fetch failed"); } });
+  const x = await r.send();
+  await r.ended(x.turnId);
+  expect(saved(r)).toEqual([["user", "hello", undefined, undefined], ["assistant", "first words", true, "failed"]]);
+  expect(r.terminal(x.turnId)).toMatchObject([{ type: "error", code: "connection-failed", partial: { content: "first words", times: { why: { code: "connection-failed" } } } }]);
+  expect(r.chats).toHaveLength(2);
+});
+
+it("while the second try waits, the first try's words stay on disk and are not listed as a message", async () => {
+  const { r } = await secondTryWaits();
+  expect(saved(r)).toEqual([["user", "hello", undefined, undefined], ["assistant", "first words", true, undefined]]);
+  expect((await r.h["threads.get"]({ threadId: r.thread.id }, { clientId: 1 })).messages.map((m) => m.role)).toEqual(["user"]);
+});
+
+it("the app closing while the second try waits keeps the first try's words", async () => {
+  const { r } = await secondTryWaits();
+  await r.app.shutdown();
+  expect(saved(r)).toEqual([["user", "hello", undefined, undefined], ["assistant", "first words", true, "preempted"]]);
+});
+
+it("Stop while the second try waits keeps the first try's words", async () => {
+  const { r, x } = await secondTryWaits();
+  r.h["reply.stop"]({ id: x.turnId }, { clientId: 1 });
+  await r.ended(x.turnId);
+  expect(saved(r)).toEqual([["user", "hello", undefined, undefined], ["assistant", "first words", true, "stopped"]]);
+});
+
+const noop = (): void => {};
+
+function gate(): { promise: Promise<void>; open: () => void } {
+  let open = noop;
+  const promise = new Promise<void>((done) => { open = done; });
+  return { promise, open };
+}
+
+/** An image engine whose jobs are queued, and end, only when the test says so. */
+const imageRig = (engine: { readonly generate: () => Promise<{ jobId: string }>; readonly wait: () => Promise<undefined> }) => ({
+  toolsEnabled: () => true,
+  image: { current: () => ({ state: "stopped", owner: "none" }), cancel: () => ({ cancelled: true }), ...engine } as unknown as ImageModule,
+  imageTool: () => ({ preset: "flux2-klein-4b-pixel", width: 768, height: 768 }) as const,
+});
+
+it("a reply another model's load pushes out while its tool call runs saves the call as stopped", async () => {
+  const release = gate();
+  cleanups.push(release.open);
+  const r = rig({
+    deps: imageRig({ generate: async () => { await release.promise; return { jobId: "job" }; }, wait: async () => undefined }),
+    chat: (_n, model) => (model === MODEL ? ndjson([{ model, message: { role: "assistant", content: "", tool_calls: [{ function: { name: "image", arguments: { prompt: "a cat" } } }] }, done: true, done_reason: "stop" }]) : answered()),
+  });
+  const x = await r.send("draw a cat", MODEL, { tools: true });
+  await until(() => r.steps(x.turnId).some((s) => s.state === "running"), "the call to run");
+  const other = r.db.createThread({ title: "B" });
+  await r.send("hi", OTHER, { stopOthers: true, threadId: other.id });
+  await r.ended(x.turnId);
+  expect(r.terminal(x.turnId)).toMatchObject([{ type: "error", code: "preempted" }]);
+  expect(r.db.getThread(r.thread.id).messages.at(-1)).toMatchObject({ role: "assistant", interrupted: true, tools: [{ name: "image", state: "error", stopped: true }] });
+});
+
+it("a chat whose delete still runs takes no message, also after another delete in it has ended", async () => {
+  const held = gate();
+  cleanups.push(held.open);
+  const r = rig({ deps: imageRig({ generate: async () => ({ jobId: "job" }), wait: async () => { await held.promise; return undefined; } }) });
+  const older = r.db.appendMessage({ threadId: r.thread.id, role: "user", content: "older" });
+  await r.h["image.generate"]({ prompt: "a tree", threadId: r.thread.id }, { clientId: 1 });
+  const first = r.h["messages.delete"]({ threadId: r.thread.id, messageId: older.id }, { clientId: 1 });
+  const second = r.h["threads.delete"]({ threadId: r.thread.id }, { clientId: 1 });
+  await first;
+  await expect(r.send()).rejects.toMatchObject({ code: "thread-not-found", message: expect.stringContaining("being deleted") });
+  held.open();
+  await second;
 });
 
 it("a reply that fails after its question was deleted is not run again", async () => {

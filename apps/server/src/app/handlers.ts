@@ -1,4 +1,4 @@
-import type { Params, ReplyAnswer, SoFar } from "@gates-local/contracts";
+import type { Message, Params, ReplyAnswer, SoFar } from "@gates-local/contracts";
 import { checkAttachments } from "../chat/attachments.ts";
 import { saveFile } from "../chat/files.ts";
 import { withSendTimes } from "../chat/send-times.ts";
@@ -9,6 +9,7 @@ import type { TurnReservation } from "../runtime/load.ts";
 import { turnSettings } from "../settings/turn.ts";
 import { createSourcesHandlers } from "../sources/handlers.ts";
 import { chatRead, listRead, threadChanged } from "../threads/sync.ts";
+import type { NewMessage } from "../threads/types.ts";
 import { createUpdateHandlers } from "../update/module.ts";
 import { archiveWorkspace } from "../workspace/dir.ts";
 import { createWorkspaceHandlers } from "../workspace/handlers.ts";
@@ -25,6 +26,17 @@ function retriedRows(messages: readonly { readonly id: string; readonly role: st
   const rows = messages.slice(messages.findLastIndex((m) => m.role === "user"));
   const unfinished = (m: (typeof rows)[number]) => m.interrupted === true || m.imageJob?.state === "error" || m.imageJob?.state === "cancelled";
   return rows[0]?.id === questionId && rows.slice(1).every(unfinished) ? rows.map((m) => m.id) : [];
+}
+
+// why: the words stay the reply's until the Retry writes its own, so they are not lost if it fails
+function wordsOf(messages: readonly Message[], replaced: readonly string[]): NewMessage | undefined {
+  const row = messages.findLast((m) => replaced.includes(m.id) && m.role === "assistant" && m.imageJob === undefined);
+  if (row === undefined) return undefined;
+  const { threadId, role, content, thinking, tools, model, stats, times } = row;
+  return {
+    threadId, role, content, interrupted: true, ...(thinking === undefined ? {} : { thinking }), ...(tools === undefined ? {} : { tools: [...tools] }),
+    ...(model === undefined ? {} : { model }), ...(stats === undefined ? {} : { stats }), ...(times === undefined ? {} : { times }),
+  };
 }
 
 export interface HandlersDeps extends Pick<AppContext,
@@ -59,6 +71,18 @@ export function createHandlers({
     await turn.ended;
   };
 
+  const deletes = new Map<string, number>();
+  const deletingIn = (threadId: string): (() => void) => {
+    deletes.set(threadId, (deletes.get(threadId) ?? 0) + 1);
+    deleting.add(threadId);
+    return () => {
+      const left = (deletes.get(threadId) ?? 1) - 1;
+      if (left > 0) return void deletes.set(threadId, left);
+      deletes.delete(threadId);
+      deleting.delete(threadId);
+    };
+  };
+
   const leases = createWorkspaceLeases();
 
   const begin = (params: StartParams, taken: Taken): Promise<StartAnswer> => withSendTimes(async () => {
@@ -90,6 +114,8 @@ export function createHandlers({
     if (attaching.length && deps.dataDir === undefined) throw new AppError("image-input", "File storage is not available.");
     const settings = turnSettings(deps.settings?.get(), model);
     const { turn, end } = reserve(threadId, model, taken);
+    const earlier = wordsOf(stored, replaced);
+    if (earlier !== undefined) turn.earlier = earlier;
     let load: TurnReservation | undefined;
     try {
       load = deps.models?.loader?.reserve(model);
@@ -147,8 +173,7 @@ export function createHandlers({
       return thread;
     },
     "threads.delete": async ({ threadId }, ctx) => {
-      const marked = !deleting.has(threadId);
-      deleting.add(threadId);
+      const deleted = deletingIn(threadId);
       try {
         await cancelThreadTurn(threadId, true);
         await cancelThreadImages(threadId);
@@ -164,15 +189,14 @@ export function createHandlers({
         await attachedFiles?.collect(attached, threadId).catch((error: unknown) => log(`attached-file cleanup after thread deletion failed: ${String(error)}`));
         if (deps.dataDir) await archiveWorkspace(deps.dataDir, threadId).catch((error: unknown) => log(`workspace archive after thread deletion failed: ${String(error)}`));
       } finally {
-        if (marked) deleting.delete(threadId);
+        deleted();
       }
       push(...threadChanged(store, threadId, ctx));
       pushSpeeds();
       return { threadId };
     },
     "messages.delete": async ({ threadId, messageId }) => {
-      const marked = !deleting.has(threadId);
-      deleting.add(threadId);
+      const deleted = deletingIn(threadId);
       try {
         const turn = byThread.get(threadId);
         await cancelThreadTurn(threadId, turn !== undefined && replies.question(turn.turnId)?.id === messageId);
@@ -183,7 +207,7 @@ export function createHandlers({
         store.deleteMessage(threadId, messageId);
         await imageFiles?.collect(files, threadId).catch((error: unknown) => log(`image cleanup after message deletion failed: ${String(error)}`));
         await attachedFiles?.collect(attached, threadId).catch((error: unknown) => log(`attached-file cleanup after message deletion failed: ${String(error)}`));
-      } finally { if (marked) deleting.delete(threadId); }
+      } finally { deleted(); }
       push(...threadChanged(store, threadId));
       pushSpeeds();
       return { messageId };

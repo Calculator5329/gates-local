@@ -25,6 +25,11 @@ async function thinkFlag(baseUrl: string, model: string, requested: boolean | un
   return capabilities === undefined || capabilities.includes("thinking") ? requested : undefined;
 }
 
+// why: a cut stream still says the words it held back; a stuck tool must not hold up the end
+const LAST_WORDS_MS = 250;
+
+type StreamSaid = Exclude<TurnEvent, TurnEnd | { type: "reply" | "start" }> | StreamDone | TurnFailure;
+
 export type TurnOptions = { tools?: boolean; think?: boolean; settings?: TurnSettings; files?: readonly LibraryEntry[] };
 export type RunTurn = (turn: Turn, end: () => void, baseUrl: string, model: string, numCtx: number, messages: TurnMessage[], load?: TurnLoad, options?: TurnOptions) => Promise<void>;
 
@@ -40,7 +45,8 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
     const emit = (event: Exclude<TurnEvent, TurnEnd | { type: "reply" | "start" }>) => {
       if (question() === undefined) return;
       if (event.type === "delta" || event.type === "thinking") {
-        load?.firstToken();
+        // why: a halted reply's last words prove no load; its end gives the memory gate back
+        if (turn.halted === undefined) load?.firstToken();
         const line = sendTimesLine(turnId);
         if (line !== undefined) log(line);
       }
@@ -60,6 +66,7 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
     const nothingYet = () => turn.text === "" && turn.thinking === "" && turn.steps.size === 0;
     const replacingDraft = () => (turn.draftId === undefined ? [] : [turn.draftId]);
     const unfinishedRow = (halted = false): NewMessage => {
+      if (nothingYet() && turn.earlier !== undefined) return turn.earlier;
       const tools = [...turn.steps.values()].map((t) => t.state === "running" ? { ...t, state: "error" as const, ...(halted ? { stopped: true as const } : {}) } : t);
       return { threadId, role: "assistant", content: turn.text, interrupted: true, ...(turn.thinking === "" ? {} : { thinking: turn.thinking }), ...(tools.length === 0 ? {} : { tools }), model, stats: { numCtx } };
     };
@@ -90,11 +97,12 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
           if (turn.draftId !== undefined) store.deleteMessage(threadId, turn.draftId);
           return failure;
         }
-        if (nothingYet()) {
+        const { times: before, ...row } = unfinishedRow(turn.halted !== undefined);
+        if (nothingYet() && turn.earlier === undefined) {
           store.stampTimes(threadId, asked.id, times);
           return { ...failure, question: { ...asked, times } };
         }
-        return { ...failure, partial: store.appendMessage({ ...unfinishedRow(turn.halted !== undefined), times }, replacingDraft()) };
+        return { ...failure, partial: store.appendMessage({ ...row, times: before === undefined ? times : { ...times, spans: before.spans, callsAt: before.callsAt, workMs: before.workMs ?? 0 } }, replacingDraft()) };
       } catch (e) {
         log(`turn ${turnId}: stopped reply not saved: ${(e as Error).message}`);
         return failure;
@@ -132,6 +140,25 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
       work.catch(() => undefined);
       return Promise.race([work, turn.onHalt]);
     };
+    const saidItsLast = async (first: Promise<IteratorResult<StreamSaid>>, more: () => Promise<IteratorResult<StreamSaid>>): Promise<boolean> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), LAST_WORDS_MS); });
+      try {
+        for (let next = first; ; next = more()) {
+          next.catch(() => undefined);
+          const step = await Promise.race([late, next]);
+          if (step === undefined) return false;
+          if (step.done === true || step.value.type === "done" || step.value.type === "error") return true;
+          emit(step.value);
+        }
+      } catch {
+        // why: a stream that throws once it is cut has said all it had
+        return true;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    if (turn.earlier !== undefined) writeDraft();
     try {
       const wantsTools = options.tools ?? deps.toolsEnabled?.() ?? false;
       const sources = wantsTools ? [...deps.sources?.entries() ?? [], ...options.files ?? []] : [];
@@ -181,9 +208,10 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
         let failed: TurnFailure | undefined;
         try {
           for (;;) {
-            const step = await untilHalted(iterator.next());
+            const next = iterator.next();
+            const step = await untilHalted(next);
             if (step === HALTED || turn.halted) {
-              dropped = step === HALTED;
+              dropped = !await saidItsLast(next, () => iterator.next());
               finish(haltedEnd(turn.halted!));
               return;
             }
@@ -211,14 +239,7 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
         clearTimeout(draftTimer);
         draftTimer = undefined;
         drafted = false;
-        if (turn.draftId !== undefined) {
-          try {
-            store.deleteMessage(threadId, turn.draftId);
-          } catch (e) {
-            log(`turn ${turnId}: first attempt's words not removed: ${(e as Error).message}`);
-          }
-          turn.draftId = undefined;
-        }
+        if (!nothingYet()) turn.earlier = unfinishedRow();
         turn.text = "";
         turn.thinking = "";
         turn.steps.clear();

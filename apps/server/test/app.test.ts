@@ -1743,6 +1743,8 @@ const stoppedReply = async (r: Rig) => {
   await r.waitFor("turn", (p) => p.turnId === sent.turnId && p.event.type === "delta");
   await r.client.call("reply.stop", { id: sent.turnId });
   await r.waitFor("turn", (p) => p.turnId === sent.turnId && p.event.type === "error");
+  // the chat refuses a Retry until the turn has let go of it, a moment after its last event
+  await r.endOf(sent.id);
   r.setChat(quickReply);
   return { threadId: t.id, sent };
 };
@@ -1914,9 +1916,41 @@ describe("Stop and threads.delete during a turn", () => {
       const t = await r.client.call("threads.create", {});
       const first = await sendStarted(r, { threadId: t.id, content: "the question", model: MODEL, numCtx: 16384 });
       await r.waitFor("turn", (p) => p.turnId === first.turnId && p.event.type === "done");
+      await r.endOf(first.id);
       const again = await sendStarted(r, { threadId: t.id, content: "the question", model: MODEL, numCtx: 16384, retryOf: first.userMessage.id });
       await r.waitFor("turn", (p) => p.turnId === again.turnId && p.event.type === "done");
       expect((await r.client.call("threads.get", { threadId: t.id })).messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    });
+
+    it("keeps the earlier words when the new reply fails before its first word, and again when that is retried", async () => {
+      const r = await rig();
+      const { threadId, sent } = await stoppedReply(r);
+      const words = onDisk(r, threadId)[0]?.content;
+      expect(words).toMatch(/^one /);
+      r.setChat((res) => { res.writeHead(500, { "content-type": "application/json" }); res.end(JSON.stringify({ error: "boom" })); });
+      let asked = sent.userMessage.id;
+      for (let press = 1; press <= 2; press++) {
+        const again = await sendStarted(r, { threadId, content: "the question", model: MODEL, numCtx: 16384, retryOf: asked });
+        asked = again.userMessage.id;
+        const end = await r.waitFor("turn", (p) => p.turnId === again.turnId && p.event.type === "error");
+        await r.endOf(again.id);
+        expect(end.event).toMatchObject({ type: "error", code: "http-error", partial: { content: words, interrupted: true, times: { ended: { reason: "failed" }, why: { code: "http-error" } } } });
+        expect(r.store.getThread(threadId).messages.map((m) => [m.role, m.content])).toEqual([["user", "the question"], ["assistant", words]]);
+      }
+    });
+
+    it("keeps the earlier words on disk while the new reply has none, and does not list them beside it", async () => {
+      const r = await rig();
+      const { threadId, sent } = await stoppedReply(r);
+      const words = onDisk(r, threadId)[0]?.content;
+      const held = heldReply(0);
+      r.setChat(held.route);
+      const again = await sendStarted(r, { threadId, content: "the question", model: MODEL, numCtx: 16384, retryOf: sent.userMessage.id });
+      expect(onDisk(r, threadId)).toMatchObject([{ content: words, interrupted: true }]);
+      expect((await r.client.call("threads.get", { threadId })).messages.map((m) => m.role)).toEqual(["user"]);
+      held.go();
+      await r.waitFor("turn", (p) => p.turnId === again.turnId && p.event.type === "done");
+      expect(onDisk(r, threadId).map((m) => m.content)).toEqual(["one two three four "]);
     });
 
     it("a send that is not a Retry keeps the unfinished words and leaves them out of the prompt", async () => {
@@ -2011,6 +2045,18 @@ describe("Stop and threads.delete during a turn", () => {
     const saved = r.store.getThread(t.id).messages.at(-1);
     expect(saved).toMatchObject({ role: "assistant", content: "all of it" });
     expect(saved).not.toHaveProperty("interrupted");
+  });
+
+  it("Stop that lands with the last token of a tool turn keeps every word, marked interrupted", async () => {
+    let r: Rig;
+    const r2 = await rig({ show: caps(["completion", "tools"]), onDelta: (turnId) => { void r.app.handlers["reply.stop"]({ id: turnId }, { clientId: 1 }); } });
+    r = r2;
+    r.setChat((res) => stream(res, [piece("all of it") + doneLine]));
+    const t = await r.client.call("threads.create", {});
+    const sent = await sendStarted(r, { threadId: t.id, content: "count", model: MODEL, numCtx: 16384, tools: true });
+    const end = await r.waitFor("turn", (p) => p.turnId === sent.turnId && (p.event.type === "done" || p.event.type === "error"));
+    expect(end.event).toMatchObject({ type: "error", ended: { reason: "stopped" }, partial: { content: "all of it", interrupted: true } });
+    expect(r.store.getThread(t.id).messages.at(-1)).toMatchObject({ role: "assistant", content: "all of it", interrupted: true });
   });
 
   it("deleting the question as its last token lands leaves neither the question nor an answer", async () => {
