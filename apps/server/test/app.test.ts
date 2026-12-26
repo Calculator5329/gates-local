@@ -1954,6 +1954,23 @@ describe("Stop and threads.delete during a turn", () => {
       expect(body.messages).toHaveLength(1);
     });
 
+    it("retries the interrupted text once and keeps a finished picture after its question", async () => {
+      const r = await rig();
+      r.setChat(quickReply);
+      const { id: threadId } = await r.client.call("threads.create", {});
+      const question = r.store.appendMessage({ threadId, role: "user", content: "draw and tell", createdAt: 1000 });
+      r.store.saveImageJob({ jobId: "job-1", threadId, state: "done", imagePath: "images/a.png" }, "a tree");
+      r.store.appendMessage({ threadId, role: "assistant", content: "half", interrupted: true });
+      const again = await sendStarted(r, { threadId, content: question.content, model: MODEL, numCtx: 16384, retryOf: question.id });
+      await r.waitFor("turn", p => p.turnId === again.turnId && p.event.type === "done");
+      const { messages } = await r.client.call("threads.get", { threadId });
+      expect(messages).toMatchObject([
+        { role: "user", content: "draw and tell" },
+        { imageJob: { jobId: "job-1", state: "done" } },
+        { role: "assistant", content: "hi" },
+      ]);
+    });
+
     it("keeps both copies when a finished reply followed the question", async () => {
       const r = await rig();
       r.setChat(quickReply);
