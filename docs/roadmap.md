@@ -151,8 +151,11 @@ never shows a whisper stop, start or restart.
       *Accept:* neither failure shows Retry; each names what to change.
 - [ ] <!-- workspace:id=work:11cc2101-744d-5e18-9a1f-e01a3460b715 --> The picker flashes "Couldn't read installed models" while the first models read is still running (the session store has no read-failed state).
       *Accept:* a slow first read shows looking, and only a failed one shows the error.
-- [ ] <!-- workspace:id=work:c3f52494-9760-5b61-a8d6-7e282047f84a --> Image-usage counters still throw on a damaged saved image card column.
+- [x] <!-- workspace:id=work:c3f52494-9760-5b61-a8d6-7e282047f84a --> Image-usage counters still throw on a damaged saved image card column.
       *Accept:* a store with a damaged image column opens Usage.
+      *Already done, checked 2026-12-25:* `replyUsage()` reads no card column any more, only whether one is there; measured on a store with a damaged card. A new line below has the same fault in the Pictures index.
+- [ ] One damaged saved picture card stops the Pictures index, so every earlier picture not yet indexed stays off the Pictures screen (`pictures/table.ts`, `unindexed()` reads the card with no check that it is whole).
+      *Accept:* a store with one damaged card indexes the rest.
 - [ ] <!-- workspace:id=work:9e49540b-3358-529b-ab6d-0b3d97835ff8 --> An old saved queue row with held:true says "you stopped the reply before it" even when the person did not.
       *Accept:* a held row loaded from before the reason was saved shows a neutral "On hold".
 - [ ] <!-- workspace:id=work:2e6c3483-97e8-54c3-bb93-29c9d927e3e9 --> The refused attachment chip scrolls into view on every revisit of the thread, not only when it is added.
@@ -289,7 +292,8 @@ probe. Legacy migration and the bounded metadata-only single-tab path remain.
 - [ ] <!-- workspace:id=work:68d25439-26c2-5afb-b571-c04532b3f5b1 --> Settings: an accent name this version does not know (a file written by a newer version) fails the whole settings decode, so every setting goes back to its default. Drop the unknown value and keep the rest; the same holds for any later choice list.
 - [ ] <!-- workspace:id=work:c3a6c51a-d8b8-5091-84dc-e32b181f38b9 --> The desktop app keeps no server log: the server's output is thrown away, so a reply that failed cannot be looked into afterwards. Keep a small rolling log in the app's data folder.
 - [ ] <!-- workspace:id=work:1be64b8d-644e-52e4-9ace-4e4dd4aac581 --> Pictures: the thumbnail encoder (WebAssembly) is proved in the packaged Linux build only. Run the packaged Windows build once and ask for a thumbnail before the Pictures screen ships.
-- [ ] <!-- workspace:id=work:0e65bef2-77b5-596a-83cb-fb5e91d77ab2 --> Pictures: `THIRD_PARTY_NOTICES.md` in the repo does not list the WebP encoder and the PNG reader yet; only the packaged notices file does.
+- [x] <!-- workspace:id=work:0e65bef2-77b5-596a-83cb-fb5e91d77ab2 --> Pictures: `THIRD_PARTY_NOTICES.md` in the repo does not list the WebP encoder and the PNG reader yet; only the packaged notices file does.
+      *Already done, checked 2026-12-25:* `THIRD_PARTY_NOTICES.md`, "Picture thumbnails" (0c3f6382).
 - [ ] <!-- workspace:id=work:48fa254b-87f5-5c3e-8a62-48be761f0e72 --> Pictures: backfill time on a large library is not measured, and the phone listener's thumbnail route has no test.
 - [ ] <!-- workspace:id=work:7c90ce25-6ad2-5b98-b18d-757b79d881c2 --> Pictures round 3: Compare, Save all, Delete; timing journeys with 5,000 pictures.
 - [ ] <!-- workspace:id=work:445ce869-2465-5ee5-bc7e-9d73b1d556ca --> Image defaults: the style bench should report winners for Icons, Text and logos, and Painterly and concept art. Until then the Defaults menu has no row for those three.
@@ -318,13 +322,15 @@ probe. Legacy migration and the bounded metadata-only single-tab path remain.
       *Done 2026-11-14, met before 0.2.4:* "Each model shows how fast it runs here"; `ModelSpeed` renders on the rows in `Models.tsx` and `Picker.tsx`, and `test/e2e/model-speed.spec.ts` "a model that has replied shows its TPS in the picker and in Models, the others show none" reads the number from both rows after a reply whose stats the fixture sets.
 - [ ] <!-- workspace:id=work:b7c16486-811b-5ff4-b102-bbbcae47de41 --> A model's measured speed can stay on a page left open past the 14-day window with no chat in between; it corrects on the next finished reply or reload. Drop it on time without a polling timer (for example when the window is shown again).
 
-- [ ] <!-- workspace:id=work:ac143e6e-95f6-5116-a351-159edf9b6db9 --> Send a non-image file by path (owner decision 2026-11-11): the app keeps a copy of an attached file with the thread, the model is told the file's name and reads it in pieces with its read tool, and the message shows a file chip. Today a non-image file becomes a "not sent" chip that blocks Send.
+- [x] <!-- workspace:id=work:ac143e6e-95f6-5116-a351-159edf9b6db9 --> Send a non-image file by path (owner decision 2026-11-11): the app keeps a copy of an attached file with the thread, the model is told the file's name and reads it in pieces with its read tool, and the message shows a file chip. Today a non-image file becomes a "not sent" chip that blocks Send.
+      *Already done, checked 2026-12-25:* `test/e2e/attach-files.spec.ts` drops a text file and the model reads it by name (e1dc39a9).
 - [x] <!-- workspace:id=work:6f30c7ca-20b1-590a-93d6-10a4e2263d85 --> A queued message waiting on a reply in another chat shows no reason in its tray row; say which chat it waits on.
       *Done 2026-11-14:* the row says "Sends when another chat's reply ends" while a reply runs in another chat and none in its own (`replyElsewhere` and `queueWords` in `Composer.tsx`), held by `queue-words.test.ts` "a message that waits only for a reply in another chat". It names no chat: the reply that ends first sends it, whichever chat that is. On hold it says "On hold", and Send now waits only for its own chat, so neither says it.
 - [x] <!-- workspace:id=work:99245766-0ce8-5deb-b701-432ca29b2970 --> Queued messages are kept in the page only, so a reload or restart drops them. Save them with the thread's draft.
       *Done 2026-11-14:* "A question gets its answer in the chat"; the queue is kept by the server, held by `apps/server/src/chat/queue.test.ts` "is kept on disk; one a closed app left comes back on hold".
 - [ ] <!-- workspace:id=work:c910a18a-23be-5bc3-ab59-6cdece7d5ba4 --> Dictation that is running when Dictate becomes held (a reply starts) is discarded with no word. Keep the words, or say they were dropped.
-- [ ] <!-- workspace:id=work:ce99aed4-f96a-593a-833f-71e408f9cadc --> `Voice.tsx` records when Dictate came back in a `useEffect`, so a click in the same frame can slip past the double-click guard. Use `useLayoutEffect`.
+- [x] <!-- workspace:id=work:ce99aed4-f96a-593a-833f-71e408f9cadc --> `Voice.tsx` records when Dictate came back in a `useEffect`, so a click in the same frame can slip past the double-click guard. Use `useLayoutEffect`.
+      *Already done, checked 2026-12-25:* the stamp is set while drawing (`useChange` in `Voice.tsx`, 3a0885f1); `voice.test.ts` has the double click.
 
 - [ ] <!-- workspace:id=work:0a70eaa1-92f1-569d-8e36-3df41376fd09 --> Text size: removed from Settings 2026-11-13 because it did not work (owner). Think it through before adding it back: what it scales (chat only, or every screen), how it shows on the phone, and a browser check at each size.
 - [ ] <!-- workspace:id=work:f14a8e12-81be-5e22-b536-c6e83c659b45 --> The model picker is placed when it opens and is not placed again when the window is resized while it is open.
@@ -391,11 +397,12 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* killing the server process shows the error state; restart
       brings the thread back.
       *Done 2026-11-07:* 2290627; headless Electron 45 smoke, kill then Restart back at #thread=42.
-- [ ] <!-- workspace:id=work:70e50906-9d79-5021-b756-4fbd075cac6d --> First turn: streamed reply with explicit per-request `num_ctx` (16k
+- [x] <!-- workspace:id=work:70e50906-9d79-5021-b756-4fbd075cac6d --> First turn: streamed reply with explicit per-request `num_ctx` (16k
       floor) and a fit check against measured free VRAM with whisper running.
       *Accept:* a real streamed reply on this machine at 16k, whisper
       unchanged; when no model fits 16k, a refusal names the shortfall.
       *Status 2026-11-07:* real 16k reply beside whisper through `streamTurn` (e54cafc); the same turn through the desktop app waits on `apps/web`.
+      *Already done, checked 2026-12-25:* a real turn at 16k through the window is in `docs/evidence/2026-11.md`; `fit.test.ts` holds the refusal that names the shortfall.
 
 - [ ] <!-- workspace:id=work:d1a8d497-afe1-5133-a6c9-a6adb0a9a891 --> Visual direction: round 1 of twelve GPT-image directions (all
       rejected), round 2 as T3 Code-shaped HTML harnesses in black and gray
@@ -479,8 +486,9 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       (the server already drops `think` for those, 24877a4).
       *Accept:* picking gemma3 greys the pill; picking qwen3.5 lights it.
       *Done 2026-11-14, met before 0.2.4:* "Pick the chat model on the server from capabilities, and say why pills are off"; `canThink` in `pick.ts` reads the capabilities and `thinkUnavailable` in `Composer.tsx` greys the pill with "Thinking: not on this model", held by `test/e2e/model-pick.spec.ts` "the Thinking pill is on for a model that thinks and greyed with a reason for one that does not" (Qwen 3.5 9B lit, gemma4 12B greyed).
-- [ ] <!-- workspace:id=work:c958fcf0-2eab-5488-8b83-32a071fe311e --> Tools default reaches the turn (439a230): an E2E that sets Tools off
+- [x] <!-- workspace:id=work:c958fcf0-2eab-5488-8b83-32a071fe311e --> Tools default reaches the turn (439a230): an E2E that sets Tools off
       in Settings and sees a turn with no tool definitions in the request.
+      *Already done, checked 2026-12-25:* `test/e2e/settings-s1.spec.ts`, "the Tools switch decides whether a chat is offered tools".
 - [x] <!-- workspace:id=work:920bf6fb-58cb-5846-9c98-f204d89a3fef --> `think` on a model without thinking: run 2026-11-07 on the real
       runtime, HTTP 400 `"gemma3-abliterated:12b-q4" does not support
       thinking` in 18 ms, nothing loaded (evidence log).
@@ -538,9 +546,10 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [ ] <!-- workspace:id=work:9910392e-7d4f-5cba-8d20-4cc4ca593217 --> Draft recovery: one malformed queued row makes `recoverDraft` reject the record, including its saved chat drafts.
       *Accept:* a bad queue row leaves valid queued rows and draft slots recoverable.
       *2026-11-14:* the queue is kept by the server now, and a saved queue is read only when the save says the server still owes it (`queueOnServer` and `owed` in `draft-persistence.ts`); `recoverDraft` still drops the whole record, draft slots included, on one bad row of that saved queue. A new reading must hold an owed save with one bad row and check that the slots and the other rows come back.
-- [ ] <!-- workspace:id=work:6a743bca-bfda-5ee9-97cd-6649910d248c --> Retrying `watchDraft` can replace an unchanged in-memory queue with the saved queue in `draft-persistence.ts`.
+- [x] <!-- workspace:id=work:6a743bca-bfda-5ee9-97cd-6649910d248c --> Retrying `watchDraft` can replace an unchanged in-memory queue with the saved queue in `draft-persistence.ts`.
       *Accept:* retry persistence with an existing queue and retain its current rows, order and held state.
       *2026-11-14:* the queue in memory is the server's now; `watchDraft` puts a saved queue in its place only when the save says the server still owes it and the queue did not change during the read (`draft-persistence.ts`). A new reading must retry with an owed save while the server's queue holds rows, and check those rows survive.
+      *Already done, checked 2026-12-25:* `watchDraft` no longer writes the queue in memory (8a630d20); a retry with an owed save kept the server's rows in a throwaway test, which is not checked in.
 - [ ] <!-- workspace:id=work:65a5597f-86b6-5c56-9b4e-f676b095e755 --> Edit on a sent message replaces the current draft without a backup in `Thread.tsx`'s `UserBubble`.
       *Accept:* editing and then cancelling or sending preserves the earlier unsent draft.
 - [ ] <!-- workspace:id=work:35f11948-721a-5afd-8730-2671bebfd1a9 --> Two overlapping first sends can leave a stray draft in the first created chat (`session/threads.ts`, `session/chat.ts`).
@@ -577,8 +586,9 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* close that pipe during logging and confirm an EPIPE cannot interrupt owned-runtime cleanup.
 - [ ] <!-- workspace:id=work:7c28a0dd-6431-5775-971c-26536cc31d5c --> Prove shutdown with real Ollama runner descendants and real systemctl, plus native Windows process handling; current shutdown tests use throwaway children and service fakes.
       *Accept:* success and deadline paths leave no owned runtime, and external services remain running.
-- [ ] <!-- workspace:id=work:edbcd7e6-9a5a-5027-909a-117b503a0db1 --> Other windows retain deleted or retry-replaced messages until history reload; `threadsChanged` refreshes the index and invalidates previews only.
+- [x] <!-- workspace:id=work:edbcd7e6-9a5a-5027-909a-117b503a0db1 --> Other windows retain deleted or retry-replaced messages until history reload; `threadsChanged` refreshes the index and invalidates previews only.
       *Accept:* delete or retry in one window and observe exact current history in another without reconnecting.
+      *Already done, checked 2026-12-25:* `threads.changed` carries the chat's own number and an open chat that is behind reads itself again (78fae008; `ordering-threads.test.ts`, `ordering-replay.test.ts`).
 - [ ] <!-- workspace:id=work:4df8720c-58e9-55c3-b9e4-2aa9ac841c98 --> Retry removes the earlier partial when the new question is admitted, even if the new reply fails before its first word (`app.ts`, `session/chat.ts`).
       *Accept:* a pre-word retry failure leaves the earlier partial recoverable without duplicating the question.
 - [ ] <!-- workspace:id=work:27b69c41-ef51-5019-96ec-c65adf933f1a --> Retry after an image card asks again instead of replacing the unfinished turn because `retriedRows` requires every following row to be interrupted.
@@ -598,9 +608,10 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Done 2026-11-09:* “Keep Send steady when a picked model finishes loading”; the formerly intermittent toolbar journey passed 60 repetitions with fakes.
 - [x] <!-- workspace:id=work:f58122ba-b60b-50cf-93a6-a8654450b80f --> Whole-thread backfill does more work despite the faster first screen: the recorded 2,000-message comparison rose from 643 to 2,989 ms CPU task time.
       *Done 2026-11-09:* “Mount a long thread's older turns in a third of the time”; one job compared first-screen and `-mounted` rows: whole mount 3,012 to 953 ms CPU task time, first screen unchanged within noise, no row slower.
-- [ ] <!-- workspace:id=work:e10ac9e4-a55f-592f-aa2b-39d37d3e76e2 --> Whole-thread mount of a 2,000-turn thread still costs about 950 ms of tasks, above the 643 ms recorded before long threads opened at their last turns; one trace reading puts most of the rest in React rendering turns above the view.
+- [x] <!-- workspace:id=work:e10ac9e4-a55f-592f-aa2b-39d37d3e76e2 --> Whole-thread mount of a 2,000-turn thread still costs about 950 ms of tasks, above the 643 ms recorded before long threads opened at their last turns; one trace reading puts most of the rest in React rendering turns above the view.
       *Accept:* attribute the remainder in the perf comparison, then compare mounting on demand (scroll, Find) against always mounting before choosing.
       *2026-11-14:* a chat now opens on a window of its newest 200 turns and mounts only those (`WINDOW_TURNS` in `Thread.tsx`); a 2,000-turn thread is never mounted whole unless the reader presses for the earlier turns. A new reading must time mounting the 200-turn window after open, and one press that adds 200 more.
+      *Already done, checked 2026-12-25:* both readings are in `docs/perf-history.md`: 110 ms to mount the 200-turn window, 58.5 ms for one press that adds 200.
 - [ ] <!-- workspace:id=work:d2b26db4-2611-5eba-bf16-66baa081190e --> The history-load error line sits one turn's gap below the last turn since turns carry their own gap (it was flush); derived from the rules in `styles.css`, not looked at in a browser.
       *Accept:* view it on wide, narrow and touch screens and either keep the gap or restore the flush position without a rule that reads the previous turn.
 - [ ] <!-- workspace:id=work:e5acc555-615d-5f42-8267-a8d279b29ad3 --> Older turns mounted above the view no longer fade in; a turn mounted just above the top edge can be partly visible when it appears.
@@ -949,26 +960,29 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [x] <!-- workspace:id=work:6d0fa9f5-cc7e-5965-b5cf-36e40cb9ed16 --> Image setups as data files, one or two per hardware level, and the app fetches the missing model files into a known folder with progress and resume (today nothing is downloaded and the three setups are constants in `image/presets.ts`).
       *Done 2026-11-12:* "Image setups are ComfyUI workflows, with your own models listed and downloads in the picker"; the owner's direction changed the data files to ComfyUI workflows.
 - [ ] <!-- workspace:id=work:34d1f23b-6d57-5ca2-ace4-e54040c89f17 --> `real-check.ts` keeps its database and image under a fixed folder name in the shared temp folder; give each run its own folder.
-- [ ] <!-- workspace:id=work:d69f75c9-1b4a-5781-a36c-dd4bb9a21052 --> Turn loop in `packages/harness` (D3): pi's loop shape, a length stop
+- [x] <!-- workspace:id=work:d69f75c9-1b4a-5781-a36c-dd4bb9a21052 --> Turn loop in `packages/harness` (D3): pi's loop shape, a length stop
       fails every pending call, format-error budget, head/tail elision.
       *Accept:* `pnpm verify:tools`: a truncated call never runs; three bad
       calls in a row end the turn with a message; a 50k-character output
       reaches the model as 5k head plus 5k tail.
+      *Already done, checked 2026-12-25:* `packages/harness/src/harness.test.ts` holds the length stop, the three bad calls and the 5k head and tail.
 - [ ] <!-- workspace:id=work:f242d6e1-bef2-5fa0-a6e1-733289be3a9c --> Text-call parser for models without native tools, skipping anything
       inside `<think>`; input repair ("20" to 20, bash to shell).
       *Accept:* recorded transcripts from the qwen and gemma families parse;
       a call inside `<think>` never runs.
 - [ ] <!-- workspace:id=work:9ffa91c9-4805-5ac9-8f2b-9992efb5e15f --> Four tools (`shell`, `read`, `note`, `image`).
       *Accept:* the measured tool block stays under 1,000 tokens.
-- [ ] <!-- workspace:id=work:583d61d4-807a-5e2d-8eea-cec47bb90fce --> Sandbox: bwrap with a tmpfs root, read-only `/usr`, `VACUUM INTO`
+- [x] <!-- workspace:id=work:583d61d4-807a-5e2d-8eea-cec47bb90fce --> Sandbox: bwrap with a tmpfs root, read-only `/usr`, `VACUUM INTO`
       snapshots at `/data`, no home, no network.
       *Accept:* `WITH … DELETE`, `PRAGMA user_version=7`, a write under
       `/data`, a read of `$HOME` and a network call all fail; a SELECT
       returns rows.
-- [ ] <!-- workspace:id=work:391f5985-8f37-5492-a375-69565838a47f --> Sources (D2): the docs library plus databases Ethan adds; snapshot
+      *Already done, checked 2026-12-25:* every refusal in the list is a case in `packages/harness/src/sandbox/sandbox.test.ts`.
+- [x] <!-- workspace:id=work:391f5985-8f37-5492-a375-69565838a47f --> Sources (D2): the docs library plus databases Ethan adds; snapshot
       refresh and freshness on screen.
       *Accept:* a snapshot of a live WAL database under concurrent writes is
       consistent; a fresh install connects nothing personal.
+      *Already done, checked 2026-12-25:* `sources.test.ts` starts empty and snapshots a live WAL database under a separate writer.
 - [ ] <!-- workspace:id=work:ee5ef346-5832-5383-a0fe-8db10075a8d8 --> Context accounting: fixed prefix, a reserve for the reply and a
       summary, compaction at the selected window.
       *Accept:* a 16k thread that crosses its budget compacts and continues;
@@ -1163,16 +1177,20 @@ RS-03 remains dropped.
 
 - [x] <!-- workspace:id=work:6f64f21a-3033-507f-aafe-f17f3bd1970b --> Keep running replies in one turn map and one reducer, including off-screen first-word time and reconnect snapshots.
       *Done 2026-11-09:* “Hold every running reply in one turn map with one reducer”; listed-only turns mark the sidebar without holding the queue.
-- [ ] <!-- workspace:id=work:fbae140a-52c0-55b0-a978-0dd9a2362dc0 --> Stop during a replayed-send acknowledgment can miss the real running turn: `app.ts` returns a synthetic saved id and the client's replay branch clears its pending turn.
+- [x] <!-- workspace:id=work:fbae140a-52c0-55b0-a978-0dd9a2362dc0 --> Stop during a replayed-send acknowledgment can miss the real running turn: `app.ts` returns a synthetic saved id and the client's replay branch clears its pending turn.
       *Accept:* replay returns the active id when present and a Stop at admission cancels it on the server.
-- [ ] <!-- workspace:id=work:a99c6e69-d3f5-5b10-ba25-9e4303fbb829 --> A failure after fit passes but before the user row is saved emits no terminal event in `apps/server/src/app.ts`.
+      *Already done, checked 2026-12-25:* a repeated send makes no turn and Stop names the record on screen (788a1c49, ac97162f; `turn-queue.test.ts`, `app.test.ts`).
+- [x] <!-- workspace:id=work:a99c6e69-d3f5-5b10-ba25-9e4303fbb829 --> A failure after fit passes but before the user row is saved emits no terminal event in `apps/server/src/app.ts`.
       *Accept:* another window clears the listed running marker without waiting for reconnect when admission fails there.
-- [ ] <!-- workspace:id=work:c587a493-aab1-56bb-9bf4-37a11af524c5 --> Sending into a chat with a listed-only turn replaces its marker; a turn-active refusal drops it until the other client's start arrives (`session/chat.ts`).
+      *Already done, checked 2026-12-25:* `admit.ts` refuses the record and every window is told (`reply-table.test.ts`, `reply-ended.spec.ts`).
+- [x] <!-- workspace:id=work:c587a493-aab1-56bb-9bf4-37a11af524c5 --> Sending into a chat with a listed-only turn replaces its marker; a turn-active refusal drops it until the other client's start arrives (`session/chat.ts`).
       *Accept:* a held other-client start and refused local send retain the sidebar's truthful running state.
+      *Already done, checked 2026-12-25:* the send waits as its own record beside the running one (`turn-queue.test.ts`).
 - [ ] <!-- workspace:id=work:dfb15422-3ee5-5105-abe9-26b32192cffe --> Another window starts a reply in a chat while this window's send is still unanswered: this send is refused as turn-active, and this window's Stop then stops the other window's reply, which is the one on screen (chat row 32 edge case, 2026-11-13).
       *Accept:* the refused send keeps its words with a true line, and a browser test with two windows shows which reply Stop stops (the owner decides: only this window's own, or the reply on screen whoever sent it).
-- [ ] <!-- workspace:id=work:0d656ff2-effc-5c4c-9ffb-9e3d65679a19 --> `oldTurns` in `session/chat.ts` only retires ids on terminal events, so missed terminals can grow the set for the session's lifetime.
+- [x] <!-- workspace:id=work:0d656ff2-effc-5c4c-9ffb-9e3d65679a19 --> `oldTurns` in `session/chat.ts` only retires ids on terminal events, so missed terminals can grow the set for the session's lifetime.
       *Accept:* repeated missed endings stay bounded without allowing late events into a replacement turn.
+      *Already done, checked 2026-12-25:* `oldTurns` is gone (ac97162f); what replaced it is emptied at every connection (`records.ts`).
 - [ ] <!-- workspace:id=work:3226a596-aaa1-5051-914e-fe2f6a70a940 --> Exercise listed-turn send refusal and a listed turn's later start in the browser; `listed-turn.test.ts` currently proves those ordering paths in memory.
       *Accept:* the visible marker, controls and thinking clock follow the same rules under delayed delivery.
 - [ ] <!-- workspace:id=work:41ca497f-e406-5a64-854b-f935d39c1f8a --> Add browser proof for the queued-edit late-confirmation race; session/persistence fixtures cover it, but `thread-drafts.spec.ts` does not drive it.
