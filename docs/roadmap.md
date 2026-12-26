@@ -592,6 +592,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [ ] <!-- workspace:id=work:619330ac-ce2b-58ea-82fe-aaef1f191d9f --> Draft startup: words typed during the IndexedDB read are not saved until another change, because `watchDraft` subscribes after restoration.
       *Accept:* hold the read, type, release it, then reload without another edit and recover the words.
 - [ ] <!-- workspace:id=work:9910392e-7d4f-5cba-8d20-4cc4ca593217 --> Draft recovery: one malformed queued row makes `recoverDraft` reject the record, including its saved chat drafts.
+      *In progress 2026-12-25:* Moved picture validation to the existing per-row check. The two saved formats now have the same test with an owed queue and two chat drafts.
       *Accept:* a bad queue row leaves valid queued rows and draft slots recoverable.
       *2026-11-14:* the queue is kept by the server now, and a saved queue is read only when the save says the server still owes it (`queueOnServer` and `owed` in `draft-persistence.ts`); `recoverDraft` still drops the whole record, draft slots included, on one bad row of that saved queue. A new reading must hold an owed save with one bad row and check that the slots and the other rows come back.
 - [x] <!-- workspace:id=work:6a743bca-bfda-5ee9-97cd-6649910d248c --> Retrying `watchDraft` can replace an unchanged in-memory queue with the saved queue in `draft-persistence.ts`.

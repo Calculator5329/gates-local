@@ -54,7 +54,7 @@ function recoverStored(value: unknown, attachments: unknown): Saved | undefined 
   if (saved?.["format"] !== 2) return recoverDraft(value);
   const payload = record(attachments);
   const queuedImages = record(payload?.["queued"]);
-  if (!payload || !strings(payload["images"]) || !queuedImages || !Object.values(queuedImages).every(strings) || !Array.isArray(saved["queued"])) return;
+  if (!payload || !strings(payload["images"]) || !queuedImages || !Array.isArray(saved["queued"])) return;
   const slotImages = Array.isArray(payload["slots"]) ? payload["slots"] : [];
   const slots = Array.isArray(saved["slots"]) ? saved["slots"].map((entry, i) => {
     const slot = record(entry), draft = record(slot?.["draft"]), images = record(slotImages[i]), before = record(draft?.["beforeEdit"]);
