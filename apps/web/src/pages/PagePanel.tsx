@@ -8,6 +8,7 @@ import { savePage } from "./save.ts";
 import { closePanel, follow, showVersion, shownOf, usePages, useView } from "./pages.ts";
 import { useSandboxOff } from "./sandbox.ts";
 import { useLoad } from "../lib/ui/kit/async.ts";
+import { closedByBack } from "../lib/ui/back.ts";
 import "./pages.css";
 
 function HeadButton({ icon, tip, testid, onClick, pressed, disabled, xs, cls }: { icon: IconId; tip: string; testid: string; onClick: () => void; pressed?: boolean; disabled?: boolean; xs?: boolean; cls?: string }) {
@@ -44,8 +45,9 @@ export function PagePanel({ threadId }: { threadId: string }) {
   const covering = useCallback((el: HTMLElement | null) => {
     if (el === null) return undefined;
     setCovering(cover);
-    return () => setCovering(false);
-  }, [cover]);
+    const stay = cover ? closedByBack(() => closePanel(threadId)) : undefined;
+    return () => { setCovering(false); stay?.(); };
+  }, [cover, threadId]);
   const big = useMemo(() => shown !== undefined && pageBytes(shown.code) > PAGE_MAX, [shown]);
   const held = sandboxOff === true && ran !== shown?.code;
   const runs = visible && !code && !big && sandboxOff !== undefined && !held;

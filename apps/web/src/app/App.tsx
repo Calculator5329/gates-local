@@ -26,6 +26,7 @@ import { NA, type Section, type State, getState, overChat, setState, useStore } 
 import { useDraft } from "../lib/store/drafts.ts";
 import { syncWindowTitle } from "./titlebar.ts";
 import { keepSheetFocus } from "./sheet-focus.ts";
+import { closedByBack } from "../lib/ui/back.ts";
 import { useCovering } from "../pages/cover.ts";
 import { ApplyButton } from "../workspace/Apply.tsx";
 import { PHONE, POP_EL, SheetHead, Tip, TurnSkel, anchorOf, closePop, isPhone, isTouch, menuKeys, place, tabStops, useMedia } from "../lib/ui/ui.tsx";
@@ -435,8 +436,11 @@ export function App() {
   useEffect(() => {
     if (popId === null || !isPhone()) return;
     const sheet = document.getElementById(POP_EL[popId]);
-    if (sheet !== null) return keepSheetFocus(sheet);
-  }, [popId, popOpen]);
+    if (sheet === null) return;
+    const free = keepSheetFocus(sheet);
+    const stay = closedByBack(() => closePop(true));
+    return () => { free(); stay(); };
+  }, [popId, popOpen, picker.kind, imagePicker.kind]);
   useDocumentEvent("keydown", onKey);
   useDocumentEvent("touchstart", onTouchStart, { passive: true });
   useDocumentEvent("touchend", onTouchEnd, { passive: true });

@@ -1066,6 +1066,7 @@ a.btn{text-decoration:none}
 .hb,.sb-x,.sb-tools .ibtn,.sb-foot .ibtn{width:44px;height:44px}
 .sb-x{display:inline-flex;margin-left:auto}
 .sb-row,.sb-act,.sb-search{min-height:44px}
+.sb-foot{padding-bottom:max(12px,env(safe-area-inset-bottom))}
 .sb-row .ago{width:40px;text-align:right}
 .sb-status{width:40px}
 .md .cb pre{padding-right:16px}
@@ -1094,7 +1095,7 @@ a.btn{text-decoration:none}
 .tl{padding:0 16px}
 .cw{padding:0 12px max(12px,env(safe-area-inset-bottom))}
 .c-note{width:calc(100% - 24px)}
-.ta{font-size:16px;padding:10px 12px 6px;min-height:40px}
+.ta{font-size:16px;padding:10px 12px;min-height:44px}
 .cf{padding:0 6px 4px}
 .cf .pill,.cf .meter{display:none}
 .ctl{padding:0 8px;min-height:44px}
@@ -1113,6 +1114,8 @@ a.btn{text-decoration:none}
 .draft-in{flex:1 0 auto;display:flex;flex-direction:column}
 /* the mark sits low in the free space, just above the docked bar */
 .start-mark{margin:auto auto 24px}
+/* a notice sits over the bar, where the mark is */
+.draft-in:has(.c-note) .start-mark{visibility:hidden}
 .draft-in .banner-slot{order:2;padding:12px 0 0}
 #draftComposerSlot{order:3;position:sticky;bottom:0;margin-top:16px;padding-bottom:max(12px,env(safe-area-inset-bottom));background:var(--background)}
 .pop{position:fixed;inset:auto 0 0!important;width:auto!important;max-height:70dvh;overflow-y:auto;z-index:50;border:0;border-top:1px solid var(--popover-border);border-radius:var(--r-lg) var(--r-lg) 0 0;background:var(--popover);padding-bottom:env(safe-area-inset-bottom)}
@@ -1128,7 +1131,7 @@ a.btn{text-decoration:none}
 .ctx-c{flex:1;align-items:stretch}
 .mi{min-height:48px;align-items:center}
 .mi .ic{margin-top:0}
-.set-in{padding:16px 16px 32px}
+.set-in{padding:16px 16px max(32px,env(safe-area-inset-bottom))}
 .set>.banner{margin:16px 16px 0}
 .set-list{display:block}
 .set.listing .set-in>:not(.set-list),.set:not(.listing) .set-list{display:none}
@@ -1136,6 +1139,8 @@ a.btn{text-decoration:none}
 .sl-r+.sl-r{border-top:1px solid var(--border)}
 .sl-r:hover{background:var(--hover)}
 .sl-r .mn{flex:1;font-size:14px;font-weight:500}
+.stopask-f{justify-content:flex-end}
+.stopask-n{flex:1 1 100%}
 .sv:empty{display:none}
 .ph-hide{display:none}
 /* a reply reads in 8/16/24 steps */
@@ -1169,7 +1174,7 @@ a.btn{text-decoration:none}
 .sb-group,.sb-empty,.sb-row .ago,.sb-fold-n,.u-act .tm,.a-act .meta,.stop-mark,.wr-m,.think,.qa,.mi small,.fp-n,.fp-mt,.axis,.lg-r .nm small,.meas span,.grp-t,.sl .d,.dl-v small,.badge,.fr-st,.fr-sub,.fr-note,.na,.btn.ghost,.upd-res,.prog-l,.kl td.k,.mini-seg button,.seg2 button{font-size:14px}
 .ta::placeholder,.sb-search input::placeholder,.inp::placeholder{color:var(--muted-foreground)}
 }
-/* touch: hover-only things get a tap path and every target is at least 44 by 40 */
+/* touch: hover-only things get a tap path and every target is at least 44 by 44 */
 @media (hover:none){
 .u-act{visibility:hidden}
 .turn:focus-within .u-act{visibility:visible;opacity:1}
@@ -1182,12 +1187,25 @@ a.btn{text-decoration:none}
 .a-act.stop>:not(.stop-mark),.a-act.stop .s{opacity:1}
 .a-act.stop .stop-mark{margin-left:10px}
 .col{--turn-after-done:24px;--u-act-h:44px}
-.ctl,.pill,.meter,.btn,.think,.wr-line,.qa,.link,.sb-row,.sb-act,.sb-search{min-height:44px}
+.ctl,.pill,.meter,.btn,.think,.wr-line,.qa,.link,.sb-row,.sb-act,.sb-search,.sb-fold,.inp,.co-act,.earlier,.stopask-n{min-height:44px}
+.ibtn,.co-act{min-width:44px;min-height:44px}
+.co-act{padding:0 12px;justify-content:center}
+/* these two are taller than their line: the row keeps the height of its words */
+.mp a.link{display:inline-flex;align-items:center;margin:-12px 0}
+.grp-h .ibtn{margin:-12px -8px -12px 0}
+/* a phone zooms the page in on a field under 16 px, and stays there */
+input,textarea{font-size:16px!important}
+/* the ring keeps its size inside the bigger target */
+.swatches{gap:0;margin-left:-6px}
+.swatch{width:44px;height:44px;border:6px solid transparent;background-clip:padding-box}
+/* the drawer's Close, New thread, row menus and the fold's chevron stand in one column */
+.sb-head,.sb-top{padding-right:12px}
+.sb-fold .ic{margin:0 10px 0 14px}
 .sb-clear{width:44px;height:44px;margin-right:-10px}
 .send{width:44px;height:44px;padding:4px;transform:none!important}
 .send .ldring{inset:-2px;width:calc(100% + 4px);height:calc(100% + 4px)}
 .cf-r .send{background-clip:content-box}
-.seg2 button,.mini-seg button{height:40px;min-width:44px}
+.seg2 button,.mini-seg button{height:44px;min-width:44px}
 .switch{box-sizing:content-box;border:11px solid transparent;background-clip:padding-box;margin:-11px}
 }
 /* ---------------------------------------------------------------- Settings › Models (Models.tsx; the models-a4 design plus the M3 rows) */
@@ -1419,7 +1437,8 @@ button.dl-btn:disabled,button.dl-btn:disabled:hover{opacity:.45;cursor:not-allow
   .sv{flex-wrap:wrap;min-width:0;max-width:100%}
   /* Settings > Updates: the release link and the control keep their own line, whether or not the link shows. */
   .srow:has(>.sv>.upd-acts)>.sv{flex:1 1 100%}
-  .srow .inp{flex:1 1 140px;min-width:0;width:auto}
+  /* an address shows whole: a button that leaves it less takes the next line */
+  .srow .inp{flex:1 1 220px;min-width:0;width:auto}
   /* a row whose control is a text box (Runtime's folder and program paths) gives the box the full width */
   .srow:has(>.sv>.inp)>.sv{flex:1 1 100%}
   /* A changing status must not resize the path column. */
@@ -1431,7 +1450,7 @@ button.dl-btn:disabled,button.dl-btn:disabled:hover{opacity:.45;cursor:not-allow
   .srow.src .mp-acts{grid-column:3;grid-row:1 / span 2}
   .srow.src .mp-kebab{min-width:44px;min-height:44px}
   .cfm .mono{white-space:normal;overflow-wrap:anywhere}
-  .set:not(.listing) .set-in:has(.mp){padding:0 16px 32px}
+  .set:not(.listing) .set-in:has(.mp){padding:0 16px max(32px,env(safe-area-inset-bottom))}
   .mp-head{padding-top:12px}
   .mp-head h1{display:none}
   .mp-mi,.mp-opt{min-height:44px}
@@ -1498,7 +1517,7 @@ button.dl-btn:disabled,button.dl-btn:disabled:hover{opacity:.45;cursor:not-allow
 /* Picker frame stays eager for its import-error screen. */
 .model-picker{display:none;position:fixed;z-index:50;width:min(608px,calc(100vw - 16px));height:392px;max-height:calc(100dvh - 16px);overflow:hidden;flex-direction:column;background:var(--popover);border:1px solid var(--popover-border);border-radius:var(--r-ctl);box-shadow:var(--popover-shadow);--r-picker:4px;}
 .model-picker.open{display:flex}
-@media(max-width:640px){.model-picker{width:min(360px,calc(100vw - 16px));height:392px;bottom:8px}}
+@media(max-width:640px){.model-picker{width:min(360px,calc(100vw - 16px));height:392px;bottom:max(8px,env(safe-area-inset-bottom))}}
 .pk-search{display:flex;align-items:center;gap:4px;min-height:42px;height:42px;margin:0 12px;padding:8px 0;border-bottom:1px solid var(--border-strong)}
 .pk-search .ic{color:var(--muted-foreground)}
 .pk-search input{width:100%;min-width:0;height:24px;line-height:24px;border:0;outline:0;background:transparent;font-size:14px}

@@ -60,7 +60,9 @@
    header may take a second line for Usage's controls */
 @media (max-width:640px){
   .dlg-body{padding:14px 12px 16px}
-  .dlg{width:100vw;height:100dvh;border:0;border-radius:0}
+  .dlg{width:100vw;height:100dvh;border:0;border-radius:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
   .dlg-head{flex-wrap:wrap;height:auto;min-height:52px;padding:4px 4px 4px 14px}
+  /* a long name takes two lines, so what stands after it stays on the first row */
+  .dlg-head h2{flex:1 1 0;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:20px;white-space:normal;overflow-wrap:anywhere}
   .dlg .dlg-x{width:44px;height:44px}
 }

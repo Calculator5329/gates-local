@@ -69,7 +69,7 @@
 /* 320 px: the controls take a second line under the title and Close, the numbers
    go two and two, three dates stay, and the speed keeps its figure without the track. */
 @media (max-width:640px){
-  .us-ctl{order:1;flex-basis:100%}
+  .us-ctl{order:1;flex-basis:100%;padding-right:10px}
   .us-nums{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}
   .us-num b{font-size:18px}
   .us-x-odd{display:none}

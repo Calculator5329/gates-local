@@ -29,7 +29,8 @@ import { CATALOG, RUNTIME, answered, chooseModel, createModels, decided, memoryC
 import { createThreads, withMessage } from "../../thread/threads.ts";
 import { applyAccent, applyTheme, dataFolder, serverUrl, webServerUrl } from "./platform.ts";
 import { createSettingsReads } from "../../settings/settings-reads.ts";
-import { createNavigation, enterScreen, exitScreen, onScreenEntry } from "../../app/navigation.ts";
+import { createNavigation } from "../../app/navigation.ts";
+import { answersBack, enterScreen, exitScreen } from "../ui/back.ts";
 import { createUpdates } from "../../updates/updates.ts";
 import { speedsChanged, speedsRead } from "../../models/speed.ts";
 import { measureOf, measureRefused, measureStarted, measureTurned, measuresChanged, measuresRead, measuringChanged, runOf } from "../../measure/measures.ts";
@@ -317,7 +318,7 @@ const navigation = createNavigation({
   sectionShown: (section) => { if (section === "tools") checkShell(); },
 });
 export const { openThread, newThread, openSettings, leaveSettings, closeSettings, toggleSettings, toggleModels, cancelPendingSettings, initialView, finishFirstRun, leavePictures, togglePictures } = navigation;
-export { spareScreenEntry } from "../../app/navigation.ts";
+export { spareScreenEntry } from "../ui/back.ts";
 const { firstRunDone, rememberFirstRunDone } = navigation;
 
 const usageSession = createUsage({
@@ -330,7 +331,7 @@ const usageSession = createUsage({
 export const { openUsage, closeUsage, toggleUsage, usageData } = usageSession;
 
 export function onScreenPop(): void {
-  if (onScreenEntry()) return;
+  if (!answersBack()) return;
   const s = getState();
   if (s.panel !== null) usageSession.closeUsage(true, true);
   if (overChat(s.view)) closeSettings();

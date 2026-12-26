@@ -47,7 +47,7 @@
 /* narrow window and phone (cover.ts COVER): the panel covers the chat; close gives it back.
    The panel is the window already, so its own-window button gives the title its room */
 @media (max-width:1099px){
-.pg-panel{position:fixed;inset:0;z-index:44;width:auto;border-left:0;padding-top:env(safe-area-inset-top)}
+.pg-panel{position:fixed;inset:0;z-index:44;width:auto;border-left:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 .pg-head .pg-wide{display:none}
 }
 @media (max-width:1023px){
@@ -58,4 +58,8 @@
 @media (max-width:480px){
 .pg-head>.ic,.pg-sep{display:none}
 .pg-step{margin-right:0}
+/* one version has nothing to step through: its room goes to the name */
+.pg-step:has(>:first-child:disabled):has(>:last-child:disabled){display:none}
+.pg-code{white-space:pre-wrap;overflow-wrap:anywhere}
 }
+@media (hover:none){.pg-chip{height:44px}}

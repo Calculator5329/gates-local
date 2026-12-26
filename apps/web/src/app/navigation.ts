@@ -2,21 +2,12 @@ import { type Section, type State, chatReady, getState, overChat, setState } fro
 import { picturesScreen, settingsScreen } from "./screen-loaders.ts";
 import { cancelQueuedDraft, renewDraft } from "../lib/store/drafts.ts";
 import { afterCommit } from "../lib/ui/kit/focus.ts";
+import { enterScreen, exitScreen } from "../lib/ui/back.ts";
 
 export function threadFromHash(): string | null {
   const m = /^#thread=(.+)$/.exec(location.hash);
   return m?.[1] ? decodeURIComponent(m[1]) : null;
 }
-
-const SCREEN_ENTRY = "gl-screen";
-export const onScreenEntry = () => (history.state as { [SCREEN_ENTRY]?: boolean } | null)?.[SCREEN_ENTRY] === true;
-export function enterScreen(): void {
-  if (!onScreenEntry()) history.pushState({ [SCREEN_ENTRY]: true }, "");
-}
-export function exitScreen(): void {
-  if (onScreenEntry()) history.back();
-}
-export const spareScreenEntry = () => onScreenEntry() && !overChat(getState().view) && getState().panel === null;
 
 function caretBack(): void {
   afterCommit(() => {
@@ -34,7 +25,7 @@ function caretBack(): void {
 function setHash(threadId: string | null): void {
   const next = threadId === null ? " " : `#thread=${encodeURIComponent(threadId)}`;
   if (location.hash !== next.trim()) history.replaceState(null, "", threadId === null ? location.pathname + location.search : next);
-  else if (onScreenEntry()) history.back();
+  else exitScreen();
 }
 
 interface NavigationEffects {

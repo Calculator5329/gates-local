@@ -85,6 +85,8 @@
 .model-picker .pk-fam{width:44px;height:44px;min-height:44px}
 .model-picker .pk-fam[aria-pressed=true]:after{right:3px;top:12px}
 .pk-search,.pk-context-head{height:44px;min-height:44px}
+.pk-search{padding:0}
+.pk-search input{height:44px}
 .pk-context{display:none;border-left:0}
 .step-context .pk-main{display:none}
 .step-context .pk-context{display:block}
@@ -103,4 +105,5 @@
 .pk-bottom{height:48px;min-height:48px}
 .pk-bottom button{height:44px}
 .pk-ctx-row{height:44px}
+.pk-detail{min-height:44px;margin-top:4px;font-size:14px}
 }

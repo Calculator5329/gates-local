@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useCallback } from "react";
+import { closedByBack } from "./back.ts";
 import { Icon } from "./icons.tsx";
 import "./panel.css";
 
@@ -15,9 +16,10 @@ function focusBox(el: HTMLDivElement | null): void {
 }
 
 export function Dialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  const back = useCallback((el: HTMLElement | null) => (el === null ? undefined : closedByBack(onClose)), [onClose]);
   return (
     <>
-      <div className="dlg-dim" data-testid="ui.dialog.scrim" aria-hidden="true" onClick={(e) => { const icon = footIconAt(e.clientX, e.clientY); if (icon === null) onClose(); else icon.click(); }} />
+      <div ref={back} className="dlg-dim" data-testid="ui.dialog.scrim" aria-hidden="true" onClick={(e) => { const icon = footIconAt(e.clientX, e.clientY); if (icon === null) onClose(); else icon.click(); }} />
       <div ref={focusBox} className="dlg" role="dialog" aria-modal="true" aria-label={label} data-testid="ui.dialog.panel" tabIndex={-1}>
         {children}
       </div>

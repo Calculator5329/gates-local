@@ -5,6 +5,8 @@
 // model picker; Settings is a list screen and a section
 // screen with a back button. None of it may scroll the page sideways.
 import type { Page } from "@playwright/test";
+import { createClient } from "@gates-local/contracts";
+import { LOAN_PROMPTS } from "../fake-ollama/page-replies.ts";
 import { expect, listButton, stack, test, waitReady } from "./fixtures.ts";
 
 /** Thu 2026-11-12 14:00 in Chicago, as in the screenshot rig. */
@@ -393,3 +395,114 @@ for (const [width, use] of [["412", PHONE], ["360", NARROW]] as const) {
     });
   });
 }
+
+/** Every control on screen under 44 px either way, past a side edge, or a field whose text is under 16 px (a phone zooms in on it and stays). */
+const hardToTap = (page: Page) => page.evaluate(async () => {
+  const out: string[] = [];
+  // measured where things rest, not mid-way through a slide
+  await Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished));
+  for (const el of document.querySelectorAll<HTMLElement>("button,a[href],input:not([type=file]),textarea,summary,[role=button],[role=switch],[role=menuitem],[role=radio]")) {
+    // a link in an answer's prose is as tall as its line
+    if (el.closest("[inert]") !== null || el.matches(".md a") || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const r = (el.matches("[type=checkbox]") ? el.closest("label") ?? el : el).getBoundingClientRect();
+    if (r.width === 0) continue;
+    const name = el.dataset["testid"] ?? el.outerHTML.slice(0, 80);
+    if (r.height < 43.9 || r.width < 43.9) out.push(`${name}: ${Math.round(r.width)} by ${Math.round(r.height)}`);
+    if (r.left < -0.5 || r.right > innerWidth + 0.5) out.push(`${name}: past the side`);
+    if (el.matches("input:not([type=checkbox]),textarea") && Number.parseFloat(getComputedStyle(el).fontSize) < 16) out.push(`${name}: ${getComputedStyle(el).fontSize} text`);
+  }
+  return out;
+});
+
+const LONG_NAME = "a-very-long-file-name-for-the-quarterly-trip-budget-and-hotel-comparison-final-v2.txt";
+
+test.describe("a hand on a 390 px phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, seed: "files", seedAt: undefined, olderOpen: false });
+
+  // Guards the 44 px rule of the touch block in styles.css: the chat, the picker, the drawer, Usage and six Settings pages each broke it.
+  test("every control is 44 px to reach and no field zooms the page, across the chat, its sheets, Settings and Usage", async ({ page, open, seededThread }) => {
+    test.setTimeout(60_000);
+    test.info().annotations.push({ type: "budget", description: "One pass over the chat, the drawer, the picker, ten Settings screens and Usage; each is one measurement." });
+    const reach = async (state: string) => expect.soft(await hardToTap(page), state).toEqual([]);
+    await open(`#thread=${seededThread ?? ""}`);
+    await waitReady(page);
+    await expect(page.getByTestId("chat.file")).toHaveCount(2);
+    await reach("a chat with files");
+    await page.locator("#modelBtn").tap();
+    await expect(page.locator("#picker .pk-r").first()).toBeVisible();
+    await reach("the picker");
+    await page.locator('#picker .pk-r[data-m="gemma4:12b"] .pk-select').tap();
+    await expect(page.locator("#picker .pk-context")).toBeVisible();
+    await reach("the picker's context step");
+    await page.keyboard.press("Escape");
+    await openDrawer(page);
+    await reach("the drawer");
+    // Close, New thread and the row menus stand in one column
+    const centres = await page.locator('.sb-x, [data-testid="sidebar.top.new-thread"], .sb .sb-menu').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return Math.round(r.x + r.width / 2); }));
+    expect.soft(new Set(centres).size, `one column: ${centres.join(" ")}`).toBe(1);
+    await page.getByTestId("sidebar.foot.usage").tap();
+    await expect(page.getByTestId("ui.dialog.panel")).toBeVisible();
+    await reach("Usage");
+    await page.getByTestId("ui.dialog.close").tap();
+    await phoneSettings(page);
+    await reach("the Settings list");
+    for (const section of ["General", "Models", "Instructions", "Library", "Tools", "Packages", "Image generation", "Runtime", "Advanced"]) {
+      await listButton(page, section).tap();
+      await expect(page.locator(".set-bar h2")).toHaveText(section);
+      await expect(page.locator(".set [data-skel]")).toHaveCount(0);
+      await reach(`Settings, ${section}`);
+      await page.getByTestId("settings.shell.back").tap();
+    }
+  });
+
+  // Guards the phone's Back: over a preview, a page or a sheet it left the app. The long name pushed Close to a second row.
+  test("a long-named file's Close stays on the first row, its text wraps, and Back closes a preview, a page and a sheet and stays in the chat", async ({ page, open }) => {
+    test.setTimeout(60_000);
+    test.info().annotations.push({ type: "budget", description: "Two streamed replies, one with a tool call, then a preview twice, the picker and a page." });
+    await open();
+    await waitReady(page);
+    const server = new URL(page.url()).searchParams.get("server") ?? "";
+    await createClient(new WebSocket(server)).call("settings.update", { tools: true });
+    const say = async (text: string, replies: number) => {
+      await page.locator("#ta").fill(text);
+      await page.getByTestId("chat.composer.send").tap();
+      await expect(page.locator(".turn.a.done")).toHaveCount(replies, { timeout: 20_000 });
+    };
+    await say(`Use the tool to write \`${LONG_NAME}\` with \`${"A line of a long log. ".repeat(200)}\``, 1);
+    const chat = page.url();
+    const dialog = page.getByTestId("ui.dialog.panel");
+
+    await page.getByTestId("chat.file.preview").tap();
+    const body = page.getByTestId("chat.file.preview.body");
+    await expect(body).toContainText("A line of a long log.");
+    const [close, title] = [await page.getByTestId("ui.dialog.close").boundingBox(), await dialog.locator("h2").boundingBox()];
+    expect((close?.x ?? 0) + (close?.width ?? 0), "Close is at the right edge").toBeGreaterThan(380);
+    expect(close?.y ?? 99, "Close is on the first row").toBeLessThan((title?.y ?? 0) + (title?.height ?? 0));
+    expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth), "the text wraps").toBeLessThanOrEqual(0);
+    expect(await body.evaluate((el) => el.getBoundingClientRect().bottom), "the end of the text can be reached").toBeLessThanOrEqual(844);
+    await page.getByTestId("ui.dialog.close").tap();
+    await expect(dialog).toHaveCount(0);
+
+    await page.getByTestId("chat.file.preview").tap();
+    await expect(dialog).toBeVisible();
+    await page.goBack();
+    await expect(dialog).toHaveCount(0);
+    expect(page.url()).toBe(chat);
+
+    await page.locator("#modelBtn").tap();
+    await expect(page.locator("#picker")).toBeVisible();
+    await page.goBack();
+    await expect(page.locator("#picker")).toBeHidden();
+    expect(page.url()).toBe(chat);
+
+    await stack.scenario("threads");
+    await say(LOAN_PROMPTS[0], 2);
+    await page.getByTestId("pages.chip").tap();
+    await expect(page.getByTestId("pages.panel")).toBeVisible();
+    expect(await hardToTap(page), "the page over the chat").toEqual([]);
+    await page.goBack();
+    await expect(page.getByTestId("pages.panel")).toHaveCount(0);
+    expect(page.url()).toBe(chat);
+    await expect(page.locator(".turn.a.done")).toHaveCount(2);
+  });
+});
