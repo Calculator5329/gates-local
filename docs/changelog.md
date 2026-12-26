@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Check live answers as older chat history fills in
+
+- The long-thread browser journey only sent a question after history finished loading. A new case holds the live reply after 12 words, lets earlier messages fill in, and checks the final answer and the reader’s position.
+
 ## 2026-12-25: Exercise chat history without idle callbacks
 
 - The long-chat journey depended on a browser idle callback. A second case disables it, checks the timer-driven slices and checks that loading an earlier page keeps the reader’s position.
