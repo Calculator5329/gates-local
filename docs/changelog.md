@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25: Pictures stays where you scrolled
+
+- Pictures: with more than 200 pictures you could not scroll past the first page. When older pictures loaded, or a new one was made, the screen jumped back to the picked picture, which is usually the newest one, at the top. It ran the "bring the pick into view" step on every change of the list. Now only a changed pick or the same list laid out again (a resize) does that, and the picture you were looking at stays put.
+- Tests: two window tests scroll far down and then load the next page, and make a new picture; both landed at 0 on the old code.
+- Roadmap: sixteen chat items were already done and are ticked with their evidence, and a walk of the real window added the faults it found.
+
 ## 2026-12-23: a reload keeps the whole chat, and four more faults a test bench found
 
 - Chat: reloading just as a reply began could hide the whole earlier conversation until the next reload. The page reads the list of running replies first and the chat a moment later. When the new question was saved between the two, the page took that one question for the whole chat and never read the rest. Now rows that arrive before the chat has been read never count as the chat, so it is always read.

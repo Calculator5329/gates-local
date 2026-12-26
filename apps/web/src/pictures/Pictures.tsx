@@ -340,7 +340,7 @@ function SheetView({ list, sel, phone, q, next }: { list: readonly Picture[]; se
     if (el === null) return;
     if (before !== null && before.q !== q) el.scrollTop = 0;
     else if (before !== null) holdPlace(el, before, list, sheet);
-    if (before === null || before.last !== last || before.list !== list || before.sheet !== sheet) showPick(el, list, sheet, last);
+    if (before === null || before.last !== last || (before.list === list && before.sheet !== sheet)) showPick(el, list, sheet, last);
     // why: a sheet laid out before its width is read has no true height to ask against
     if (width > 0 && (before === null || before.next !== next || before.sheet.height !== sheet.height)) askNearEnd(el, sheet.height, next);
   }, [list, sheet, q, last, next]);
