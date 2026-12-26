@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25: package sizes and cancelled transfers
+
+- The Packages total could look like an exact count of disk space. It now says how many bytes are in the installed files, which is also how the before-install estimate is calculated.
+- A test could miss a cancelled package download affecting the next shelf. Two shelves now exercise that wait and a cancellation during it. Removing either safeguard failed the test. Removing the cleanup after a nested npm install failed its own test.
+- The update switch once gave only a date. The change in `5cb55d9e` names the installed version and explains what switching on or off does. The Settings test checks both positions.
+
 ## 2026-12-25: new chats remember the model you used
 
 - Restarting with nothing loaded could forget the last choice. Without a saved default, the server now remembers the last successful pick or reply and checks that model against the installed list and available memory. Two fresh windows agree after a restart.

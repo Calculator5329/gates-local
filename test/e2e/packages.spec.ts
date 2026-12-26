@@ -17,7 +17,7 @@ test("a shelf downloads with progress, a bad file fails with Retry, and switchin
   await expect(page.locator(".set h1").first()).toHaveText("Packages");
   const disk = page.getByTestId("settings.packages.disk");
   const cell = (id: string) => page.getByTestId(`settings.packages.cell-${id}`);
-  await expect(disk).toContainText("0 MB on disk, 0 shelves on");
+  await expect(disk).toContainText("0 MB in files, 0 shelves on");
   await expect(page.locator(".pk-grid")).toContainText("in Web and apps");
   await expect(page.getByTestId("settings.packages.head-python"), "before any switch the runtime's size is named").toHaveAttribute("data-tip", /^Python 3\.\d+ runtime, \d+ MB, comes with the first shelf$/);
 
@@ -26,7 +26,7 @@ test("a shelf downloads with progress, a bad file fails with Retry, and switchin
   await expect(cell("starter-python")).toHaveAttribute("data-state", "on", { timeout: 15_000 });
   await expect(disk).toContainText("1 shelf on");
   await expect(page.getByTestId("settings.packages.runtimes"), "the grey part of the bar is named").toHaveAttribute("data-tip", /^Runtimes: Python 3\.\d+, \d+ MB$/);
-  await expect(disk).not.toContainText("0 MB on disk");
+  await expect(disk).not.toContainText("0 MB in files");
 
   await page.getByTestId("settings.packages.switch-data-python").click();
   await expect(cell("data-python")).toHaveAttribute("data-state", "failed", { timeout: 15_000 });

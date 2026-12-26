@@ -165,6 +165,40 @@ describe("the Packages switches", () => {
     packages.close();
   });
 
+  it.each([false, true])("a shelf waiting for a cancelled runtime starts a fresh download unless switched off too (off: %s)", async off => {
+    const { pins, service, fetchFake } = fixture();
+    let finish!: () => void;
+    const closing = new Promise<void>(resolve => { finish = resolve; });
+    let first: AbortSignal | undefined;
+    let requests = 0;
+    const packages = service(async (input, init) => {
+      if (String(input) === pins.python.url && ++requests === 1) {
+        first = init?.signal ?? undefined;
+        await closing;
+        first?.throwIfAborted();
+      }
+      return fetchFake(input, init);
+    }, { free: async () => 1e9 });
+    const set = (shelf: string, on: boolean) => packages.handlers["packages.set"]({ shelf, language: "python", on }, desk);
+    try {
+      await set("aye", true);
+      await expect.poll(() => requests).toBe(1);
+      await set("aye", false);
+      expect(first?.aborted).toBe(true);
+      await set("bee", true);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      const stopping = off ? set("bee", false) : undefined;
+      finish();
+      await stopping;
+      const status = await settle(packages, s => cellState(s, "bee", "python") !== "downloading");
+      expect(cellState(status, "bee", "python")).toBe(off ? "off" : "on");
+      expect(requests).toBe(off ? 1 : 2);
+    } finally {
+      finish();
+      packages.close();
+    }
+  });
+
   it("a failed file leaves its shelf's other downloads stoppable by the switch", async () => {
     const { pins, pinsFile, tampered, stalled, fetchFake, service } = fixture();
     const [demoa, demob] = pins.wheels as [Pins["wheels"][number], Pins["wheels"][number]];

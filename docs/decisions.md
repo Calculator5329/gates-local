@@ -1,5 +1,12 @@
 # Decisions
 
+## 2026-12-25 · Package sizes
+
+**Default, open to the owner.** Settings counts file bytes, including the Python bytecode the
+install keeps. This lets the sizes shown before a download and the installed total use the same
+unit. Each shared file counts once. The disk can allocate extra space for small files, and
+compression can save space, so a block count from `du` can differ. The label says **in files**.
+
 ## 2026-12-25 · Which model starts a new chat
 
 **Default, open to the owner.** With nothing in memory after a restart, a saved default comes

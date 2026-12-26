@@ -81,7 +81,7 @@ function Disk({ status }: { status: PackagesStatus }) {
   return (
     <div className="pk-disk" data-testid="settings.packages.disk">
       <div className="pk-top">
-        <span><b>{mb(status.diskBytes)}</b> <span className="pk-mut">on disk, {on.length} {on.length === 1 ? "shelf" : "shelves"} on</span></span>
+        <span><b>{mb(status.diskBytes)}</b> <span className="pk-mut">in files, {on.length} {on.length === 1 ? "shelf" : "shelves"} on</span></span>
         <span className="pk-num">{mb(status.allBytes)} if all on</span>
       </div>
       <div className="bar pk-bar">
