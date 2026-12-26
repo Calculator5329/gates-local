@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: the test clean-up leaves a live run's folder alone
+
+- Tests: every run sweeps scratch folders over a day old, and "old" was all it asked. A watch session left open overnight, or a clock that jumped a day, lost its folder while still running. Each folder now names the test run that owns it, and the sweep takes it only once that run has ended.
+- Tests: when a left-over folder could not be removed, the clean-up gave itself permission and tried again. A link put in the folder's place at that moment sent the permission change to whatever the link pointed at. It now changes only the folder it has open.
+
 ## 2026-12-25: Usage draws a crowded day and an empty hour right
 
 - Usage: a model with one hour that made no tokens showed its speed as "0–50". Such an hour is not a speed, so the range now starts at the slowest hour that made any, and a model with none shows "–".

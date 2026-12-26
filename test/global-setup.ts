@@ -1,17 +1,30 @@
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { processAlive } from "@gates-local/update/process-state";
 import type { TestProject } from "vitest/node";
 
 const PREFIX = "gates-local-test-run-";
 const DAY = 24 * 60 * 60 * 1000;
+// why: in a file, not the name, because a longer root pushes test sockets past Linux's path limit
+const OWNER = "owner.pid";
+// external: Linux's O_PATH opens a folder its owner cannot read; Node's constants leave it out
+const O_PATH = 0o10000000;
 
-/** Restore only owner permissions; never follow links outside the run tree. */
-function restoreOwnerAccess(root: string) {
-  const info = lstatSync(root);
-  if (!info.isDirectory()) return;
-  chmodSync(root, info.mode | 0o700);
-  for (const entry of readdirSync(root)) restoreOwnerAccess(path.join(root, entry));
+/** Restore only owner permissions, on the folder held open, so a link put in its place is never followed. */
+function restoreOwnerAccess(folder: string) {
+  const fd = openSync(folder, O_PATH | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    const held = `/proc/self/fd/${fd}`;
+    chmodSync(held, fstatSync(fd).mode | 0o700);
+    for (const entry of readdirSync(held, { withFileTypes: true })) if (entry.isDirectory()) restoreOwnerAccess(path.join(held, entry.name));
+  } finally { closeSync(fd); }
+}
+
+/** The run's vitest is still there, however old the folder looks. */
+function ownerAlive(root: string): boolean {
+  try { return processAlive(Number(readFileSync(path.join(root, OWNER), "utf8"))); }
+  catch { return false; /* No readable owner: only age decides, as for folders from before this file. */ }
 }
 
 /** A failed cleanup is diagnostic, so it cannot turn a green suite red. */
@@ -19,7 +32,7 @@ function removeRun(root: string) {
   try {
     try { rmSync(root, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 }); }
     catch {
-      restoreOwnerAccess(root);
+      if (process.platform === "linux") restoreOwnerAccess(root);
       rmSync(root, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 });
     }
   } catch (error) { console.warn(`Test scratch folder could not be removed: ${root}: ${error instanceof Error ? error.message : String(error)}`); }
@@ -35,10 +48,11 @@ export default function setup(project: { config: Pick<TestProject["config"], "en
   for (const entry of readdirSync(parent, { withFileTypes: true })) {
     if (!entry.isDirectory() || !entry.name.startsWith(PREFIX)) continue;
     const folder = path.join(parent, entry.name);
-    try { if (Date.now() - lstatSync(folder).mtimeMs > DAY) removeRun(folder); }
+    try { if (Date.now() - lstatSync(folder).mtimeMs > DAY && !ownerAlive(folder)) removeRun(folder); }
     catch { /* Another invocation may have removed its own folder. */ }
   }
   const root = mkdtempSync(path.join(parent, PREFIX));
+  writeFileSync(path.join(root, OWNER), String(process.pid));
   const previous = { TMPDIR: process.env["TMPDIR"], TMP: process.env["TMP"], TEMP: process.env["TEMP"] };
   const env = { TMPDIR: root, TMP: root, TEMP: root };
   Object.assign(process.env, env);

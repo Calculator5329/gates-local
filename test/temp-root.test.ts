@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -8,7 +8,7 @@ import setup from "./global-setup.ts";
 const PREFIX = "gates-local-test-run-";
 vi.mock("node:fs", async original => {
   const actual = await original<typeof import("node:fs")>();
-  return { ...actual, rmSync: vi.fn(actual.rmSync) };
+  return { ...actual, rmSync: vi.fn(actual.rmSync), chmodSync: vi.fn(actual.chmodSync) };
 });
 const parents: string[] = [];
 afterEach(() => {
@@ -73,6 +73,75 @@ test("setup sweeps only old run folders with its own exact prefix", () => {
     expect(existsSync(fresh)).toBe(true);
     expect(existsSync(foreign)).toBe(true);
   } finally { teardown(); }
+});
+
+const endedPid = () => execFileSync(process.execPath, ["-p", "process.pid"], { encoding: "utf8" }).trim();
+
+test("a run whose vitest is alive survives a clock a day ahead; one whose vitest ended is collected", () => {
+  const parent = parentForRun();
+  const ended = path.join(parent, PREFIX + "ended");
+  mkdirSync(ended);
+  writeFileSync(path.join(ended, "owner.pid"), endedPid());
+  const stopLive = setup({ config: { env: {} } });
+  const live = tmpdir();
+  vi.stubEnv("TMPDIR", parent);
+  vi.stubEnv("TMP", parent);
+  vi.stubEnv("TEMP", parent);
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 25 * 60 * 60 * 1000);
+  const stopNext = setup({ config: { env: {} } });
+  try {
+    expect(existsSync(live)).toBe(true);
+    expect(existsSync(ended)).toBe(false);
+  } finally { stopNext(); stopLive(); }
+});
+
+test("a watch session idle for over a day keeps its folder until its vitest ends", () => {
+  const parent = parentForRun();
+  const idle = path.join(parent, PREFIX + "watch");
+  mkdirSync(idle);
+  const owner = path.join(idle, "owner.pid");
+  const yesterday = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  const sweep = (pid: string) => {
+    writeFileSync(owner, pid);
+    utimesSync(idle, yesterday, yesterday);
+    setup({ config: { env: {} } })();
+    return existsSync(idle);
+  };
+  expect(sweep(String(process.ppid))).toBe(true);
+  expect(sweep(endedPid())).toBe(false);
+});
+
+test.skipIf(process.platform !== "linux")("a folder swapped for a link as its permissions are repaired leaves the link's target alone", () => {
+  const parent = parentForRun();
+  const outside = path.join(parent, "outside");
+  mkdirSync(outside);
+  const teardown = setup({ config: { env: {} } });
+  const locked = path.join(tmpdir(), "locked");
+  mkdirSync(path.join(locked, "child"), { recursive: true });
+  chmodSync(locked, 0o000);
+  chmodSync(outside, 0o500);
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const real = vi.mocked(chmodSync).getMockImplementation()!;
+  let calls = 0;
+  vi.mocked(chmodSync).mockImplementation((target, mode) => {
+    // The root is repaired first; the swap lands just before the locked folder's own repair.
+    if (++calls === 2) {
+      renameSync(locked, `${locked}-moved`);
+      symlinkSync(outside, locked);
+    }
+    real(target, mode);
+  });
+  try {
+    teardown();
+    expect(calls).toBeGreaterThan(1);
+    expect(statSync(outside).mode & 0o777).toBe(0o500);
+    expect(warning).not.toHaveBeenCalled();
+    expect(existsSync(locked)).toBe(false);
+  } finally {
+    vi.mocked(chmodSync).mockImplementation(real);
+    warning.mockRestore();
+    chmodSync(outside, 0o700);
+  }
 });
 
 test.skipIf(process.platform === "win32")("stale cleanup repairs directories without changing linked outside entries", () => {

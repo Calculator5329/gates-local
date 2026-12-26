@@ -1266,12 +1266,15 @@ RS-03 remains dropped.
       *Accept:* attribute seed time and reduce unnecessary work while preserving the complete isolated 400-thread fixture.
 - [ ] <!-- workspace:id=work:afaa4cbe-6194-5ecd-94c1-2556e1c8c3d8 --> State-wait helpers still give generic “condition not reached” messages, including `runtime/load.test.ts`'s `until`.
       *Accept:* forced readiness/shutdown failures name the missing state and keep their existing deadlines.
-- [ ] <!-- workspace:id=work:2cbbff58-6e22-5bd9-b802-385daaf751fc --> The scratch sweep trusts directory mtime and wall time, so a forward clock jump over a day can remove a live run (`test/global-setup.ts`).
+- [x] <!-- workspace:id=work:2cbbff58-6e22-5bd9-b802-385daaf751fc --> The scratch sweep trusts directory mtime and wall time, so a forward clock jump over a day can remove a live run (`test/global-setup.ts`).
       *Accept:* simulate the jump with a live run and preserve its root while still collecting abandoned runs.
-- [ ] <!-- workspace:id=work:29716ee3-290a-504c-a5db-ae99746955c6 --> A watch session idle over a day can be swept by another test invocation because the scratch root has no live-owner check.
+      *Done 2026-12-25:* each run's folder names its vitest (`owner.pid`), and the sweep takes a folder only when it is over a day old and that process has ended. Test with the clock a day ahead, watched failing.
+- [x] <!-- workspace:id=work:29716ee3-290a-504c-a5db-ae99746955c6 --> A watch session idle over a day can be swept by another test invocation because the scratch root has no live-owner check.
       *Accept:* overlap an aged watch session and a fresh setup without losing the active session's files.
-- [ ] <!-- workspace:id=work:1509e5e6-9819-51dd-9a5f-ba5765e45cd1 --> Scratch permission repair has a window between lstat and chmod where a directory could be replaced by a symlink in `test/global-setup.ts`.
+      *Done 2026-12-25:* same fix: a folder a day idle stays while its vitest is alive, and goes at the next run after it ends. Test watched failing.
+- [x] <!-- workspace:id=work:1509e5e6-9819-51dd-9a5f-ba5765e45cd1 --> Scratch permission repair has a window between lstat and chmod where a directory could be replaced by a symlink in `test/global-setup.ts`.
       *Accept:* race that replacement and leave the outside target's permissions unchanged.
+      *Done 2026-12-25:* the repair opens the folder without following links and works on the open folder, so one swapped for a link mid-repair is not followed. Test makes that swap; the outside folder went from 0500 to 0700 before and stays 0500 now (Linux). Windows needs no repair step.
 - [ ] <!-- workspace:id=work:39bfa3f4-a81e-58b7-aaf1-125e4b14571a --> Older scratch folders with the former names are not collected by the new run-prefix sweep.
       *Accept:* inventory and archive authorized old test/performance/GPU fixtures without touching unrelated files or live runs.
 - [ ] <!-- workspace:id=work:579a8c2c-0d90-5b3b-b5c2-888063c2586e --> Verify stale-run cleanup against a genuinely day-old abandoned run; current cleanup evidence uses artificially aged fixtures.
