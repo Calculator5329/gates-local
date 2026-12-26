@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: read back a file made in the chat
+
+- Reading a file the model had just written returned a Library error. The read tool now accepts a relative file name or its `/workspace/` path, checks the opened file against the chat folder and shares the Library’s paging and search code.
+
 ## 2026-12-25: confirm before deleting a chat
 
 - A single click used to delete a chat. Its menu now asks about the selected title and focuses Cancel. Closing the menu clears the question.
