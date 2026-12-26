@@ -37,6 +37,7 @@ never shows a whisper stop, start or restart.
       *In progress 2026-12-25:* Added file names to the question and a browser check that reads the download.
 - [ ] A reply sits 32 px higher after a reload (`Thread.tsx`).
 - [ ] Search in the sidebar reads titles only, and needs the words in the title's order (`Sidebar.tsx`); Enter and the arrows do nothing in it.
+      *In progress 2026-12-25:* Title search matches words in any order. Browser verification, keyboard controls and message text remain open.
 - [ ] Ctrl N does nothing while the cursor is in a drawn page.
 - [ ] Opening or reconnecting on a chat reads it only after `gpu.status` and the other slow reads (measured on the fakes; `apps/web/src/lib/session/index.ts`), so a slow card reading leaves the chat empty.
       *In progress 2026-12-25:* The open chat joins the second batch of reads. The regression holds GPU status until all earlier messages arrive.
