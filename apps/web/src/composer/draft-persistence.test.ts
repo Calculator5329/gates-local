@@ -325,12 +325,13 @@ it("attached files reload in the open draft, another chat's draft and a queued m
   fixture.records.set(JSON.stringify("files"), { draft: "", images: [], queued: [{ id: "q", threadId: "A", text: "queued", at: 1, files: [file(3)] }], editing: null });
   a.replaceDraft("B", { text: "other", files: [file(2)] }); a.setState({ threadId: "A" });
   const stop = await a.watchDraft("files");
-  a.replaceDraft("A", { text: "open", files: [file(1)] });
+  const scan = { ...file(1), name: "scan.pdf", type: "application/pdf", pdf: { pages: 1, empty: 1 } };
+  a.replaceDraft("A", { text: "open", files: [scan] });
   while (fixture.pending.length) { fixture.pending[0]!.finish(); await settled(); }
   stop();
   const b = await freshWatcher(); b.setState({ threadId: "A" });
   const resume = await b.watchDraft("files");
-  expect(b.getDraft("A").files).toEqual([file(1)]);
+  expect(b.getDraft("A").files).toEqual([scan]);
   expect(b.getDraft("B").files).toEqual([file(2)]);
   expect((await import("./chat.ts")).oldQueueOwed().map(q => q.files)).toEqual([[file(3)]]);
   resume();

@@ -283,6 +283,9 @@ it("an attached PDF reaches the read tool as its text, a scan's line says it has
   const report = await attach("Report.pdf", textPdf([["The lighthouse keeper's log", "Lamp lit at 18:40."], ["Second page."]]));
   const scan = await attach("Scan.pdf", textPdf([null]));
   const broken = await attach("Broken.pdf", Buffer.from("not a pdf at all"));
+  expect(report).toMatchObject({ pdf: { pages: 2, empty: 0 } });
+  expect(scan).toMatchObject({ pdf: { pages: 1, empty: 1 } });
+  expect(broken).toMatchObject({ pdf: { pages: 0, empty: 0 } });
   const entries = await fileSources(dir, [report, scan, broken], []);
   const text = readFileSync(entries.get(report.path)!.path, "utf8");
   expect(text).toContain("--- Page 1 ---\nThe lighthouse keeper’s log\nLamp lit at 18:40.");
