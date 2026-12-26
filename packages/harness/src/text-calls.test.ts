@@ -105,6 +105,22 @@ describe("looseCall: the accepted shapes", () => {
   });
 });
 
+describe("tool definitions use only the schema words a text call is checked against", () => {
+  // fitsProperty and fitsDefinition read these; a new word in a definition needs its check first.
+  const CHECKED = ["items", "minItems", "minimum", "type"];
+  const unchecked = (property: object): string[] => Object.entries(property).flatMap(([key, value]) => [...(CHECKED.includes(key) ? [] : [key]), ...(key === "items" ? unchecked(value as object) : [])]);
+  it.each(["linux", "win32"] as const)("%s", platform => {
+    for (const { function: tool } of toolDefinitions(platform, { image: true, workspace: true })) {
+      expect(Object.keys(tool.parameters).toSorted(), tool.name).toEqual(["additionalProperties", "properties", "required", "type"]);
+      for (const [name, property] of Object.entries(tool.parameters.properties)) expect(unchecked(property as object), `${tool.name}.${name}`).toEqual([]);
+    }
+  });
+  it("sees a word that is not checked, in a list's items too", () => {
+    expect(unchecked({ type: "integer", maximum: 5 })).toEqual(["maximum"]);
+    expect(unchecked({ type: "array", items: { type: "string", enum: ["a"] } })).toEqual(["enum"]);
+  });
+});
+
 describe("looseCall: not a call", () => {
   it.each([
     ["prose beside the object", 'Here is an example tool call:\n{"name":"image","arguments":{"prompt":"a ship"}}'],
@@ -409,6 +425,20 @@ describe("text still held as a possible call when the tool deadline cuts the rou
     expect(events.flatMap(e => e.type === "delta" ? [e.text] : []).join("")).toBe("Done.");
     expect(events.at(-1)).toMatchObject({ type: "complete", content: "Done." });
     expect(requests.at(-1)!.at(-2)).toEqual({ role: "assistant", content: HELD.join("") });
+  });
+  it("Stop during the final answer after that ends the turn as a Stop: nothing held is shown and nothing runs", async () => {
+    const stop = new AbortController();
+    const executed: ToolCall[] = [];
+    const { shown, error } = await endEarly(async function* () { /* the stream below stands in */ }, { signal: stop.signal, toolTimeBudgetMs: 30,
+      execute: async call => { executed.push(call); return { output: "", summary: "" }; },
+      stream: async function* (_messages, options) {
+        if (options?.tools === false) stop.abort(new Error("Stopped by the person"));
+        else for (const text of HELD) yield { type: "delta", text };
+        await never(options!.signal!);
+      } });
+    expect(error?.message).toBe("Stopped by the person");
+    expect(shown).toBe("");
+    expect(executed).toEqual([]);
   });
 });
 describe("a round with no tools offered holds nothing and recovers nothing: the reply is the answer", () => {
