@@ -9,6 +9,7 @@ import type { ChatEvent } from "../chat/types.ts";
 import type { FitTableSource } from "../fit/table.ts";
 import type { ModelCatalog } from "../runtime/models.ts";
 import type { ThreadStore } from "../threads/store.ts";
+import type { NewMessage } from "../threads/types.ts";
 import type { AppError } from "./errors.ts";
 import type { Push } from "./push.ts";
 import type { AppDeps } from "./types.ts";
@@ -110,6 +111,8 @@ export interface Turn {
   inMemory: boolean;
   admission?: Promise<Message>;
   draftId: string | undefined;
+  // why: the words an earlier try wrote, kept until this one writes its own
+  earlier?: NewMessage;
   dropReply: boolean;
   readonly clock: TurnClock;
   text: string;
