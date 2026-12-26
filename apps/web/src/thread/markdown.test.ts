@@ -217,6 +217,25 @@ it("a table's cells carry their column's plain name, and under 420 px each row s
 });
 
 describe("what a reply's markdown draws", () => {
+  it("renders rules between paragraphs and the last two heading levels", () => {
+    expect(html("First\n---\n##### Fifth\n* * *\n###### Sixth")).toContain("<p>First</p><hr/><h5>Fifth</h5><hr/><h6>Sixth</h6>");
+    expect(html("1. Keep\n2. This\n\n* * *")).toContain("</ol><hr/>");
+  });
+  it("quotes keep their lists, code and inner quotes, without turning examples into pages", () => {
+    const out = html("> Steps\n>\n> - one\n> - two\n>\n> ```html\n> <p>literal</p>\n> ```\n> > Note");
+    expect(out).toContain("<blockquote><p>Steps</p><ul><li>one</li><li>two</li></ul>");
+    expect(out).toContain("&lt;p&gt;literal&lt;/p&gt;");
+    expect(out).toContain("<blockquote>Note</blockquote>");
+    expect(out).not.toContain("<iframe");
+  });
+  it("draws open and finished tasks as read-only checkboxes", () => {
+    const out = html("- [ ] order parts\n- [x] turn off power");
+    expect(out.match(/type="checkbox"/g)).toHaveLength(2);
+    expect(out.match(/disabled=""/g)).toHaveLength(2);
+    expect(out.match(/checked=""/g)).toHaveLength(1);
+    expect(out).not.toContain("[ ]");
+  });
+
   it("workspace links and relative files show their label, with file names left alone in code", () => {
     for (const dest of ["file:///workspace/report.md", "/workspace/report.md", "sandbox:/workspace/report.md", "report.md"]) {
       expect(html(`I saved [the report](${dest}).`)).toContain("<p>I saved the report.</p>");

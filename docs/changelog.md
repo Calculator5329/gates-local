@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: lists and examples inside quotes
+
+- Quoted steps used to lose their list formatting and code blocks. Quotes now keep their structure, and an HTML example inside a quote stays a code sample.
+- Section rules, fifth and sixth level headings, and open and completed tasks now draw in replies.
+
 ## 2026-12-25: file links in replies read like text
 
 - Replies could show a file's internal address with brackets around it. Local links now show their labels and bare workspace addresses show the file name. Code stays literal.
