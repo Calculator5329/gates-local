@@ -191,6 +191,8 @@ test("Delete thread takes that thread alone, keeps the open chat, and is still d
   expect(before).toContain(OTHER);
   await rowNamed(page, OTHER).click({ button: "right" });
   await page.getByTestId("sidebar.thread-menu.delete").click();
+  await expect(menu(page)).toContainText(OTHER);
+  await page.getByTestId("sidebar.thread-menu.confirm-delete").click();
   await expect(rowNamed(page, OTHER)).toHaveCount(0);
   const left = before.filter((title) => title !== OTHER);
   expect(await titles()).toEqual(left);
