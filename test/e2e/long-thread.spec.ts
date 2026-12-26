@@ -9,6 +9,8 @@
 // no other frames, so the backfill runs at the browser's own pace.
 import { expect, sendMessage, stack, test, waitReady } from "./fixtures.ts";
 import { holds } from "./waits.ts";
+import { configure, release } from "./threads-support.ts";
+import { threadReply } from "../fake-ollama/fake-ollama.ts";
 
 const TURNS = 2000;
 test.use({ seed: TURNS });
@@ -39,6 +41,51 @@ interface LongProbe {
 declare global {
   interface Window { longProbe?: LongProbe; timerSlices?: number[] }
 }
+
+test.describe("a live answer while older messages arrive", () => {
+  test.use({ seed: WINDOW + 20 });
+
+  test("the answer keeps its words and follows the end through the fill", async ({ page, open, seededThread }) => {
+    await page.addInitScript(() => {
+      const idle = window.requestIdleCallback.bind(window);
+      const cancel = window.cancelIdleCallback.bind(window);
+      const waiting = new Map<number, () => void>();
+      let next = 0;
+      window.requestIdleCallback = (fn, options) => {
+        waiting.set(--next, () => idle(fn, options));
+        return next;
+      };
+      window.cancelIdleCallback = id => { if (!waiting.delete(id)) cancel(id); };
+      window.addEventListener("fill-history", () => {
+        window.requestIdleCallback = idle;
+        window.cancelIdleCallback = cancel;
+        for (const run of waiting.values()) run();
+        waiting.clear();
+      }, { once: true });
+    });
+    await open(`#thread=${seededThread ?? ""}`);
+    await waitReady(page);
+    const turns = page.locator(".tl .turn");
+    await expect(turns).toHaveCount(FIRST);
+    const prompt = "Continue the long conversation";
+    await configure({ holdAfterTokens: 12 });
+    await sendMessage(page, prompt);
+    const reply = turns.last();
+    const text = threadReply(prompt);
+    const first = (text.match(/\s*\S+/g) ?? []).slice(0, 12).join("");
+    await expect(reply).toHaveAttribute("data-received", String(first.length));
+    await expect(turns).toHaveCount(FIRST + 2);
+    await page.evaluate(() => window.dispatchEvent(new Event("fill-history")));
+    await expect(turns).toHaveCount(WINDOW + 2);
+    await expect(reply).toHaveAttribute("data-received", String(first.length));
+    await expect(reply).toBeInViewport();
+    await release(prompt);
+    await expect(reply).toHaveClass(/\bdone\b/);
+    await expect(reply.locator(".md")).toHaveText(text.replaceAll("\n\n", ""));
+    await expect(reply).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Jump to latest" })).toBeHidden();
+  });
+});
 
 test.describe("history without idle callbacks", () => {
   test.use({ seed: WINDOW + 20 });

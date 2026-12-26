@@ -701,6 +701,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [ ] <!-- workspace:id=work:df5bb3b7-c7f9-5847-83f6-6ad00ec56329 --> Verify `Timeline` anchoring in Firefox/Safari, including its timer fallback when requestIdleCallback is absent.
       *Accept:* bounded first mount, complete backfill and stable scroll position in each supported engine.
 - [ ] <!-- workspace:id=work:a912dd15-2545-5781-b854-126e49381517 --> Verify streaming while older turns backfill in the long-thread browser journey; current coverage separates those actions.
+      *In progress 2026-12-25:* Added a browser case that releases history while the reply is in progress, then compares the complete answer and checks follow-to-end. Verification pending.
       *Accept:* stream during backfill with no lost words, detached reader or broken follow-to-end behavior.
 - [ ] <!-- workspace:id=work:7b28fd7b-6671-5fa9-b038-5b9c3ddcc12b --> History can change a live reply's owner from a pending/answer key to its user-message key, remounting it in `Timeline`.
       *In progress 2026-12-25:* Use the starting record’s message ID for both rows before the question saves. Added a DOM identity case alongside the delayed history test. Verification pending.
