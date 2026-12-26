@@ -922,6 +922,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *In progress 2026-12-25:* The first callback stops after one slice even with 45 ms available. The simulated long deadline awaits verification.
       *Accept:* a reading of the readable time on a machine that gives long idle deadlines, or the first callback stops after its first slice.
 - [ ] <!-- workspace:id=work:b20cbda0-157a-5a5f-8f2e-4b5284aa54e9 --> The fill's timer path (browsers without idle callbacks) has no browser run.
+      *In progress 2026-12-25:* Added a browser journey with the idle callback disabled, including the first frame, the completed window and Load earlier. Awaiting the browser run.
       *Accept:* the long-thread journey passes with `requestIdleCallback` removed, or the path is dropped for the browsers the app ships in.
 
 *Windows pass, follow-ups:*
