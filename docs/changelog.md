@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: emphasis in a reply keeps its meaning
+
+- Nested emphasis left stray stars, and two powers such as `2**3 or 4**5` turned into bold text. Replies now keep those numbers literal and draw bold, italic and crossed-out words.
+- Escaped marks, line breaks, subscripts, superscripts, keyboard labels and common character entities now read as intended. Other HTML stays text.
+
 ## 2026-12-25: lists and examples inside quotes
 
 - Quoted steps used to lose their list formatting and code blocks. Quotes now keep their structure, and an HTML example inside a quote stays a code sample.

@@ -225,11 +225,20 @@ function parse(src: string, finished: boolean, depth = 0): { block: Block; start
 
 // why: a $..$ with a space inside its edges or a digit after it is money, as in "$5 and $10"
 const INLINE = new RegExp([
-  /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)/,
+  /(`[^`]+`)/,
+  /(?<!\*)(\*{3}[^*]+\*{3}|(?<!\d)\*\*(?!\s)(?:[^*]|\*(?!\*))+\*?\*\*(?!\*)|(?<!\w)__[^_]+__(?!\w))/,
+  /((?<!\*)\*[^*\s][^*]*\*(?!\*)|(?<!\w)_[^_\s][^_]*_(?!\w))/,
   MARKDOWN_LINK,
   /(https?:\/\/[^\s<>)\]]+)|!\[([^\]]*)\]\((?:[^()\n]|\([^()]*\))*\)|(\$\$[^$\n]+?\$\$|\\\(.+?\\\)|\\\[.+?\\\]|\$(?![\s$])(?:\\.|[^$\n\\])*?[^\s$\\]\$(?!\d))/,
   /file:\/\/\/workspace\/([^\s<>"'`]+)/,
+  /\\(?<escaped>[\\*`_~<>|])/,
+  /~~(?<deleted>[^~\n]+)~~/,
+  /(?<br><br\s*\/?>)|<(?<tag>sub|sup|kbd)>(?<body>[^<>\n]*)<\/\k<tag>>/,
+  /&(?<entity>amp|lt|gt|quot|apos|nbsp);/,
 ].map(pattern => pattern.source).join("|"), "g");
+
+const UNFINISHED = new RegExp(INLINE.source + /|(?<mark>(?<![\d*])\*\*|(?<!\*)\*(?![\s*])|`)/.source, "g");
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
 
 const TEX = /[\\^_{}]/;
 const WORD = /(?<![\p{L}\d])\p{L}{2,}|\p{Lo}/u;
@@ -252,8 +261,8 @@ export function inline(text: string, partial = false, allowedLinks?: ReadonlySet
     const pending = /`[^`]*(?:`|$)|\[[^\]]+\]\([^)]*\)|(\[([^\]]+)\]\([^)]*$)/g;
     for (const m of text.matchAll(pending)) if (m[1]) return [...inline(text.slice(0, m.index), true, allowedLinks), m[2]];
   }
-  if (partial) for (const m of text.matchAll(/`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|(\*\*|\*|`)/g)) {
-    const mark = m[1];
+  if (partial) for (const m of text.matchAll(UNFINISHED)) {
+    const mark = m.groups?.mark;
     if (mark === undefined) continue;
     const before = inline(text.slice(0, m.index), false, allowedLinks);
     const Tag = mark === "`" ? "code" : mark === "**" ? "strong" : "em";
@@ -303,6 +312,17 @@ export function inline(text: string, partial = false, allowedLinks?: ReadonlySet
       out.push(<code key={n++}>{s.slice(edge, -edge)}</code>);
     } else if (m[9]) {
       out.push(m[9]);
+    } else if (m.groups?.escaped) {
+      out.push(m.groups.escaped);
+    } else if (m.groups?.deleted) {
+      out.push(<del key={n++}>{inline(m.groups.deleted, false, allowedLinks)}</del>);
+    } else if (m.groups?.br) {
+      out.push(<br key={n++} />);
+    } else if (m.groups?.tag) {
+      const Tag = m.groups.tag as "sub" | "sup" | "kbd";
+      out.push(<Tag key={n++}>{m.groups.body}</Tag>);
+    } else if (m.groups?.entity) {
+      out.push(ENTITIES[m.groups.entity]);
     } else {
       const url = s.replace(/[.,;:!?]+$/, "");
       out.push(allowedLinks !== undefined && !allowedLinks.has(linkKey(url) ?? "") ? <span key={n++} className="url">{wrapUrl(url)}</span> : (
