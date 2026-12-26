@@ -865,7 +865,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* the owner picks A (hold that version until a newer one), B (offer it again with a note) or C (offer it again as now); A is the default if no pick comes, with a unit test for the hold.
 - [ ] <!-- workspace:id=work:46e430a7-ea5f-53f5-8fea-76f62253efa9 --> `apps/server/src/update/run.test.ts:187`, the Ctrl+C test, failed once on timing and passed on rerun.
       *Accept:* the cause named from a red run, or 50 runs under load green.
-- [ ] <!-- workspace:id=work:9c537b71-9c6c-555d-ad07-dfa3d5f71ce7 --> The packaged probe's dist folder keeps rigs from earlier runs, so a result folder can show old `-try2` rigs that did not happen in that run.
+- [x] <!-- workspace:id=work:9c537b71-9c6c-555d-ad07-dfa3d5f71ce7 --> The packaged probe's dist folder keeps rigs from earlier runs, so a result folder can show old `-try2` rigs that did not happen in that run.
       *Accept:* each run starts with an empty rigs folder or names its own, and a result folder lists only its run's rigs.
 - [ ] <!-- workspace:id=work:edcfc193-c426-5d2b-acef-b61f7dec20f6 --> The reboot path of W1 (the computer restarted after the approval) runs only in unit tests.
       *Accept:* one packaged or VM run that restarts between the approval and the replace, and shows the "did not start in time" note.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: keeping each packaged update check’s logs together
+
+- An old retry could appear among the results of a new packaged update check. Each run now writes logs and failure screenshots to a fresh folder named in its report. Earlier folders stay intact.
+
 ## 2026-12-25: opening a second copy during an update
 
 - Opening a second copy could point you to a program file that was still being replaced. The app now checks the update lock first and says when the update is running. If an interrupted update needs the original program, it tells you where to put a moved or deleted file back.

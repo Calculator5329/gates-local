@@ -289,6 +289,7 @@ interface Run {
   readonly olderSha: string;
   readonly newerSha: string;
   readonly output: string;
+  readonly rigs: string;
   readonly work: string;
   readonly feed: IuFeed;
   readonly key: string;
@@ -533,7 +534,7 @@ class Rig {
   async dispose(): Promise<void> {
     await this.stopAll();
     activeRigs.delete(this);
-    const keep = path.join(this.run.output, "rigs", this.spec.name);
+    const keep = path.join(this.run.rigs, this.spec.name);
     mkdirSync(keep, { recursive: true });
     for (const name of readdirSync(this.home)) if (name.startsWith("launch-")) copyFileSync(path.join(this.home, name), path.join(keep, name));
     writeFileSync(path.join(keep, "update.log"), this.log());
@@ -619,7 +620,7 @@ async function withRig(run: Run, spec: RigSpec, body: (rig: Rig, c: Checks, deta
     c.problems.push(message(error));
   } finally {
     if (rig !== undefined) {
-      if (c.problems.length > 0) details["failure shots"] = await rig.shootPages(path.join(run.output, "rigs", spec.name));
+      if (c.problems.length > 0) details["failure shots"] = await rig.shootPages(path.join(run.rigs, spec.name));
       if (c.full.length > 0) details["failed steps in full"] = c.full;
       if (rig.notes.length > 0) details["notes"] = rig.notes;
       details["log"] = rig.log().split("\n").filter(l => l !== "").map(l => l.replace(/^\S+ /, ""));
@@ -1011,11 +1012,11 @@ async function installedUpdate(argv: readonly string[]): Promise<void> {
   const run: Run = {
     older: path.resolve(older), newer: path.resolve(newer), olderVersion, newerVersion,
     olderSha: sha512Of(readFileSync(older)), newerSha: sha512Of(newerBytes),
-    output, work, feed, bin, baseEnv, id: path.basename(work),
+    output, rigs: mkdtempSync(path.join(output, "rigs-")), work, feed, bin, baseEnv, id: path.basename(work),
     key: publicKeyBase64(key.publicKey),
   };
   ticking = setInterval(tick, 250);
-  const report: Record<string, unknown> = { olderVersion, newerVersion, parallel };
+  const report: Record<string, unknown> = { olderVersion, newerVersion, parallel, rigs: path.basename(run.rigs) };
   const started = Date.now();
   try {
     const jobs: { readonly test: IuName; readonly name: string; readonly run: () => Promise<Outcome> }[] = [];
