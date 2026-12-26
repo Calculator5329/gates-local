@@ -871,15 +871,15 @@ export function Timeline({ threadId }: { threadId: string }) {
   const threadNow = useRef(threadId);
   threadNow.current = threadId;
   const earlier = () => {
-    const stepTo = (to: number, key: string | undefined) => {
+    const stepTo = (key: string | undefined) => {
       if (key === undefined) return;
-      floorNow.current = to;
-      flushSync(() => setFloor(key));
-      grow(Number.MAX_SAFE_INTEGER);
+      // why: the final page removes the button above the anchor in this same render
+      note();
+      flushSync(() => { setFloor(key); setFirst(key); });
     };
     if (floorNow.current >= WINDOW_TURNS || unloadedNow.current === 0) {
       const to = Math.max(0, floorNow.current - WINDOW_TURNS);
-      stepTo(to, turnsNow.current[to]?.key);
+      stepTo(turnsNow.current[to]?.key);
       return;
     }
     if (fetching.current) return;
@@ -891,7 +891,7 @@ export function Timeline({ threadId }: { threadId: string }) {
       if (!came || threadNow.current !== asked) return;
       const list = getState().messages[asked] ?? [];
       const to = Math.max(0, list.findIndex((m) => m.id === from) - WINDOW_TURNS);
-      stepTo(to, turnKeyAt(list, to));
+      stepTo(turnKeyAt(list, to));
     });
   };
 

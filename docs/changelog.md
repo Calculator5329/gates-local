@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Opening the last page moved the message being read
+
+- Load earlier disappeared one render before the last messages appeared. In Chromium the first visible message moved 56.25 pixels. The button and older rows now change together so the same message anchors the view.
+
 ## 2026-12-25: Check the chat fixes against their regression tests
 
 - Drafts could overwrite each other, files could disappear from a read, and replies could lose formatting. The roadmap now records the tests that passed, including the two-writer draft recovery check, the Library path swap and the live Markdown cases. Browser and hardware checks are tracked separately.
