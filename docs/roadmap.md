@@ -707,6 +707,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [ ] <!-- workspace:id=work:f7b624dc-e9f9-5c72-a060-a135832be07d --> The stick-to-end ResizeObserver can undo a scroll assigned in an animation-frame callback before the scroll listener clears `stick`.
       *Accept:* scroll from that callback during backfill and keep the requested reader position.
 - [ ] <!-- workspace:id=work:c4d16987-5cb6-53ea-8d23-e21803f52bab --> Deleting the user message between two replies can give both the same `reply:` owner key in `Timeline`.
+      *In progress 2026-12-25:* One function now gives both loaded and earlier rows their keys. The second answer has its own key. The regression awaits verification.
       *Accept:* remove that message and retain both replies with distinct keys and stable content.
 - [x] <!-- workspace:id=work:6327fe6f-c001-5916-aa4c-7e9fdd2bad6c --> Image fit rereads free VRAM immediately after unload in `image/module.ts`; delayed reclamation can produce a false refusal.
       *Accept:* hold VRAM reclamation after a successful unload and wait within a bounded read loop before refusing.

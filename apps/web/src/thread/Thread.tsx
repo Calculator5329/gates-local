@@ -738,6 +738,7 @@ function turnKeyAt(messages: readonly Message[], i: number): string | undefined 
   for (let j = i - 1; j >= 0; j--) {
     const before = messages[j];
     if (before?.role === "user") return `reply:${before.id}`;
+    if (!before?.imageJob) break;
   }
   return `reply:${m.id}`;
 }
@@ -775,11 +776,7 @@ export function Timeline({ threadId }: { threadId: string }) {
   const toEnd = useRef<(() => void) | null>(null);
   const own = useRef(-1);
   const toggled = useRef(false);
-  let owner: string | undefined;
-  const turns: { msg: Message | undefined; key: string }[] = messages.map(msg => {
-    if (msg.role === "user") owner = msg.id;
-    return { msg, key: msg.role === "user" ? msg.id : msg.imageJob ? `image:${msg.id}` : `reply:${owner ?? msg.id}` };
-  });
+  const turns: { msg: Message | undefined; key: string }[] = messages.map((msg, i) => ({ msg, key: turnKeyAt(messages, i)! }));
   if (liveOwner !== null) turns.push({ msg: undefined, key: `reply:${liveOwner}` });
   const retries = retryRows(messages);
   // why: one string compares by value, so other store changes do not re-render the timeline

@@ -201,6 +201,19 @@ it("keeps the live reply's owning-user key when an image card arrives and the re
   expect(new Set(pending).size, "a new unadmitted send needs its own pending slot").toBe(pending.length);
 });
 
+it("two text replies keep distinct keys when their intervening question disappears", () => {
+  vi.stubGlobal("window", {});
+  const user = { id: "u1", threadId: "proof", role: "user" as const, content: "Question", createdAt: 1 };
+  const first = { ...user, id: "a1", role: "assistant" as const, content: "First" };
+  const last = { ...first, id: "a2", content: "Second" };
+  setState({ messages: { proof: [user, first, { ...user, id: "u2" }, last] }, turns: {} });
+  const before = keys();
+  setState({ messages: { proof: [user, first, last] } });
+  const after = keys();
+  expect(after.slice(0, 2)).toEqual(before.slice(0, 2));
+  expect(new Set(after).size).toBe(3);
+});
+
 it("keeps an unadmitted stopped reply's generation key after its pending user is cleared", () => {
   vi.stubGlobal("window", {});
   const user = { id: "user1", threadId: "proof", role: "user" as const, content: "First question", createdAt: 1 };
