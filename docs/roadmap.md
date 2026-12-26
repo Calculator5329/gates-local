@@ -24,6 +24,7 @@ never shows a whisper stop, start or restart.
 - [ ] A chat started with only a text file is named "Attached images" (`thread/threads.ts`).
       *In progress 2026-12-25:* Added a browser check that sends a file by itself and checks the heading.
 - [ ] No button brings the reader back to the end after scrolling up.
+      *In progress 2026-12-25:* Added Jump to latest, a follow test for a growing reply and a step in the long chat browser journey.
 - [ ] Renaming an old chat moves it to the top as "now" (`apps/server/src/threads/store.ts`).
       *In progress 2026-12-25:* Preserved the timestamp on disk and the position of tied rows. Added store and browser checks through a reload.
 - [ ] The fifth attached file lands out of sight in the message box (`composer/attachment-images.tsx`).

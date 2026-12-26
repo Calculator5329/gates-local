@@ -191,6 +191,22 @@ describe("following the end", () => {
     expect(tl.scrollTop, "120 px from the end: the page stays where the reader is").toBe(top);
   });
 
+  it("Jump to latest appears away from the end and resumes following a growing reply", () => {
+    open("jump", said("q", "jump", 5), writing("jump"));
+    const tl = view(1000, 5000);
+    const jump = '[data-testid="chat.thread.latest"]';
+    readerAt(tl, 119);
+    expect(doc.body.querySelector(jump)).toBeNull();
+    readerAt(tl, 120);
+    grows(tl, 300);
+    expect(fromEnd(tl)).toBe(420);
+    press(one(jump));
+    expect(fromEnd(tl)).toBe(0);
+    expect(doc.body.querySelector(jump)).toBeNull();
+    grows(tl, 300);
+    expect(fromEnd(tl)).toBe(0);
+  });
+
   it("after the reader opens or closes something in a finished reply, the page follows the end only from exactly the end", () => {
     open("done-toggle", finished("done-toggle"));
     const tl = view(1000, 5000);

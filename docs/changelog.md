@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: jump back to the latest reply
+
+- After scrolling up, getting back to the current reply meant scrolling the whole way down. A down arrow appears 120 pixels from the end. Press it to return and follow the reply as it grows.
+
 ## 2026-12-25: show each new attachment in the message box
 
 - Adding a fifth file could leave it off the edge of the row. Newly attached files now scroll into view once. Opening a saved message or returning to the draft leaves the row alone.
