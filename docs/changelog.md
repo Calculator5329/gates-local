@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: table cells keep their text
+
+- A pipe in code or an escaped pipe could split a cell and push the last column out of a reply. Both stay inside their cell. Short separator lines work too, and a column can ask for prices to line up on the right.
+
 ## 2026-12-25: a web link keeps the drawn page open
 
 - Following a web link could blank a drawn page or an HTML file preview and lose what you typed. The frame now cancels navigation away from the page. Links to a section on the same page and the page's own click handlers still work.

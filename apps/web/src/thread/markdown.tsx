@@ -21,17 +21,24 @@ type Block =
   | { t: "code"; lang: string; text: string; closed: boolean }
   | { t: "math"; text: string }
   | { t: "quote"; text: string }
-  | { t: "table"; head: string[]; rows: string[][]; num: boolean[] };
+  | { t: "table"; head: string[]; rows: string[][]; num: boolean[]; align: (string | undefined)[] };
 
-const cells = (line: string) =>
-  line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((c) => c.trim());
+function cells(line: string): string[] {
+  const text = line.trim().replace(/^\|/, "");
+  const row: string[] = [];
+  let cell = "";
+  let start = 0;
+  for (const part of text.matchAll(/\\[\\|]|`[^`]*`|\|/g)) {
+    cell += text.slice(start, part.index);
+    if (part[0] === "|") { row.push(cell.trim()); cell = ""; }
+    else cell += part[0] === "\\|" ? "|" : part[0];
+    start = part.index + part[0].length;
+  }
+  if (start < text.length || cell !== "") row.push((cell + text.slice(start)).trim());
+  return row;
+}
 
-const isRule = (line: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
+const isRule = (line: string) => line.includes("|") && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(line);
 
 const FENCE = /^\s*```/;
 const MARK = /^(\s*)([-*+]|\d+[.)])(\s+)(.*)$/;
@@ -182,11 +189,14 @@ function parse(src: string, finished: boolean, depth = 0): { block: Block; start
     }
     if (line.includes("|") && isRule(lines[i + 1] ?? "")) {
       const head = cells(line);
+      const align = cells(lines[i + 1] ?? "").map(rule => rule.endsWith(":")
+        ? rule.startsWith(":") ? "center" : "right"
+        : rule.startsWith(":") ? "left" : undefined);
       i += 2;
       const rows: string[][] = [];
       while (i < lines.length && (lines[i] ?? "").includes("|") && (lines[i] ?? "").trim() !== "") rows.push(cells(lines[i++] ?? ""));
       const num = head.map((_, c) => rows.length > 0 && rows.every((r) => /^[-+]?[\d.,]+\s*%?$/.test(r[c] ?? "")));
-      push({ t: "table", head, rows, num });
+      push({ t: "table", head, rows, num, align });
       continue;
     }
     if (MARK.test(line)) {
@@ -364,7 +374,7 @@ function Table({ b, partial, allowedLinks }: { b: Extract<Block, { t: "table" }>
       <thead>
         <tr>
           {b.head.map((cell, j) => (
-            <th key={j} className={kind[j]}>
+            <th key={j} className={kind[j]} data-align={b.align[j]}>
               {inline(cell, partial, allowedLinks)}
             </th>
           ))}
@@ -374,7 +384,7 @@ function Table({ b, partial, allowedLinks }: { b: Extract<Block, { t: "table" }>
         {b.rows.map((r, j) => (
           <tr key={j}>
             {b.head.map((_, col) => (
-              <td key={col} className={kind[col]} data-label={label[col]}>
+              <td key={col} className={kind[col]} data-label={label[col]} data-align={b.align[col]}>
                 <span>{inline(r[col] ?? "", partial, allowedLinks)}</span>
               </td>
             ))}

@@ -217,6 +217,16 @@ it("a table's cells carry their column's plain name, and under 420 px each row s
 });
 
 describe("what a reply's markdown draws", () => {
+  it("table columns keep escaped pipes and pipes in code, with short alignment rules", () => {
+    const out = html("| Name | Amount | Note |\n|:-|-:|:-:|\n| A \\| B | $12.50 | `a|b` code |");
+    expect(out).toContain("<span>A | B</span>");
+    expect(out).toContain("<span><code>a|b</code> code</span>");
+    expect(out).toMatch(/data-align="right"[^>]*><span>\$12.50<\/span>/);
+    expect(out).toContain('data-align="center"');
+    expect(html("A | B\n-|-\nx | y")).toContain("<table>");
+    expect(html("a | b\n---\nend")).toContain("a | b");
+  });
+
   it("text that looks like HTML shows as text in prose, a heading or a quote, and quotes and numbered lists draw as themselves", () => {
     const prose = html("Say <script>alert(1)</script> and <b>loud</b>");
     expect(prose).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
