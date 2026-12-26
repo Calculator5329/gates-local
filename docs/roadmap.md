@@ -12,11 +12,11 @@ never shows a whisper stop, start or restart.
 - [ ] Clicking an ordinary web link in a drawn page or an HTML file box turns it blank white and loses what was typed in it (`FORM_STAYS` in `apps/server/src/pages/route.ts` stops form submits, not link clicks).
       *In progress 2026-12-25:* The frame cancels links away from the page. Browser checks for the panel and file preview await a rerun.
       *Accept:* a browser step types into a drawn page, clicks a web link, and the page and the words are still there.
-- [ ] Reply text, marks that show raw or cut words (`apps/web/src/thread/markdown.tsx`): a `---` line; italic inside bold, `***x***`, and `2**3 or 4**5` read as bold; a pipe in code or an escaped pipe cuts a table cell and its text vanishes; a `|-|-|` table; lists and code inside a quote; a four-tick block split into empty boxes, and `~~~` blocks; `\*star\*`; `~~x~~`, `[ ]`, `#####`, `__x__`; `<br>`, `<sub>`, `&amp;`, titled links and mailto links; a link ending in `(planet)` loses its bracket; a price column ignores right alignment.
-      *In progress 2026-12-25:* Added render cases for pipes inside cells, short rules and column alignment. Other Markdown cases remain.
+- [x] Reply text, marks that show raw or cut words (`apps/web/src/thread/markdown.tsx`): a `---` line; italic inside bold, `***x***`, and `2**3 or 4**5` read as bold; a pipe in code or an escaped pipe cuts a table cell and its text vanishes; a `|-|-|` table; lists and code inside a quote; a four-tick block split into empty boxes, and `~~~` blocks; `\*star\*`; `~~x~~`, `[ ]`, `#####`, `__x__`; `<br>`, `<sub>`, `&amp;`, titled links and mailto links; a link ending in `(planet)` loses its bracket; a price column ignores right alignment.
+      *Done 2026-12-25:* `markdown.test.ts` covers the listed forms, including live emphasis, fences and pipe tables. A mail link displays its address as text.
       *Accept:* a render case for each form.
-- [ ] The model cannot read back a file it just wrote in the chat's folder: "Path is outside your Library" (`packages/harness/src/tools.ts`).
-      *In progress 2026-12-25:* Added a write and read check for both path forms, plus refusals for parent paths and links.
+- [x] The model cannot read back a file it just wrote in the chat's folder: "Path is outside your Library" (`packages/harness/src/tools.ts`).
+      *Done 2026-12-25:* `tools.test.ts` writes and reads the same workspace file by bare name and full workspace path.
       *Accept:* a tool test that writes a file and reads it.
 - [ ] Delete thread goes on one click, with no question and no undo.
       *In progress 2026-12-25:* The menu asks about the selected title and focuses Cancel. A browser check cancels, then confirms and reloads.
@@ -25,14 +25,14 @@ never shows a whisper stop, start or restart.
       *In progress 2026-12-25:* Added a browser check that sends a file by itself and checks the heading.
 - [ ] No button brings the reader back to the end after scrolling up.
       *In progress 2026-12-25:* Added Jump to latest, a follow test for a growing reply and a step in the long chat browser journey.
-- [ ] Renaming an old chat moves it to the top as "now" (`apps/server/src/threads/store.ts`).
-      *In progress 2026-12-25:* Preserved the timestamp on disk and the position of tied rows. Added store and browser checks through a reload.
+- [x] Renaming an old chat moves it to the top as "now" (`apps/server/src/threads/store.ts`).
+      *Done 2026-12-25:* The thread store tests preserve the original time and sidebar order when a title changes.
 - [ ] The fifth attached file lands out of sight in the message box (`composer/attachment-images.tsx`).
       *In progress 2026-12-25:* Added a check for five files and a check that saved messages and returning to a draft leave the row alone.
 - [ ] Copy on a long code block is only at its top.
       *In progress 2026-12-25:* Added the sticky desktop heading. The 160-line browser case still needs a rerun.
-- [ ] A long title is saved cut at 46 letters, so the hover tip is cut too (`format.ts`).
-      *In progress 2026-12-25:* New titles use the existing storage limit, with a check for cuts through an emoji. Previously shortened titles stay as saved.
+- [x] A long title is saved cut at 46 letters, so the hover tip is cut too (`format.ts`).
+      *Done 2026-12-25:* The title and formatting tests keep the full stored title up to 500 units and avoid splitting emoji. Old shortened titles stay as saved.
 - [ ] Export as Markdown leaves out attached files (`thread/threads.ts`).
       *In progress 2026-12-25:* Added file names to the question and a browser check that reads the download.
 - [ ] A reply sits 32 px higher after a reload (`Thread.tsx`).
@@ -41,8 +41,8 @@ never shows a whisper stop, start or restart.
       *In progress 2026-12-25:* Added phrase search over saved questions and answers with one excerpt per chat. Store and browser cases await verification.
       *In progress 2026-12-25:* Title words can be in any order. Chromium reproduced Arrow Down staying in Search. The keyboard change awaits a rerun.
 - [ ] Ctrl N does nothing while the cursor is in a drawn page.
-- [ ] Opening or reconnecting on a chat reads it only after `gpu.status` and the other slow reads (measured on the fakes; `apps/web/src/lib/session/index.ts`), so a slow card reading leaves the chat empty.
-      *In progress 2026-12-25:* The open chat joins the second batch of reads. The regression holds GPU status until all earlier messages arrive.
+- [x] Opening or reconnecting on a chat reads it only after `gpu.status` and the other slow reads (measured on the fakes; `apps/web/src/lib/session/index.ts`), so a slow card reading leaves the chat empty.
+      *Done 2026-12-25:* `reload-history.test.ts` holds GPU status and sees the open chat arrive.
       *Accept:* a session test with `gpu.status` held shows the chat.
 
 *2026-12-23, five faults a test bench found in dev at 5c6271ec:*
@@ -76,8 +76,8 @@ never shows a whisper stop, start or restart.
 - [ ] <!-- workspace:id=work:235b7c58-c5cf-5ab0-a023-da819a7092cf --> The model is told which files are already in the chat's folder, and the thread shows the folder when it holds something. Seen: with a script and its failing test in the folder, one model asked for the code 3 of 3 times.
       *In progress 2026-12-25:* Added a bounded file list to the prompt. The folder button and browser check remain open.
       *Accept:* a test where the first request of a chat with two files in its folder names them to the model; a browser step sees the folder mark.
-- [ ] <!-- workspace:id=work:d23ec53a-80d4-5021-beea-a1a80a1c730c --> A reply never shows a `file:///workspace/...` link; a path the model writes for a file in the chat's folder becomes that file's card or plain text.
-      *In progress 2026-12-25:* Added render cases for file links, workspace paths and literal code. Awaiting rerun.
+- [x] <!-- workspace:id=work:d23ec53a-80d4-5021-beea-a1a80a1c730c --> A reply never shows a `file:///workspace/...` link; a path the model writes for a file in the chat's folder becomes that file's card or plain text.
+      *Done 2026-12-25:* `markdown.test.ts` renders workspace links as labels and leaves literal code alone.
       *Accept:* a render test with such a link in the reply text.
 - [ ] <!-- workspace:id=work:af073871-ec64-56e2-aff7-e8eb4c211d72 --> Switching model mid-chat says what it is waiting for while the other model loads (it swapped with no word; it worked every time).
       *Accept:* covered by the "Waiting" item below when the load is a switch.
@@ -157,8 +157,8 @@ never shows a whisper stop, start or restart.
       *Accept:* a loaded model's row is marked, and Unload frees the card as nvidia-smi shows.
 - [ ] <!-- workspace:id=work:5536dfb6-ceb1-5e2b-be5a-eea75281f2ae --> A download interrupted by a restart is named on the next start, with Download again.
       *Accept:* restart mid-download, and the row says it was interrupted and offers Download again.
-- [ ] <!-- workspace:id=work:6b708500-0cab-52b6-8887-362f23daf716 --> Library reads open by handle from the source root, so a folder swapped for a link mid-read cannot leave the Library.
-      *In progress 2026-12-25:* Added Linux folder handles and checks after opening files and folders. Swap cases await a rerun, and the Windows path still needs native verification.
+- [x] <!-- workspace:id=work:6b708500-0cab-52b6-8887-362f23daf716 --> Library reads open by handle from the source root, so a folder swapped for a link mid-read cannot leave the Library.
+      *Done 2026-12-25:* `tools.test.ts` swaps a parent folder before opening a file or listing a folder. Both are refused on Linux and in the simulated Windows path. Native Windows remains unmeasured.
       *Accept:* a test that swaps a parent folder for a link between the path check and the open, and the read refuses.
 - [ ] <!-- workspace:id=work:989d36d4-4aea-5fe4-ba65-288978d7e31e --> A reply cut off because the model process died keeps its words on disk, says the model stopped, and is not retried against the dead process (`apps/server/src/chat/reply.ts`, `replies.ts`).
       *Accept:* kill the runner mid-reply, reload, and the words and a true reason are there.
@@ -202,11 +202,11 @@ never shows a whisper stop, start or restart.
 - [x] <!-- workspace:id=work:c3f52494-9760-5b61-a8d6-7e282047f84a --> Image-usage counters still throw on a damaged saved image card column.
       *Accept:* a store with a damaged image column opens Usage.
       *Already done, checked 2026-12-25:* `replyUsage()` reads no card column any more, only whether one is there; measured on a store with a damaged card. A new line below has the same fault in the Pictures index.
-- [ ] One damaged saved picture card stops the Pictures index, so every earlier picture not yet indexed stays off the Pictures screen (`pictures/table.ts`, `unindexed()` reads the card with no check that it is whole).
-      *In progress 2026-12-25:* Guarded the JSON read and added a saved-store case with both damaged and intact picture cards. Verification pending.
+- [x] One damaged saved picture card stops the Pictures index, so every earlier picture not yet indexed stays off the Pictures screen (`pictures/table.ts`, `unindexed()` reads the card with no check that it is whole).
+      *Done 2026-12-25:* The picture index test reads past a damaged saved card and indexes the valid ones.
       *Accept:* a store with one damaged card indexes the rest.
-- [ ] <!-- workspace:id=work:9e49540b-3358-529b-ab6d-0b3d97835ff8 --> An old saved queue row with held:true says "you stopped the reply before it" even when the person did not.
-      *In progress 2026-12-25:* Saved holds distinguish a restart from Stop. Older disk and browser queues have a neutral label. Restart, queue import and wording tests await the machine.
+- [x] <!-- workspace:id=work:9e49540b-3358-529b-ab6d-0b3d97835ff8 --> An old saved queue row with held:true says "you stopped the reply before it" even when the person did not.
+      *Done 2026-12-25:* The queue and label tests keep a saved reason and show a neutral hold when an old row has none.
       *Accept:* a held row loaded from before the reason was saved shows a neutral "On hold".
 - [ ] <!-- workspace:id=work:2e6c3483-97e8-54c3-bb93-29c9d927e3e9 --> The refused attachment chip scrolls into view on every revisit of the thread, not only when it is added.
       *Accept:* reopening a thread with a refused chip leaves the strip where it was.
@@ -357,13 +357,13 @@ probe. Legacy migration and the bounded metadata-only single-tab path remain.
 - [ ] <!-- workspace:id=work:8f735c71-ed2b-50ce-af38-4f7fb674a909 --> An installed copy with a bad release signature: the footer's click that opens the release page is not built; it opens Settings.
 - [ ] <!-- workspace:id=work:fc4fd672-4932-5890-95b8-e2804d8dcdb5 --> Footer browser specs for the fix rounds (errors cleared by good news, the ask re-read at Go, Escape order) were written with their fixes and were not each watched failing in a browser first; the unit tests for the same rules were.
 - [ ] <!-- workspace:id=work:7e2a1ab5-0243-5df4-af60-1c19313125cb --> Escape in the footer's ask is handled in the capture phase, ahead of any dialog a later change opens above it (older than the footer work).
-- [ ] <!-- workspace:id=work:aea0540e-2704-5bfa-a6a6-f41ee69c8d04 --> In browser tabs, drafts for every thread share one stored record per host, so two tabs can overwrite each other's draft list (older than the footer work; the desktop window is not affected).
-      *In progress 2026-12-25:* Each writer merges only its own changes in the IndexedDB transaction. See the two-window regression in `draft-recovery.test.ts`.
+- [x] <!-- workspace:id=work:aea0540e-2704-5bfa-a6a6-f41ee69c8d04 --> In browser tabs, drafts for every thread share one stored record per host, so two tabs can overwrite each other's draft list (older than the footer work; the desktop window is not affected).
+      *Done 2026-12-25:* `draft-recovery.test.ts` simulates two writers editing separate chats, including pictures and later removals. Both chats survive.
 
 - [x] <!-- workspace:id=work:7d12a936-de06-5b7b-a3f8-f1a17ec67102 --> Text held as a possible tool call (up to 8,000 characters) is lost when the app itself ends the turn: a runtime change, another chat taking the model, or the app closing. The close message then says the reply so far was saved when that part was not. The app would have to drain the turn before ending it.
       *Done 2026-12-25:* a turn the app ends gets up to 250 ms to say its last words, and they are saved (`run-turn-events.test.ts`).
-- [ ] <!-- workspace:id=work:277115b2-0437-544a-b7ac-874675af8ede --> A JSON answer whose first key is `arguments`, `parameters`, `action_input` or `tool_input` is held until its second key closes or 8,000 characters pass. Release as soon as that key's value opens with anything but `{` or `"`.
-      *In progress 2026-12-25:* The streaming check releases an impossible argument value at its first character. Regression cases in `text-calls.test.ts` await a rerun.
+- [x] <!-- workspace:id=work:277115b2-0437-544a-b7ac-874675af8ede --> A JSON answer whose first key is `arguments`, `parameters`, `action_input` or `tool_input` is held until its second key closes or 8,000 characters pass. Release as soon as that key's value opens with anything but `{` or `"`.
+      *Done 2026-12-25:* `text-calls.test.ts` releases an impossible argument at its first character during streaming.
 - [ ] <!-- workspace:id=work:9c0a9e49-b5ad-5213-93a8-55baa24135cb --> Try the text-call recovery with the real model that wrote `{"action": "image", …}` as its reply (it is checked with the test model only), and note whether copied text that happens to be a call should be blocked from running.
 - [ ] <!-- workspace:id=work:0abd5443-0ef6-5d82-8919-785a4a5037ea --> A call written as text is shown as text, not run, in these cases: inside thinking tags written inline; with a no-break space, byte-order mark or form feed around the object; with duplicate keys; when the quoted bare string keeps its quotes. And on a round where the tool definitions were dropped to fit the context, nothing is recovered.
       *In progress 2026-12-25:* The hold now accepts the same surrounding whitespace as the final reader. Thinking, duplicate keys and quoted examples still need separate review.
@@ -384,8 +384,8 @@ probe. Legacy migration and the bounded metadata-only single-tab path remain.
       *Done 2026-11-14:* the row says "Sends when another chat's reply ends" while a reply runs in another chat and none in its own (`replyElsewhere` and `queueWords` in `Composer.tsx`), held by `queue-words.test.ts` "a message that waits only for a reply in another chat". It names no chat: the reply that ends first sends it, whichever chat that is. On hold it says "On hold", and Send now waits only for its own chat, so neither says it.
 - [x] <!-- workspace:id=work:99245766-0ce8-5deb-b701-432ca29b2970 --> Queued messages are kept in the page only, so a reload or restart drops them. Save them with the thread's draft.
       *Done 2026-11-14:* "A question gets its answer in the chat"; the queue is kept by the server, held by `apps/server/src/chat/queue.test.ts` "is kept on disk; one a closed app left comes back on hold".
-- [ ] <!-- workspace:id=work:c910a18a-23be-5bc3-ab59-6cdece7d5ba4 --> Dictation that is running when Dictate becomes held (a reply starts) is discarded with no word. Keep the words, or say they were dropped.
-      *In progress 2026-12-25:* Finish the recording into the same draft when Stop replaces the microphone. Verification pending.
+- [x] <!-- workspace:id=work:c910a18a-23be-5bc3-ab59-6cdece7d5ba4 --> Dictation that is running when Dictate becomes held (a reply starts) is discarded with no word. Keep the words, or say they were dropped.
+      *Done 2026-12-25:* `voice.test.ts` verifies that a reply taking the microphone button finishes the recording into the same draft.
 - [x] <!-- workspace:id=work:ce99aed4-f96a-593a-833f-71e408f9cadc --> `Voice.tsx` records when Dictate came back in a `useEffect`, so a click in the same frame can slip past the double-click guard. Use `useLayoutEffect`.
       *Already done, checked 2026-12-25:* the stamp is set while drawing (`useChange` in `Voice.tsx`, 3a0885f1); `voice.test.ts` has the double click.
 
@@ -597,14 +597,14 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 
 - [x] <!-- workspace:id=work:2f0d4982-c718-5fe4-bcfa-9631a94a4d7d --> Each chat has an independent draft outside the application store; queued edits keep a backup.
       *Done 2026-11-09:* “Give each chat its own unsent draft, held outside the application store”; `drafts.ts`, `draft-persistence.ts` and `session/chat.ts` implement the rules in `docs/decisions.md`.
-- [ ] <!-- workspace:id=work:a1677d16-f15f-5a35-9874-003d0b744e7a --> Draft persistence: a later save in another window replaces the whole saved record in `draft-persistence.ts`.
-      *In progress 2026-12-25:* The regression saves both chats, edits both again, checks their pictures and checks that a deletion is not undone by a stale window.
+- [x] <!-- workspace:id=work:a1677d16-f15f-5a35-9874-003d0b744e7a --> Draft persistence: a later save in another window replaces the whole saved record in `draft-persistence.ts`.
+      *Done 2026-12-25:* The two-writer test in `draft-recovery.test.ts` restores the latest text from both chats after reload.
       *Accept:* edits in two windows recover both chats' latest words after reload, including attachments.
-- [ ] <!-- workspace:id=work:619330ac-ce2b-58ea-82fe-aaef1f191d9f --> Draft startup: words typed during the IndexedDB read are not saved until another change, because `watchDraft` subscribes after restoration.
-      *In progress 2026-12-25:* Compare the draft revision before and after the read. The regression reloads without another edit.
+- [x] <!-- workspace:id=work:619330ac-ce2b-58ea-82fe-aaef1f191d9f --> Draft startup: words typed during the IndexedDB read are not saved until another change, because `watchDraft` subscribes after restoration.
+      *Done 2026-12-25:* `draft-recovery.test.ts` holds the initial read, types, releases it and reloads without another edit.
       *Accept:* hold the read, type, release it, then reload without another edit and recover the words.
-- [ ] <!-- workspace:id=work:9910392e-7d4f-5cba-8d20-4cc4ca593217 --> Draft recovery: one malformed queued row makes `recoverDraft` reject the record, including its saved chat drafts.
-      *In progress 2026-12-25:* Moved picture validation to the existing per-row check. The two saved formats now have the same test with an owed queue and two chat drafts.
+- [x] <!-- workspace:id=work:9910392e-7d4f-5cba-8d20-4cc4ca593217 --> Draft recovery: one malformed queued row makes `recoverDraft` reject the record, including its saved chat drafts.
+      *Done 2026-12-25:* Both earlier storage formats recover adjacent rows and draft slots when a queued picture is damaged.
       *Accept:* a bad queue row leaves valid queued rows and draft slots recoverable.
       *2026-11-14:* the queue is kept by the server now, and a saved queue is read only when the save says the server still owes it (`queueOnServer` and `owed` in `draft-persistence.ts`); `recoverDraft` still drops the whole record, draft slots included, on one bad row of that saved queue. A new reading must hold an owed save with one bad row and check that the slots and the other rows come back.
 - [x] <!-- workspace:id=work:6a743bca-bfda-5ee9-97cd-6649910d248c --> Retrying `watchDraft` can replace an unchanged in-memory queue with the saved queue in `draft-persistence.ts`.
@@ -614,17 +614,17 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [ ] <!-- workspace:id=work:65a5597f-86b6-5c56-9b4e-f676b095e755 --> Edit on a sent message replaces the current draft without a backup in `Thread.tsx`'s `UserBubble`.
       *In progress 2026-12-25:* The composer keeps the previous draft and offers Cancel edit. The browser case checks text and an attached file on both Cancel and Send.
       *Accept:* editing and then cancelling or sending preserves the earlier unsent draft.
-- [ ] <!-- workspace:id=work:35f11948-721a-5afd-8730-2671bebfd1a9 --> Two overlapping first sends can leave a stray draft in the first created chat (`session/threads.ts`, `session/chat.ts`).
-      *In progress 2026-12-25:* Each create leaves a draft alone if the other create is using it. The regression settles them in both orders.
+- [x] <!-- workspace:id=work:35f11948-721a-5afd-8730-2671bebfd1a9 --> Two overlapping first sends can leave a stray draft in the first created chat (`session/threads.ts`, `session/chat.ts`).
+      *Done 2026-12-25:* The overlapping create cases in `draft-create.test.ts` settle both sends and check the remaining draft.
       *Accept:* hold both creates, change the draft between sends, then settle them in either order without a duplicate unsent copy.
-- [ ] <!-- workspace:id=work:de7b1aba-7295-5561-807d-d618b11f8554 --> Editing another queued row can overwrite changed words left by a confirmed queued edit; `beginQueuedDraft` retains only the older backup.
-      *In progress 2026-12-25:* The next edit keeps both unsent copies when the first editor has already closed. Switching directly between active editors still keeps the first backup.
+- [x] <!-- workspace:id=work:de7b1aba-7295-5561-807d-d618b11f8554 --> Editing another queued row can overwrite changed words left by a confirmed queued edit; `beginQueuedDraft` retains only the older backup.
+      *Done 2026-12-25:* The queue edit test keeps changed words and the earlier draft after a late confirmation.
       *Accept:* late-confirm an edited row, change its words, then edit a second row and recover both unsent copies.
-- [ ] <!-- workspace:id=work:11662a8b-85ac-5fcb-9c6a-80c177a213f1 --> A refused send after its chat is deleted can recreate an orphan draft and a notice pointing to that deleted chat in `session/chat.ts`.
-      *In progress 2026-12-25:* Added recovery in New thread for a refusal, a lost connection and an explicit chat-deleted answer.
+- [x] <!-- workspace:id=work:11662a8b-85ac-5fcb-9c6a-80c177a213f1 --> A refused send after its chat is deleted can recreate an orphan draft and a notice pointing to that deleted chat in `session/chat.ts`.
+      *Done 2026-12-25:* `draft-create.test.ts` restores unsent words to New thread on refusal, lost connection or a deleted chat.
       *Accept:* delete during a held send, refuse it, and offer a reachable recovery location without an orphan slot.
-- [ ] <!-- workspace:id=work:555f410f-d8e8-5be6-ad19-9ccc07f5d8d1 --> Changing chats makes `sameAttachments` rewrite the entire attachment payload even when image strings are unchanged.
-      *In progress 2026-12-25:* Format 3 stores the chat key with each picture list. The test switches six times, measures submitted bytes and checks the pictures after reopening.
+- [x] <!-- workspace:id=work:555f410f-d8e8-5be6-ad19-9ccc07f5d8d1 --> Changing chats makes `sameAttachments` rewrite the entire attachment payload even when image strings are unchanged.
+      *Done 2026-12-25:* Six chat switches with two 200,000-character pictures submitted less than 20,000 bytes of further writes. The test reopens both pictures.
       *Accept:* repeat chat switches with large image drafts and measure bounded metadata writes without rewriting unchanged images.
 - [ ] <!-- workspace:id=work:71dfdff3-43f0-54d6-9e19-9253d76a3663 --> Draft close/reload durability remains best effort: pagehide only requests the active IndexedDB commit and cannot save a pending snapshot synchronously.
       *Accept:* measure abrupt-close recovery; evaluate a synchronous text mirror without copying large attachments into it.
@@ -633,11 +633,11 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [x] <!-- workspace:id=work:118b8438-49e8-5f79-b8fb-848f9ac88ef7 --> A late confirmation of a queued message being edited ends the edit without giving the draft a new identity (`confirmCopy` in `session/chat.ts`), so a dictation or paste still arriving lands in the now-standalone draft.
       *Accept:* late-confirm an edited queued row while a dictation or paste is held, and the late words are dropped or kept by a recorded rule, with a test.
       *Done 2026-11-14:* the rule is drop. A reworded edit whose message sends anyway keeps the new words with a new identity (`renewDraft` in `confirmCopy`), so a paste or dictation meant for the edit no longer lands, as when Edit meets a message already sending. Held by `draft-confirm.test.ts` "late confirmation of a reworded queued edit".
-- [ ] <!-- workspace:id=work:a4f6ff07-e57c-5c71-9c16-1063e2008ae7 --> Erasing the box and retyping identical words while a first send's chat is being created clears the retyped copy when the send settles (`send` in `session/chat.ts`, queued and ready paths).
-      *In progress 2026-12-25:* Track a draft across a New thread press but give it a new identity when erased. Added queued and ready cases.
+- [x] <!-- workspace:id=work:a4f6ff07-e57c-5c71-9c16-1063e2008ae7 --> Erasing the box and retyping identical words while a first send's chat is being created clears the retyped copy when the send settles (`send` in `session/chat.ts`, queued and ready paths).
+      *Done 2026-12-25:* The queued and immediate send cases keep identical words retyped while creation was pending.
       *Accept:* hold the create, retype the same words, settle it, and keep the retyped draft.
-- [ ] <!-- workspace:id=work:f30c4c8a-8cad-5d2f-ad96-d65c7fa0cda5 --> New thread pressed on the new-chat screen drops an image paste still being read; before per-chat drafts an image read had no such guard.
-      *In progress 2026-12-25:* An image read follows the same draft across New thread. File paths keep their existing guard. The paste and replacement cases await verification.
+- [x] <!-- workspace:id=work:f30c4c8a-8cad-5d2f-ad96-d65c7fa0cda5 --> New thread pressed on the new-chat screen drops an image paste still being read; before per-chat drafts an image read had no such guard.
+      *Done 2026-12-25:* `paste.test.ts` keeps a pending image with the same New thread draft and rejects a replacement. The file path guard stays in place.
       *Accept:* decide whether a pending image survives New thread on the same screen; `paste-desktop.spec.ts` fixes only the file-path case.
 
 *Replies, rendering and shutdown, review follow-ups:*
@@ -710,8 +710,8 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* delay history across a live reply and retain the reply's DOM and disclosure state when history arrives.
 - [ ] <!-- workspace:id=work:f7b624dc-e9f9-5c72-a060-a135832be07d --> The stick-to-end ResizeObserver can undo a scroll assigned in an animation-frame callback before the scroll listener clears `stick`.
       *Accept:* scroll from that callback during backfill and keep the requested reader position.
-- [ ] <!-- workspace:id=work:c4d16987-5cb6-53ea-8d23-e21803f52bab --> Deleting the user message between two replies can give both the same `reply:` owner key in `Timeline`.
-      *In progress 2026-12-25:* One function now gives both loaded and earlier rows their keys. The second answer has its own key. The regression awaits verification.
+- [x] <!-- workspace:id=work:c4d16987-5cb6-53ea-8d23-e21803f52bab --> Deleting the user message between two replies can give both the same `reply:` owner key in `Timeline`.
+      *Done 2026-12-25:* The row identity tests keep adjacent answers separate after removing the question between them.
       *Accept:* remove that message and retain both replies with distinct keys and stable content.
 - [x] <!-- workspace:id=work:6327fe6f-c001-5916-aa4c-7e9fdd2bad6c --> Image fit rereads free VRAM immediately after unload in `image/module.ts`; delayed reclamation can produce a false refusal.
       *Accept:* hold VRAM reclamation after a successful unload and wait within a bounded read loop before refusing.
@@ -739,8 +739,8 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Done 2026-11-09:* “Make the phone chat-only, and check a read path before touching the disk”; phone Retry is read-only discovery.
 - [ ] <!-- workspace:id=work:95f303cf-ff2b-5754-be60-04c154a75494 --> Reduce phone read responses: `settings.get`, `sources.list` and `gpu.status` still expose full settings, source paths and process details.
       *Accept:* phone-specific projections carry only chat/status fields and desktop reads retain their full shape.
-- [ ] <!-- workspace:id=work:66ca88c4-2098-56d3-8b49-1ab815157cdf --> The read tool distinguishes an escaping symlink from a missing path in `packages/harness/src/tools.ts`.
-      *In progress 2026-12-25:* Escaping links get the missing-file response. Tests include absent targets and paths beneath a file.
+- [x] <!-- workspace:id=work:66ca88c4-2098-56d3-8b49-1ab815157cdf --> The read tool distinguishes an escaping symlink from a missing path in `packages/harness/src/tools.ts`.
+      *Done 2026-12-25:* The read tests return the same missing-file error for links escaping the Library, including missing targets.
       *Accept:* both refusals reveal no facts about the target outside the Library source.
 - [x] <!-- workspace:id=work:3d81b8a1-79c5-531c-9cce-88fda08d1e69 --> Verify read-tool containment on native Windows, including NUL and alternate-data-stream names; injected platform tests do not exercise the Windows filesystem.
       *Accept:* valid source reads work and hostile names cannot read or contact anything outside the source.
@@ -792,8 +792,8 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* every path that does not send a question says why in the new chat, and a unit test per path fails when the notice is removed.
 - [ ] <!-- workspace:id=work:39839908-2e57-5e02-8137-baab8bee0690 --> A double click meant to cancel a download can cancel and then start it again when the poll answers between the two presses (`LibraryImports.tsx`).
       *Accept:* the second press of a double click does nothing on either branch; a unit test holds it.
-- [ ] <!-- workspace:id=work:d032552b-f3cb-5bdb-a9e0-53ebacc81c00 --> A question asked while a reply runs: the stop warning sits over the person's own draft, "Stop and send" sends the question, and typing drops it silently. While a question's chat is being created, the person's own Send does nothing (`Composer.tsx`, `session/threads.ts`).
-      *In progress 2026-12-25:* The warning names the question, keeps it during typing and separates creation of a Library chat from the person’s own Send.
+- [x] <!-- workspace:id=work:d032552b-f3cb-5bdb-a9e0-53ebacc81c00 --> A question asked while a reply runs: the stop warning sits over the person's own draft, "Stop and send" sends the question, and typing drops it silently. While a question's chat is being created, the person's own Send does nothing (`Composer.tsx`, `session/threads.ts`).
+      *Done 2026-12-25:* The warning names and keeps the starter while typing. `starter-ask.test.ts` sends a separate draft during creation.
       *Accept:* the warning names the question it will send, and a Send pressed during the create goes out or says why not.
 - [ ] <!-- workspace:id=work:627ef5a9-fee3-5006-977b-3458de0e296e --> Library rows, states that read wrong: a downloaded sample in `error` says "Download it to ask these."; the phone offers questions when the computer has tools off; a table count that throws loses the whole list and Refresh does not bring it back; old counts stay beside a failed refresh; KB and MiB on one page; Remove is one click.
       *Accept:* each state says one true thing, and Remove asks once.
@@ -1491,8 +1491,8 @@ RS-03 remains dropped.
 - [ ] <!-- workspace:id=work:f1f4dd1d-01c6-50fb-8a6d-ca3d0753d53e --> Usage screen: a read slower than 250 ms lets the chart and rows appear late (placeholders cover only the five numbers); rows reorder under the pointer when a reply finishes; the chart has no day labels; half-hour time zones put the hour that straddles local midnight wholly in one day; a ninth model shares a colour with the first; the whole file is read every time.
       *Accept:* nothing on the pop-up appears or moves after it opens, measured in a browser with a slowed read.
 - [ ] <!-- workspace:id=work:f87db37c-b144-5abe-8e74-52c8bddfc640 --> Usage and Back: after a reload on the pop-up the first Back does nothing, and a close followed by a fast reopen can race `history.back()`. Usage returns focus to its icon, not the message box.
-- [ ] <!-- workspace:id=work:09277be1-5e0b-5350-9310-f9b44ebc1389 --> Opening Usage or Settings while a dictation is being transcribed throws away the words already heard.
-      *In progress 2026-12-25:* Keep pending speech with its draft while a panel is open. The microphone still stops when covered. Verification pending.
+- [x] <!-- workspace:id=work:09277be1-5e0b-5350-9310-f9b44ebc1389 --> Opening Usage or Settings while a dictation is being transcribed throws away the words already heard.
+      *Done 2026-12-25:* The Settings and Usage cases in `voice.test.ts` keep pending transcriptions with the original draft.
 - [ ] <!-- workspace:id=work:d21037c3-719b-54b6-838d-a22f2d39e131 --> Sample databases that are more useful: starter questions that open a chat on the database and real public data are in (2026-11-11, "Library databases: one list…"); still open: the person's own chat history as a database, and a sample used as a model test.
 - [ ] <!-- workspace:id=work:f68ef1fa-e2f8-5aa4-867e-a1c199c7fa0c --> Screens the owner has named for later: custom image generation workflows, custom benchmarks, fine tuning, a memory viewer, a gallery viewer.
 - [ ] <!-- workspace:id=work:411e875c-2a37-5b28-a5ce-379b3bd446e0 --> Benchmarks: speed, tools and sql suites through the real turn code,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Check the chat fixes against their regression tests
+
+- Drafts could overwrite each other, files could disappear from a read, and replies could lose formatting. The roadmap now records the tests that passed, including the two-writer draft recovery check, the Library path swap and the live Markdown cases. Browser and hardware checks are tracked separately.
+
 ## 2026-12-25: A configured SQLite command was missing in the shell
 
 - The sandbox probe saw `GATES_LOCAL_SQLITE`, but a database query still ran `/usr/bin/sqlite3` and failed on machines without that file. The sandbox now mounts the configured executable read-only at a fixed path. The default stays the same.
