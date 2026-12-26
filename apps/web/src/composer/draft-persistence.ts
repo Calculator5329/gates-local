@@ -232,7 +232,7 @@ export async function watchDraft(key: string): Promise<() => void> {
     last = s;
     owed = stillOwed;
     const slots = savedDrafts();
-    const local = new Map(slots.map(({ key }) => [key, getDraft(key)] as const));
+    const local = new Map(slots.map(({ key: id }) => [id, getDraft(id)] as const));
     pending = { local, slots, threadId: s.threadId, queued: owed, editing: s.editingQueued };
     pump();
   };

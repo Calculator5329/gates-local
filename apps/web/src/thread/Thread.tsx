@@ -754,7 +754,7 @@ function liveChanges(messages: readonly Message[], liveBy: string | null) {
 export function Timeline({ threadId }: { threadId: string }) {
   const saved = useStore((s) => s.messages[threadId] ?? EMPTY);
   const pendingQuestion = useStore(s => unsavedQuestion(s, turnOf(s, threadId)));
-  // why: the server keeps the send's message ID, so the bubble and answer can keep their elements as it saves
+  // why: using the saved message ID keeps both bubbles mounted across the save
   const messages: readonly Message[] = pendingQuestion === undefined || saved.some(m => m.id === pendingQuestion.messageId) ? saved : [...saved, {
     id: pendingQuestion.messageId, threadId, role: "user", content: pendingQuestion.text, createdAt: pendingQuestion.startedAt,
     ...(pendingQuestion.images ? { images: pendingQuestion.images } : {}), ...(pendingQuestion.files ? { files: pendingQuestion.files } : {}),

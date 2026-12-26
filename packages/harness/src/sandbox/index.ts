@@ -367,7 +367,7 @@ const scopeOf = (pid: number | undefined, unit: string): string | undefined => {
   try { return cgroupOfScope(readFileSync(`/proc/${pid}/cgroup`, "utf8"), unit); } catch { return undefined; }
 };
 
-// why: systemd can collect an empty scope before the child close event, even after a successful shell exit.
+// why: systemd can collect an empty scope before the shell close event
 function watchMemory(scope: string): () => boolean {
   const file = `/sys/fs/cgroup${scope}/memory.events`;
   let killed = false;
@@ -376,13 +376,13 @@ function watchMemory(scope: string): () => boolean {
     try {
       const counts = readFileSync(file, "utf8");
       killed = /^oom [1-9]/m.test(counts) && /^oom_kill [1-9]/m.test(counts);
-    } catch { /* the scope may already be gone */ }
+    } catch {}
   };
   let watcher: ReturnType<typeof watchEvents> | undefined;
   try {
     watcher = watchEvents(file, { persistent: false }, read);
     watcher.on("error", () => watcher?.close());
-  } catch { /* a final read can still see the kill */ }
+  } catch {}
   read();
   return () => { read(); watcher?.close(); return killed; };
 }

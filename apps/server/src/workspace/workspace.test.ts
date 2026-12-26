@@ -220,6 +220,17 @@ describe("the diff Apply shows", () => {
   });
 });
 
+const asked = async (dataDir: string, extra: Partial<Parameters<typeof streamToolTurn>[0]> = {}) => {
+  const bodies: { messages: { content: string }[] }[] = [];
+  const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).endsWith("/api/show")) return Response.json({ capabilities: ["completion", "tools"] });
+    bodies.push(JSON.parse(String(init?.body)) as (typeof bodies)[number]);
+    return new Response(`${JSON.stringify({ message: { content: "ok" }, done: true, done_reason: "stop" })}\n`);
+  });
+  for await (const _ of streamToolTurn({ baseUrl: "http://fake", model: "m", threadId: "t1", dataDir, messages: [{ role: "user", content: "why does the test fail?" }], numCtx: 16384, sources: [], platform: "linux", fetch: fetcher, ...extra })) { /* drain */ }
+  return bodies[0]!.messages[0]!.content;
+};
+
 describe("a tool turn with a data folder", () => {
   it("offers write in the chat's workspace, and the file a text-mode model writes is there for the next message", async () => {
     const base = realpathSync.native(mkdtempSync(path.join(tmpdir(), "gl-turn-")));
@@ -240,16 +251,6 @@ describe("a tool turn with a data folder", () => {
     expect(done.message.tools).toEqual([expect.objectContaining({ name: "write", state: "done", file: { path: "hello.py", bytes: 12, kind: "code" } })]);
     expect(readFileSync(path.join(workspaceDir(base, "t9"), "hello.py"), "utf8")).toBe('print("hi")\n');
   });
-  const asked = async (dataDir: string, extra: Partial<Parameters<typeof streamToolTurn>[0]> = {}) => {
-    const bodies: { messages: { content: string }[] }[] = [];
-    const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      if (String(url).endsWith("/api/show")) return Response.json({ capabilities: ["completion", "tools"] });
-      bodies.push(JSON.parse(String(init?.body)) as (typeof bodies)[number]);
-      return new Response(`${JSON.stringify({ message: { content: "ok" }, done: true, done_reason: "stop" })}\n`);
-    });
-    for await (const _ of streamToolTurn({ baseUrl: "http://fake", model: "m", threadId: "t1", dataDir, messages: [{ role: "user", content: "why does the test fail?" }], numCtx: 16384, sources: [], platform: "linux", fetch: fetcher, ...extra })) { /* drain */ }
-    return bodies[0]!.messages[0]!.content;
-  };
   it("names the files already in the chat's folder, and says nothing of an empty one", async () => {
     const t = await setup();
     expect(await asked(t.dataDir)).not.toContain("Files already in");

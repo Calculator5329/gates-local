@@ -60,7 +60,7 @@ export async function captureAudio(stream: MediaStream, overflow: () => void, si
 export function insertTranscript(draft: string, cursor: number, transcript: string) {
   const at = Math.max(0, Math.min(draft.length, cursor));
   const before = draft.slice(0, at), after = draft.slice(at);
-  // external: whisper separates segments with a single newline, even within one sentence
+  // why: Whisper splits a sentence across segments with a single newline
   const text = transcript.trim().split(/\r?\n/).map(line => line.trim()).join("\n").replace(/(?<!\n)\n(?!\n)/g, " ");
   const added = `${before && !/\s$/.test(before) ? " " : ""}${text}${after && !/^\s/.test(after) ? " " : ""}`;
   return { draft: before + added + after, cursor: at + added.length };

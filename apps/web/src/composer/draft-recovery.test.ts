@@ -46,9 +46,10 @@ it("saves words typed while storage opens without needing a later edit", async (
   close();
 });
 
+const image = (c: string) => "data:image/png;base64," + c.repeat(200_000);
+
 it("typing across chats keeps the pictures with their chat without rewriting them", async () => {
   const f = draftDatabase(), a = await fresh();
-  const image = (c: string) => "data:image/png;base64," + c.repeat(200_000);
   const stop = await a.watchDraft("switch");
   for (const key of ["A", "B"]) a.replaceDraft(key, { text: key, images: [image(key)] });
   await drain(f);

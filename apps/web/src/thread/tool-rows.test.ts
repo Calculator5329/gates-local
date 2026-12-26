@@ -76,6 +76,8 @@ function blocksOf(css: string, at: RegExp): string {
 }
 const names = (rule: Rule, cls: string) => rule.sel.some((s) => s === cls || s.endsWith(` ${cls}`));
 
+const shown = async (name: string, detail: string) => cmdOf(await oneRow(reply([step(name, "done", "Reading", { detail })])));
+
 describe("a call's line in its opened row", () => {
   it("a shell call shows its command after $, and any other call its query, path or prompt with no $", async () => {
     expect(cmdOf(await oneRow(reply([step("shell", "done", "Listing files", { detail: `${call("shell", { command: "ls -la notes" })}\nnotes.md` })])))).toBe("$ ls -la notes");
@@ -88,7 +90,6 @@ describe("a call's line in its opened row", () => {
     const query = call("sql", { query: "select title from books", source: "shelf", limit: 5 });
     const read = call("read", { path: "note.md", offset: 100, limit: 50 });
     const shell = call("shell", { command: "ls", timeoutMs: 3000 });
-    const shown = async (name: string, detail: string) => cmdOf(await oneRow(reply([step(name, "done", "Reading", { detail })])));
     expect(await shown("sql", query)).toBe("select title from books\nsource: shelf\nlimit: 5");
     expect(await shown("read", read)).toBe("note.md\noffset: 100\nlimit: 50");
     expect(await shown("shell", shell)).toBe("$ ls\ntimeoutMs: 3000");

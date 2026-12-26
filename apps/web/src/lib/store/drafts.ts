@@ -57,7 +57,7 @@ function editBackup(old: Draft, keepCurrent: boolean): DraftWords {
   const earlier = old.beforeEdit;
   if (earlier && (!keepCurrent || !holds(old))) return earlier;
   if (!earlier || !holds(earlier)) return { text: old.text, images: old.images, ...(old.files?.length ? { files: old.files } : {}), sendId: old.sendId };
-  // why: when another window sent the original, both the changed words and the earlier draft are still unsent
+  // why: after another window sends, the edits and earlier draft are both unsent
   const files = [...old.files ?? [], ...earlier.files ?? []];
   return { text: [old.text, earlier.text].filter(Boolean).join("\n"), images: [...old.images, ...earlier.images],
     ...(files.length ? { files } : {}), sendId: null };
@@ -99,7 +99,7 @@ export function savedDrafts(): readonly { key: DraftKey; draft: Draft }[] {
 
 export function recentDrafts<D extends DraftWords & { beforeEdit?: DraftWords }>(drafts: readonly { key: DraftKey; draft: D }[]) {
   let imageSlots = 0;
-  return drafts.slice(-32).reverse().map(({ key, draft }) => {
+  return drafts.slice(-32).toReversed().map(({ key, draft }) => {
     const keep = draft.images.length > 0 || (draft.beforeEdit?.images.length ?? 0) > 0 ? ++imageSlots <= 2 : true;
     return { key, draft: keep ? draft : { ...draft, images: emptyImages, sendId: draft.images.length ? null : draft.sendId,
       ...(draft.beforeEdit ? { beforeEdit: { ...draft.beforeEdit, images: emptyImages, sendId: draft.beforeEdit.images.length ? null : draft.beforeEdit.sendId } } : {}) } };

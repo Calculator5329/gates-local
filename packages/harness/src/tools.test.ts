@@ -25,6 +25,28 @@ function isQueryProcess(cmd: string, timeoutMs: number) {
   return cmd.includes("node:sqlite") && cmd.includes(`\0${timeoutMs}\0`);
 }
 
+const swapped = () => {
+  const root = mkdtempSync(path.join(tmpdir(), "gl-swap-"));
+  const docs = path.join(root, "docs"); mkdirSync(path.join(docs, "sub"), { recursive: true });
+  const outside = path.join(root, "outside"); mkdirSync(outside);
+  writeFileSync(path.join(docs, "sub", "note.txt"), "mine");
+  writeFileSync(path.join(outside, "note.txt"), "private");
+  const swap = () => { renameSync(path.join(docs, "sub"), path.join(docs, "was")); symlinkSync(outside, path.join(docs, "sub")); };
+  const fs: Partial<LibraryFs> = {
+    open: (async (file: string, flags: number) => { swap(); return open(file, flags); }) as LibraryFs["open"],
+    opendir: (async (file: string) => { if (existsSync(path.join(docs, "was"))) return opendir(file); swap(); return opendir(file); }) as LibraryFs["opendir"],
+  };
+  return { sources: [{ id: "f", label: "Docs", path: docs, kind: "folder" as const }], fs };
+};
+
+const shortRead: LibraryFs["open"] = async (...args) => {
+  const file = await open(...args);
+  const read = file.read.bind(file);
+  file.read = ((buffer: Buffer, at: number, length: number, pos: number) =>
+    read(buffer, at, Math.min(4096, length), pos)) as typeof file.read;
+  return file;
+};
+
 describe("Library tools", () => {
   it("query cleanup matches the complete timer argument", () => {
     expect(isQueryProcess(["node", "-e", "require('node:sqlite')", "1234", "5678", ""].join("\0"), 1234)).toBe(true);
@@ -187,19 +209,6 @@ describe("Library tools", () => {
       await expect(tools.execute({ name: "read", input: { path: `/library/f/${name}` } }, new AbortController().signal), name).rejects.toThrow(new Error(`/library/f/${name}: no such file`));
   });
   describe.skipIf(process.platform === "win32")("a folder swapped for a link out of the source after its path was checked", () => {
-    const swapped = () => {
-      const root = mkdtempSync(path.join(tmpdir(), "gl-swap-"));
-      const docs = path.join(root, "docs"); mkdirSync(path.join(docs, "sub"), { recursive: true });
-      const outside = path.join(root, "outside"); mkdirSync(outside);
-      writeFileSync(path.join(docs, "sub", "note.txt"), "mine");
-      writeFileSync(path.join(outside, "note.txt"), "private");
-      const swap = () => { renameSync(path.join(docs, "sub"), path.join(docs, "was")); symlinkSync(outside, path.join(docs, "sub")); };
-      const fs: Partial<LibraryFs> = {
-        open: (async (file: string, flags: number) => { swap(); return open(file, flags); }) as LibraryFs["open"],
-        opendir: (async (file: string) => { if (existsSync(path.join(docs, "was"))) return opendir(file); swap(); return opendir(file); }) as LibraryFs["opendir"],
-      };
-      return { sources: [{ id: "f", label: "Docs", path: docs, kind: "folder" as const }], fs };
-    };
     it.each([
       ["file", "linux", "sub/note.txt"], ["folder", "linux", "sub"],
       ["file", "win32", "sub/note.txt"], ["folder", "win32", "sub"],
@@ -282,7 +291,7 @@ describe("Library tools", () => {
       if (!next) break;
       page = (await createTools({ sources: [{ id: "docs", label: "library", path: docs, kind: "folder" }] }).execute({ name: "read", input: { path: "/library/docs", offset: Number(next[1]) } }, new AbortController().signal)).output;
     }
-    expect([...names].sort()).toEqual(readdirSync(docs).sort());
+    expect([...names].toSorted()).toEqual(readdirSync(docs).toSorted());
   });
   describe("find in a file", () => {
     const signal = new AbortController().signal;
@@ -323,14 +332,7 @@ describe("Library tools", () => {
     it("keeps searching after a short read from the file", async () => {
       const docs = notes();
       writeFileSync(path.join(docs, "big.txt"), "x".repeat(6000) + "needle");
-      const short: LibraryFs["open"] = async (...args) => {
-        const file = await open(...args);
-        const read = file.read.bind(file);
-        file.read = ((buffer: Buffer, at: number, length: number, pos: number) =>
-          read(buffer, at, Math.min(4096, length), pos)) as typeof file.read;
-        return file;
-      };
-      const tools = createTools({ sources: [{ id: "docs", label: "Docs", path: docs, kind: "folder" }], fs: { open: short } });
+      const tools = createTools({ sources: [{ id: "docs", label: "Docs", path: docs, kind: "folder" }], fs: { open: shortRead } });
       expect((await tools.execute({ name: "read", input: { path: "/library/docs/big.txt", find: "needle" } }, signal)).output).toContain("needle");
     });
     it("a small byte limit grows only to fit the first character", async () => {

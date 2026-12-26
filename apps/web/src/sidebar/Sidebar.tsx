@@ -232,7 +232,7 @@ function ThreadList() {
   }).current;
   const threads = useStore((s) => s.threads);
   const q = useStore((s) => s.search);
-  const words = [...new Set(searchText(q).split(/\s+/).filter(Boolean))].sort((a, b) => b.length - a.length);
+  const words = [...new Set(searchText(q).split(/\s+/).filter(Boolean))].toSorted((a, b) => b.length - a.length);
   const searching = words.length > 0;
   const matches = useMessageMatches(searching ? q.trim() : "");
   const on = useStore((s) => (s.view === "thread" ? s.threadId : null));

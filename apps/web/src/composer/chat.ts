@@ -499,8 +499,8 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     if (rows === undefined) return st.threadId === threadId ? { messages: withMessage(st, threadId, question) } : {};
     const replaced = retried === undefined ? [] : retriedRows(rows);
     if (retried === undefined || replaced[0]?.id !== retried) return { messages: withMessage(st, threadId, question) };
-    const kept = rows.flatMap(m => m.id === retried ? [question] : replaced.includes(m) ? [] : [m]);
-    return { messages: { ...st.messages, [threadId]: kept } };
+    const ordered = rows.flatMap(m => m.id === retried ? [question] : replaced.includes(m) ? [] : [m]);
+    return { messages: { ...st.messages, [threadId]: ordered } };
   }
 
   function askedLate(r: { readonly id: string; readonly threadId: string }, question: Message | undefined): void {
