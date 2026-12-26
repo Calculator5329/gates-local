@@ -70,7 +70,7 @@ export const keptDownload = (version: string, reason: KeptReason, o: { readonly 
 export const updateStartup = (): Words => say("Gates Local is finishing an update.");
 export const watcherDied = (): Words => say("Close Gates Local and start it again to finish the update.");
 export const secondLaunch = (): Words => say("Gates Local is updating. It will reopen by itself.");
-export const otherCopy = (programPath: string): Words => say(`Another Gates Local copy at ${programPath} is in the middle of an update. Start that copy to finish it.`);
+export const otherCopy = (programPath: string): Words => say(`Another copy of Gates Local is in the middle of an update. If you moved or deleted the program file, put it back at ${programPath}. Start that copy to finish the update.`);
 export const updated = (version: string): Words => say(`Updated to version ${version}.`);
 export const rolledBack = (newVersion: string, oldVersion: string): Words =>
   say(`Version ${newVersion} did not start, so Gates Local went back to ${oldVersion}. Your chats are as they were when you clicked Restart.`);

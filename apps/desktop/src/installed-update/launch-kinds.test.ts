@@ -1,6 +1,7 @@
 // One row per line of the design's launch table (section 2, "Three kinds of
 // launch, one lock rule each") and each refusal.
 import { expect, it } from "vitest";
+import { rule } from "@gates-local/update/rules-testing";
 import { STARTUP_TOKEN_ENV } from "@gates-local/update/startup";
 import { AS_IT_IS_FLAG, decideLaunch, decideUnrouted, WATCH_FLAG, type LaunchFacts, type LaunchKind, type UnroutedFacts } from "./launch-kinds.ts";
 import { approve, transactionFile, type InstalledTransaction } from "@gates-local/update/installed/transaction";
@@ -45,7 +46,7 @@ const rows: readonly [string, Partial<LaunchFacts>, LaunchKind][] = [
   // A moved file: the transaction names the old path. At cleanup with the lock free it starts, leaving row C's leftovers alone.
   ["ordinary, another copy's transaction at cleanup, update.lock free: starts", { transaction: { ...elsewhere, intent: "cleanup", ending: "updated" } }, { kind: "ordinary" }],
   ["ordinary, another copy's transaction at cleanup, an undismissed rollback-failed result", { transaction: { ...elsewhere, intent: "cleanup", ending: "updated" }, rollbackFailed: true }, { kind: "show-earlier-failure", words: words.earlierFailure() }],
-  ["ordinary, another copy's transaction at cleanup, update.lock held", { transaction: { ...elsewhere, intent: "cleanup", ending: "updated" }, updateLock: "held" }, { kind: "say-and-exit", why: "other-copy", words: words.otherCopy("/other/Gates-Local.AppImage") }],
+  ["ordinary, another copy's transaction at cleanup, update.lock held", { transaction: { ...elsewhere, intent: "cleanup", ending: "updated" }, updateLock: "held" }, { kind: "say-and-exit", why: "updating", words: words.secondLaunch() }],
   ["ordinary, update.lock held by a live owner", { transaction: launchNew, updateLock: "held" }, { kind: "say-and-exit", why: "updating", words: words.secondLaunch() }],
   ["ordinary, update.lock free or its owner dead", { transaction: launchNew }, { kind: "become-watcher", transactionFile: file }],
   ["ordinary, this copy's transaction at cleanup, update.lock free: retry row C, then start", { transaction: at("cleanup", { ending: "updated" }) }, { kind: "ordinary-after-cleanup", transactionFile: file }],
@@ -59,6 +60,13 @@ const rows: readonly [string, Partial<LaunchFacts>, LaunchKind][] = [
   ["start as it is, update.lock held", { argv: asItIs, transaction: base, updateLock: "held" }, { kind: "say-and-exit", why: "updating", words: words.secondLaunch() }],
   ["an empty token is no token", { env: token(""), transaction: launchNew }, { kind: "become-watcher", transactionFile: file }],
 ];
+
+rule("a live update takes priority over another copy's path and any unfinished record", { without: "record-before-update-lock", fails: /a live update did not say it was updating/ }, () => {
+  for (const transaction of [elsewhere, "unreadable", null] as const) {
+    const launch = decideLaunch(facts({ transaction, updateLock: "held" }));
+    expect(launch, "a live update did not say it was updating").toEqual({ kind: "say-and-exit", why: "updating", words: words.secondLaunch() });
+  }
+});
 
 it.each(rows)("%s", (_name, f, expected) => {
   expect(decideLaunch(facts(f))).toEqual(expected);

@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { acquireFileLock } from "@gates-local/update/lock";
 import { readRecord } from "@gates-local/update/record";
+import { STARTUP_TOKEN_ENV } from "@gates-local/update/startup";
 import { decideUnrouted, type LaunchFacts, type UnroutedFacts } from "./launch-kinds.ts";
 import { hasEarlierFailure } from "./results.ts";
 import { LOCK_NAME, readTransaction, transactionFile, UnreadableTransaction, UPDATES_FOLDER, type InstalledTransaction } from "@gates-local/update/installed/transaction";
@@ -49,12 +50,10 @@ function transactionOf(dataDir: string): InstalledTransaction | "unreadable" | n
 }
 
 export function launchFacts(copy: Copy, argv: readonly string[], env: Readonly<Record<string, string | undefined>>): LaunchFacts {
-  const transaction = transactionOf(copy.dataDir);
-  return {
-    argv, env, copy, transaction,
-    updateLock: transaction === null ? "free" : probeUpdateLock(copy.dataDir),
-    rollbackFailed: hasEarlierFailure(copy.dataDir),
-  };
+  const updateLock = probeUpdateLock(copy.dataDir);
+  // why: only a launch the watcher asked for needs the record under its live lock.
+  if (updateLock === "held" && !env[STARTUP_TOKEN_ENV]) return { argv, env, copy, updateLock, transaction: null, rollbackFailed: false };
+  return { argv, env, copy, updateLock, transaction: transactionOf(copy.dataDir), rollbackFailed: hasEarlierFailure(copy.dataDir) };
 }
 
 export function tokenWait(dataDir: string, token: string, probeLock: (dataDir: string) => "free" | "held" = probeUpdateLock): "released" | "waiting" | "watcher-died" {
@@ -65,7 +64,9 @@ export function tokenWait(dataDir: string, token: string, probeLock: (dataDir: s
 }
 
 export function unroutedFacts(dataDir: string): UnroutedFacts {
-  return { dataDir, transaction: transactionOf(dataDir), updateLock: probeUpdateLock(dataDir), rollbackFailed: hasEarlierFailure(dataDir) };
+  const updateLock = probeUpdateLock(dataDir);
+  if (updateLock === "held") return { dataDir, updateLock, transaction: null, rollbackFailed: false };
+  return { dataDir, updateLock, transaction: transactionOf(dataDir), rollbackFailed: hasEarlierFailure(dataDir) };
 }
 
 export interface UnroutedActs {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: opening a second copy during an update
+
+- Opening a second copy could point you to a program file that was still being replaced. The app now checks the update lock first and says when the update is running. If an interrupted update needs the original program, it tells you where to put a moved or deleted file back.
+
 ## 2026-12-25: waiting for a newer release after a rollback
 
 - After an installed update went back to the old version, the next check could download the same failed version again. The notice now explains that the app waits for a newer version. Dismissal and restarts keep that choice.

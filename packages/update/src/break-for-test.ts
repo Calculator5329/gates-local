@@ -2,6 +2,7 @@
  * The guards a test can switch off, each named for what goes wrong without it:
  * - dismiss-forgets-the-token: dismissing an update result removes the token its watcher still needs.
  * - offer-the-failed-version: after a rollback the same version is downloaded again.
+ * - record-before-update-lock: a second launch reads an unfinished update record before it checks for a live watcher.
  * - grace-is-the-short-one: the server lets work back in after its short wait while an installed copy's update can still go ahead.
  * - reservation-lets-work-in: a reservation alone does not keep new work out.
  * - commit-leaves-the-window-its-key: the window keeps the key that can call the update off after main took over.
@@ -22,6 +23,7 @@
 export const BREAKS = [
   "dismiss-forgets-the-token",
   "offer-the-failed-version",
+  "record-before-update-lock",
   "grace-is-the-short-one",
   "reservation-lets-work-in",
   "commit-leaves-the-window-its-key",

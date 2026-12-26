@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { acquireFileLock } from "@gates-local/update/lock";
+import { STARTUP_TOKEN_ENV } from "@gates-local/update/startup";
 import { decideLaunch } from "./launch-kinds.ts";
 import { copyOf, launchFacts, probeUpdateLock, routeUnrouted, takeProfileLock, tokenWait } from "./routing.ts";
 import { writeResult } from "./results.ts";
@@ -130,6 +131,11 @@ describe("launch routing facts", () => {
     pids.push(child.pid!);
     expect(acquireFileLock(lockFile(held), { pid: child.pid! }).ok).toBe(true);
     expect(route(held)).toEqual({ started: [], said: [secondLaunch().text] });
+    const copy = { program: "/other/Gates-Local.AppImage", dataDir: held };
+    expect(decideLaunch(launchFacts(copy, [copy.program], {}))).toMatchObject({ kind: "say-and-exit", why: "updating" });
+    writeFileSync(transactionFile(held), "{");
+    expect(launchFacts(copy, [copy.program], {})).toMatchObject({ transaction: null, updateLock: "held" });
+    expect(launchFacts(copy, [copy.program], { [STARTUP_TOKEN_ENV]: "T1" })).toMatchObject({ transaction: "unreadable", updateLock: "held" });
     // Nothing there: starts as before, once.
     expect(route(dataDir())).toEqual({ started: [{}], said: [] });
     // An earlier failure: the same page routed copies show, before the server.

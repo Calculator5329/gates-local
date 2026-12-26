@@ -86,14 +86,14 @@ export function decideLaunch(f: LaunchFacts): LaunchKind {
   }
 
   if (brokenForTest("installed-start-skips-the-look")) return { kind: "ordinary" };
+  if (f.updateLock === "held" && !brokenForTest("record-before-update-lock")) return { kind: "say-and-exit", why: "updating", words: words.secondLaunch() };
   const tx = f.transaction;
   if (tx === null) return startOrEarlierFailure(f.rollbackFailed);
   if (tx === "unreadable") return { kind: "transaction-unreadable", transactionFile: ours, words: words.transactionUnreadable(ours) };
   if (!sameCopy(tx.copy, f.copy)) {
-    if (tx.intent === "cleanup" && f.updateLock === "free") return startOrEarlierFailure(f.rollbackFailed);
+    if (tx.intent === "cleanup") return startOrEarlierFailure(f.rollbackFailed);
     return { kind: "say-and-exit", why: "other-copy", words: words.otherCopy(tx.copy.program) };
   }
-  if (f.updateLock === "held") return { kind: "say-and-exit", why: "updating", words: words.secondLaunch() };
   if (tx.intent === "cleanup") return { kind: "ordinary-after-cleanup", transactionFile: ours };
   if (f.argv.includes(AS_IT_IS_FLAG) && movedNothing(tx.intent)) return startOrEarlierFailure(f.rollbackFailed);
   return { kind: "become-watcher", transactionFile: ours };
