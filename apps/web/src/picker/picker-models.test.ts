@@ -5,6 +5,10 @@ import { activeEntry, makerGroups, makerOf, memoryRuler, pickerEntries, pickerLa
 /** An installed model that can chat. */
 const chat = (name: string) => ({ name, capabilities: ["completion"] }) as never;
 
+const file = (name: string, modifiedAt: string) => ({
+  name, digest: name, modifiedAt, sizeBytes: 100, runtime: "llama-server", capabilities: ["completion"],
+} as const);
+
 describe("model picker presentation", () => {
   it("names a model file by its file name, without folder, extension or quantization unless two collide", () => {
     const a = "family/made-up-chat-7b-Q4_K_M.gguf";
@@ -80,6 +84,16 @@ describe("model picker presentation", () => {
     expect(memoryRuler(32.59, 11.56).overflow).toBeLessThanOrEqual(36);
     expect(memoryRuler(5, 0)).toEqual({ fill: 0, overflow: 36, continues: true });
   });
+
+  it("keeps the newest folder model in view after the selected model, even with eight installed", () => {
+    const latest = file("zeta.gguf", "2026-12-24T21:14:00Z");
+    const older = file("epsilon.gguf", "2026-11-01T11:00:00Z");
+    const models = [...["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"].map(chat), older, latest];
+    const rows = pickerEntries(models, {}, undefined, "foxtrot");
+    expect(rows.slice(0, 2).map(row => row.tag)).toEqual(["foxtrot", latest.name]);
+    expect(rows.slice(2).map(row => row.tag)).toEqual(["alpha", "bravo", "charlie", "delta", "echo", older.name]);
+  });
+
   it("lists the selected model first, then by visible name in number order, a download among them", () => {
     const models = [chat("gpt-oss:120b"), chat("gpt-oss:20b"), chat("phi4:latest")];
     const pulls = { "gpt-oss:9b": { name: "gpt-oss:9b", state: "downloading" } } as never;

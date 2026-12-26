@@ -1,5 +1,12 @@
 # Decisions
 
+## 2026-12-25 · Order in the model picker
+
+**Default, open to the owner.** The selected model stays first. The folder’s most recently
+modified chat model follows it, unless that is already the selected model. The rest stay in
+name order, including downloads. The folder supplies modification times, so a copy that keeps
+its original date can still appear further down.
+
 ## 2026-12-25 · Downloads, the runtime and settings when something goes wrong
 
 **Decided (the coordinator's picks; the owner may change any of them):**

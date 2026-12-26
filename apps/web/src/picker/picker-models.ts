@@ -38,6 +38,9 @@ export interface PickerEntry { readonly tag: string; readonly label: string; rea
 
 export function pickerEntries(models: readonly ModelInfo[] | undefined, pulls: Readonly<Record<string, PullProgress>>, catalog: readonly CatalogEntry[] | undefined, selected: string | undefined): PickerEntry[] {
   const installed = chatModels(models ?? []);
+  const latest = installed.reduce<ModelInfo | undefined>((best, info) =>
+    info.runtime === "llama-server" && (!best || info.modifiedAt > best.modifiedAt) ? info : best, undefined);
+  const rank = (tag: string) => tag === selected ? 0 : tag === latest?.name ? 1 : 2;
   const downloading = Object.values(pulls).filter(p => pendingDownload(p, models));
   const labels = pickerLabels([...installed.map(m => m.name), ...downloading.map(p => p.name)], catalog);
   const entry = (tag: string) => {
@@ -45,7 +48,7 @@ export function pickerEntries(models: readonly ModelInfo[] | undefined, pulls: R
     return { tag, name, label, variant: label === name ? "" : label.slice(name.length + 3) };
   };
   return [...installed.map(info => ({ ...entry(info.name), info })), ...downloading.map(pull => ({ ...entry(pull.name), pull }))]
-    .toSorted((a, b) => Number(b.tag === selected) - Number(a.tag === selected) || a.label.localeCompare(b.label, undefined, { numeric: true }));
+    .toSorted((a, b) => rank(a.tag) - rank(b.tag) || a.label.localeCompare(b.label, undefined, { numeric: true }));
 }
 
 export function activeEntry<R extends { readonly tag: string }>(visible: readonly R[], selected: string | undefined, highlight: string | null = null, choice?: R): R | undefined {

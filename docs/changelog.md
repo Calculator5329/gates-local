@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: finding a model from a folder and refreshing speeds
+
+- A folder’s newest model could be behind Show more. The picker now puts its most recently modified chat model just after the selected one.
+- A speed could linger after its replies aged out of the 14-day window. Returning to the app or opening the picker refreshes the figures if the last read was at least an hour ago.
+
 ## 2026-12-25: model names, loading and Unload
 
 - Models dropped the maker from some names. It now uses the same label as the picker, Per model and the fit message.

@@ -54,6 +54,27 @@ describe("measured speed in the store", () => {
     expect(speeds()).toEqual({ "qwen3.5:9b": fast, "gemma3:4b": slow });
   });
 
+  it("returning after an hour drops expired speeds without polling or repeated reads", async () => {
+    b.server.answer("models.speed", () => [fast]);
+    await boot();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
+    try {
+      session.lookAgain();
+      await tick();
+      expect(b.server.calls("models.speed")).toHaveLength(1);
+      b.server.answer("models.speed", () => []);
+      clock.mockReturnValue(now + 3_600_001);
+      session.lookAgain();
+      session.lookAgain();
+      await tick();
+      expect(b.server.calls("models.speed")).toHaveLength(2);
+      expect(speeds()).toEqual({});
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("a finished reply's push changes the number; streaming words cause no read", async () => {
     b.server.answer("models.speed", () => [fast]);
     await boot();

@@ -134,7 +134,17 @@ const modelsSession = createModels({ applyServerEvent,
   call, probe, act, isNA, restoreSaved,
   blockingFor, newer,
 });
-export const { refreshModels, lookAgain, pickModel, typedInComposer, pull, cancelPull, removeModel, recheckRuntime } = modelsSession;
+let speedsCheckedAt = 0;
+function readSpeeds() {
+  speedsCheckedAt = Date.now();
+  return probe("models.speed", {}, { onResult: (read, sync) => onArrival(SPEEDS, () => applyServerEvent((s) => speedsRead(s, read)))(sync) });
+}
+export function lookAgain(): void {
+  modelsSession.lookAgain();
+  const { conn, speeds } = getState();
+  if (conn.kind === "open" && speeds !== NA && speeds !== undefined && Date.now() - speedsCheckedAt >= 3_600_000) void readSpeeds();
+}
+export const { refreshModels, pickModel, typedInComposer, pull, cancelPull, removeModel, recheckRuntime } = modelsSession;
 export const estimateModel = (name: string, numCtx: number) => call("models.estimate", { name, numCtx }).catch(() => undefined);
 
 const settingsSession = createSettings({ applyServerEvent, authority: applyServerEvent.settings, sync: () => connection.sync, act, applyTheme, applyAccent });
@@ -284,7 +294,7 @@ async function hydrateWith(
     probe("models.catalog", {}, { onResult: (read, sync) => onArrival(CATALOG, () => applyServerEvent({ catalog: read }))(sync) }),
     probe("sources.list", {}, { onResult: (list, sync) => onArrival(LIBRARY, () => applyServerEvent({ sources: list }))(sync) }),
     probe("update.status", {}, { onResult: (read, sync) => onArrival(UPDATE, () => applyServerEvent({ update: read }))(sync) }),
-    probe("models.speed", {}, { onResult: (read, sync) => onArrival(SPEEDS, () => applyServerEvent((s) => speedsRead(s, read)))(sync) }),
+    readSpeeds(),
     probe("models.measures", {}, { onResult: (read, sync) => onArrival(MEASURES, () => applyServerEvent(measuresRead(read)))(sync) }),
   ]);
   applyServerEvent((s) => ({
