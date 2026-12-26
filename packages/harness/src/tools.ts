@@ -3,7 +3,7 @@ import { lstat, open, opendir, stat, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { canonicalPath, containsPath, EITHER_SEPARATOR, isWindowsParent, leavesByText, samePath, shownFsError, sourceUnavailable, type Realpath } from "./paths.ts";
 import { runSandbox, SHELL_TIME_LIMITS, type ShelfMounts } from "./sandbox/index.ts";
-import { editWorkspaceFile, sizeWords, WORKSPACE_LIMITS, writeWorkspaceFile, type WorkspaceLimits, type WorkspaceTarget } from "./workspace.ts";
+import { editWorkspaceFile, sizeWords, WORKSPACE_LIMITS, workspaceFileForRead, writeWorkspaceFile, type WorkspaceLimits, type WorkspaceTarget } from "./workspace.ts";
 import { runSnapshotQuery } from "./sql.ts";
 import { FIND_MAX_CHARS, findLines, wholeCharacters } from "./find.ts";
 import { OUTPUT_LIMIT } from "./loop.ts";
@@ -82,9 +82,11 @@ export function createTools(deps: ToolsDeps) {
     async execute(call: ToolCall, signal: AbortSignal): Promise<ToolResult> {
       signal.throwIfAborted();
       switch (call.name) {
-        case "read":
+        case "read": {
           if (deps.read === false) throw new TypeError("read is not offered here; use shell");
-          return readLibrary(deps.sources, call.input, signal, deps.realpath ?? canonicalPath, platform, { stat, opendir, open, ...deps.fs });
+          const read = () => readPath(deps.sources, call.input, signal, deps.realpath ?? canonicalPath, platform, { stat, opendir, open, ...deps.fs }, workspace);
+          return workspace ? inTurn(signal, read) : read();
+        }
         case "write": {
           const ws = files();
           return inTurn(signal, () => writeWorkspaceFile(ws, call.input));
@@ -229,10 +231,9 @@ async function openFrom(root: string, file: string, platform: NodeJS.Platform, f
   } finally { await folder.close(); }
 }
 
-async function readLibrary(sources: readonly LibraryEntry[], input: Record<string, unknown>, signal: AbortSignal, realpath: Realpath, platform: NodeJS.Platform, fs: LibraryFs): Promise<ToolResult> {
+async function readPath(sources: readonly LibraryEntry[], input: Record<string, unknown>, signal: AbortSignal, realpath: Realpath, platform: NodeJS.Platform, fs: LibraryFs, workspace?: WorkspaceTarget): Promise<ToolResult> {
   const contains = (parent: string, candidate: string) => containsPath(parent, candidate, platform);
   const given = text(input, "path");
-  const find = findOption(input);
   // why: an attached file is also at /workspace/<name> for the shell, and models read it there too
   const attachedAt = /^\/workspace\/([^/]+)$/.exec(given)?.[1];
   const attachedHere = attachedAt === undefined ? undefined : sources.find(s => s.attached?.name === attachedAt);
@@ -254,6 +255,19 @@ async function readLibrary(sources: readonly LibraryEntry[], input: Record<strin
     if (leavesByText(relative, platform) || (source.kind === "file" && relative !== "")) throw refused;
     candidate = path.resolve(source.path, relative);
     if (source.kind === "file" ? !samePath(source.path, candidate, platform) : !contains(source.path, candidate)) throw refused;
+  } else if (workspace && (requested.startsWith("/workspace/") || !path.isAbsolute(requested))) {
+    const { shown, target, before } = await workspaceFileForRead(workspace, requested);
+    const checked = <T>(pending: Promise<T>) => pending.catch((e: unknown) => { throw shownFsError(shown, e); });
+    signal.throwIfAborted();
+    const file = await checked(openFrom(workspace.root, target, platform, fs));
+    try {
+      const info = await checked(file.stat());
+      const opened = await checked(realpath(platform === "linux" ? heldPath(file) : target));
+      if (!info.isFile() || info.nlink !== 1 || info.dev !== before.dev || info.ino !== before.ino || !samePath(target, opened, platform)) {
+        throw new Error(`${shown}: changed while it was read; try again`);
+      }
+      return await readContents(file, info.size, shown, input, signal, checked);
+    } finally { await checked(file.close()); }
   } else {
     candidate = path.resolve(requested);
     source = sources.find(s => s.kind !== "sqlite" && (s.kind === "folder" ? contains(s.path, candidate) : samePath(s.path, candidate, platform)));
@@ -297,7 +311,7 @@ async function readLibrary(sources: readonly LibraryEntry[], input: Record<strin
     } catch (error) { await fsCall(file.close()); throw error; }
   };
   if (before.isDirectory()) {
-    if (find !== undefined) throw new Error("find searches one file; give the path of a file");
+    if (findOption(input) !== undefined) throw new Error("find searches one file; give the path of a file");
     const limit = integer(input, "limit", 200, 1000);
     // external: Node's readdir allocates the whole listing of a very large folder; opendir reads it entry by entry.
     const names: string[] = [];
@@ -323,34 +337,38 @@ async function readLibrary(sources: readonly LibraryEntry[], input: Record<strin
   if (!before.isFile()) throw new Error("Only regular files and folders can be read");
   // why: an attachment's stored name is an id, so a file source goes by its label
   const name = source.kind === "file" ? source.label : path.posix.basename(relative);
-  const offset = integer(input, "offset", 0, Number.MAX_SAFE_INTEGER, 0);
   const { file, info } = await openChecked();
-  try {
-    const readAt = async (buffer: Buffer, at: number) => {
-      const { bytesRead } = await fsCall(file.read(buffer, 0, buffer.length, at));
-      signal.throwIfAborted();
-      return bytesRead;
-    };
-    if (find !== undefined) {
-      const maxLines = integer(input, "limit", READ_CAP, READ_CAP);
-      const { lines, searchOnFrom: more } = await findLines({ read: readAt, size: info.size, find, from: offset, maxLines, maxChars: READ_CAP });
-      if (lines.length === 0) return { output: `No line of ${name} holds that text${offset > 0 ? ` from byte ${offset} on` : ""}.`, summary: `Found nothing in ${name}` };
-      return {
-        output: lines.join("\n") + (more === undefined ? "" : `\n[more lines hold it; use the same find with offset ${more}]`),
-        summary: `Found ${lines.length}${more === undefined ? "" : "+"} ${lines.length === 1 && more === undefined ? "line" : "lines"} in ${name}`,
-      };
-    }
-    const buffer = Buffer.alloc(Math.max(LONGEST_CHARACTER, integer(input, "limit", READ_CAP, READ_CAP)));
-    const bytes = buffer.subarray(0, await readAt(buffer, offset));
-    const capped = offset + bytes.length < info.size;
-    // why: a character cut in two would be lost to both this read and the next
-    const shownBytes = capped ? wholeCharacters(bytes) : bytes;
-    const end = offset + shownBytes.length;
+  try { return await readContents(file, info.size, name, input, signal, fsCall); }
+  finally { await fsCall(file.close()); }
+}
+
+async function readContents(file: FileHandle, size: number, name: string, input: Record<string, unknown>, signal: AbortSignal, fsCall: <T>(pending: Promise<T>) => Promise<T>): Promise<ToolResult> {
+  const offset = integer(input, "offset", 0, Number.MAX_SAFE_INTEGER, 0);
+  const find = findOption(input);
+  const readAt = async (buffer: Buffer, at: number) => {
+    const { bytesRead } = await fsCall(file.read(buffer, 0, buffer.length, at));
+    signal.throwIfAborted();
+    return bytesRead;
+  };
+  if (find !== undefined) {
+    const maxLines = integer(input, "limit", READ_CAP, READ_CAP);
+    const { lines, searchOnFrom: more } = await findLines({ read: readAt, size, find, from: offset, maxLines, maxChars: READ_CAP });
+    if (lines.length === 0) return { output: `No line of ${name} holds that text${offset > 0 ? ` from byte ${offset} on` : ""}.`, summary: `Found nothing in ${name}` };
     return {
-      output: shownBytes.toString("utf8") + (capped ? `\n[file capped: bytes ${offset} to ${end} of ${info.size}; use offset ${end} to read on, or find to search it]` : ""),
-      summary: readSummary(name, offset, shownBytes.length, info.size, capped),
+      output: lines.join("\n") + (more === undefined ? "" : `\n[more lines hold it; use the same find with offset ${more}]`),
+      summary: `Found ${lines.length}${more === undefined ? "" : "+"} ${lines.length === 1 && more === undefined ? "line" : "lines"} in ${name}`,
     };
-  } finally { await fsCall(file.close()); }
+  }
+  const buffer = Buffer.alloc(Math.max(LONGEST_CHARACTER, integer(input, "limit", READ_CAP, READ_CAP)));
+  const bytes = buffer.subarray(0, await readAt(buffer, offset));
+  const capped = offset + bytes.length < size;
+  // why: a character cut in two would be lost to both this read and the next
+  const shownBytes = capped ? wholeCharacters(bytes) : bytes;
+  const end = offset + shownBytes.length;
+  return {
+    output: shownBytes.toString("utf8") + (capped ? `\n[file capped: bytes ${offset} to ${end} of ${size}; use offset ${end} to read on, or find to search it]` : ""),
+    summary: readSummary(name, offset, shownBytes.length, size, capped),
+  };
 }
 
 function readSummary(name: string, offset: number, bytesRead: number, total: number, capped: boolean): string {

@@ -33,6 +33,13 @@ describe("write and edit in the chat workspace", () => {
     expect(names({ sources: [], platform: "linux", workspace: "/w" })).toEqual(expect.arrayContaining(["write", "edit", "shell"]));
     expect(names({ sources: [], platform: "win32", workspace: "C:\\w" })).toEqual(expect.arrayContaining(["write", "edit", "sql"]));
   });
+  it("reads back a file it wrote by its relative or mounted name, with the same offset and search", async () => {
+    const t = setup();
+    await t.run("write", { path: "notes/day.txt", content: "plan\nmeet at noon" });
+    expect((await t.run("read", { path: "notes/day.txt", offset: 5 })).output).toBe("meet at noon");
+    expect((await t.run("read", { path: "/workspace/notes/day.txt", find: "meet" })).output).toContain("meet at noon");
+    expect(await t.refused("read", { path: "/workspace/../outside/secret.txt" })).toContain("outside the workspace");
+  });
   it("write makes folders on its way and fills the step's file; edit replaces the one match", async () => {
     const t = setup();
     const wrote = await t.run("write", { path: "site/index.html", content: "<p>hi</p>\n" });
@@ -106,6 +113,8 @@ describe("write and edit never reach outside the workspace", () => {
     const t = setup();
     symlinkSync(t.secret, path.join(t.ws, "link.txt"));
     symlinkSync(t.outside, path.join(t.ws, "out"));
+    expect(await t.refused("read", { path: "link.txt" })).toContain("is a link");
+    expect(await t.refused("read", { path: "/workspace/out/secret.txt" })).toContain("is a link");
     expect(await t.refused("write", { path: "link.txt", content: "pwned" })).toBe("link.txt: is a link; write and edit never follow links");
     expect(await t.refused("edit", { path: "link.txt", old: "keep", new: "pwned" })).toBe("link.txt: is a link; write and edit never follow links");
     expect(await t.refused("write", { path: "out/new.txt", content: "pwned" })).toBe("out: is a link; write and edit never follow links");
@@ -116,6 +125,7 @@ describe("write and edit never reach outside the workspace", () => {
   it.skipIf(process.platform === "win32")("refuse a file with a hard link to a file outside", async () => {
     const t = setup();
     linkSync(t.secret, path.join(t.ws, "hard.txt"));
+    expect(await t.refused("read", { path: "hard.txt" })).toContain("another hard link");
     expect(await t.refused("write", { path: "hard.txt", content: "pwned" })).toBe("hard.txt: has another hard link; copy it with the shell first");
     expect(await t.refused("edit", { path: "hard.txt", old: "keep", new: "pwned" })).toBe("hard.txt: has another hard link; copy it with the shell first");
     t.outsideUntouched();

@@ -219,6 +219,14 @@ function ownParts(ws: WorkspaceTarget, requested: unknown): string[] {
   return parts;
 }
 
+export async function workspaceFileForRead(ws: WorkspaceTarget, requested: string) {
+  const parts = workspaceParts(requested, ws.platform);
+  await checkRoot(ws.root, ws.platform);
+  const { shown, target, info } = await resolveInside(ws.root, parts, false, ws.platform);
+  if (!info) throw new Error(`${shown}: no such file`);
+  return { shown, target, before: info };
+}
+
 /** `write { path, content }`: makes or replaces a file, and any missing folders on its way. */
 export async function writeWorkspaceFile(ws: WorkspaceTarget, input: Record<string, unknown>): Promise<ToolResult> {
   const parts = ownParts(ws, input["path"]);

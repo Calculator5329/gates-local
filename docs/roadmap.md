@@ -16,6 +16,7 @@ never shows a whisper stop, start or restart.
       *In progress 2026-12-25:* Added render cases for pipes inside cells, short rules and column alignment. Other Markdown cases remain.
       *Accept:* a render case for each form.
 - [ ] The model cannot read back a file it just wrote in the chat's folder: "Path is outside your Library" (`packages/harness/src/tools.ts`).
+      *In progress 2026-12-25:* Added a write and read check for both path forms, plus refusals for parent paths and links.
       *Accept:* a tool test that writes a file and reads it.
 - [ ] Delete thread goes on one click, with no question and no undo.
       *In progress 2026-12-25:* The menu asks about the selected title and focuses Cancel. A browser check cancels, then confirms and reloads.
