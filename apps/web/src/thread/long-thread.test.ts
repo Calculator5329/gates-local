@@ -247,6 +247,23 @@ const savedAs = (threadId: string, questionId: string, answer: Message): ReplyCh
 const liveIn = (threadId: string, userMessageId: string | undefined) =>
   ({ threadId, turnId: "running", ...(userMessageId === undefined ? {} : { userMessageId }), model: "qwen3.5:9b", startedAt: 1, thinking: "", text: "Still writing", tools: [] });
 
+it("admitting a new question keeps both the question and live reply elements", async () => {
+  const { Timeline } = await import("./Thread.tsx");
+  const threadId = "admitting";
+  const reply = { id: "running", threadId, rev: 1, stage: "starting", messageId: "ask1", text: "Hello there", at: 5, attempt: 1, startedAt: 5 } as const;
+  const turn = { ...liveIn(threadId, undefined), text: "" };
+  act(() => store.setState({ messages: { [threadId]: [] }, turns: { [threadId]: turn }, replies: new Map([[reply.id, reply]]), threadId, view: "thread" }));
+  act(() => root.render(createElement(Timeline, { threadId, key: threadId })));
+  const before = [...turns()];
+  expect(before).toHaveLength(2);
+  act(() => store.setState({
+    messages: { [threadId]: [{ id: reply.messageId, threadId, role: "user", content: reply.text, createdAt: 6 }] },
+    replies: new Map(), turns: { [threadId]: { ...turn, userMessageId: reply.messageId } },
+  }));
+  expect(turns()[0]).toBe(before[0]);
+  expect(turns()[1]).toBe(before[1]);
+});
+
 it("holds back the history that arrives in front of a reply that finished before it", async () => {
   const { Timeline } = await import("./Thread.tsx");
   const chat = await realChat();

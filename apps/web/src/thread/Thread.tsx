@@ -676,7 +676,6 @@ interface RowProps extends Files {
 
 const LiveReply = memo(function LiveReply({ threadId, msg, last, origin, token }: { threadId: string; msg: Message | undefined; last: boolean } & Files) {
   const live = useStore((s) => (msg === undefined ? turnOf(s, threadId) ?? null : null));
-  const asked = useStore((s) => (live === null ? undefined : unsavedQuestion(s, live)));
   const catalog = useStore(catalogOf);
   const saved = msg === undefined ? undefined : drawTimes(msg, catalog);
   const rounds = msg === undefined ? live?.reply : saved?.rounds;
@@ -691,15 +690,12 @@ const LiveReply = memo(function LiveReply({ threadId, msg, last, origin, token }
   const waitMs = live === null ? saved?.waitMs : r?.readyAt === undefined ? undefined : r.readyAt - r.startedAt;
   const paced = usePacedText(text, live !== null && live.end === undefined);
   if (msg === undefined && live === null) return null;
-  if (msg === undefined && live !== null && drawsPicture(live)) return asked !== undefined ? <UserBubble text={asked.text} images={asked.images ?? []} files={asked.files} time={turnTime(live.startedAt)} /> : null;
+  if (msg === undefined && live !== null && drawsPicture(live)) return null;
   if (msg !== undefined) countRender(msg.id);
   return (
-    <>
-      {live !== null && asked !== undefined ? <UserBubble text={asked.text} images={asked.images ?? []} files={asked.files} time={turnTime(live.startedAt)} /> : null}
-      <Reply msg={msg} live={live} text={text} paced={paced} thinking={msg?.thinking ?? live?.thinking ?? ""} tools={tools} rounds={rounds} secs={workSecs(workMs)}
-        allowedLinks={allowedLinks} note={note} meta={replyMeta(msg ?? {}, workMs)} wait={replyWait(waitMs)}
-        regen={msg === undefined ? live?.end?.kind === "stopped" : last} thread={messages} origin={origin} token={token} />
-    </>
+    <Reply msg={msg} live={live} text={text} paced={paced} thinking={msg?.thinking ?? live?.thinking ?? ""} tools={tools} rounds={rounds} secs={workSecs(workMs)}
+      allowedLinks={allowedLinks} note={note} meta={replyMeta(msg ?? {}, workMs)} wait={replyWait(waitMs)}
+      regen={msg === undefined ? live?.end?.kind === "stopped" : last} thread={messages} origin={origin} token={token} />
   );
 });
 
@@ -756,13 +752,18 @@ function liveChanges(messages: readonly Message[], liveBy: string | null) {
 }
 
 export function Timeline({ threadId }: { threadId: string }) {
-  const messages = useStore((s) => s.messages[threadId] ?? EMPTY);
+  const saved = useStore((s) => s.messages[threadId] ?? EMPTY);
+  const pendingQuestion = useStore(s => unsavedQuestion(s, turnOf(s, threadId)));
+  // why: the server keeps the send's message ID, so the bubble and answer can keep their elements as it saves
+  const messages: readonly Message[] = pendingQuestion === undefined || saved.some(m => m.id === pendingQuestion.messageId) ? saved : [...saved, {
+    id: pendingQuestion.messageId, threadId, role: "user", content: pendingQuestion.text, createdAt: pendingQuestion.startedAt,
+    ...(pendingQuestion.images ? { images: pendingQuestion.images } : {}), ...(pendingQuestion.files ? { files: pendingQuestion.files } : {}),
+  }];
   const loading = useStore((s) => s.messages[threadId] === undefined && turnOf(s, threadId) === undefined);
   const loadError = useStore((s) => s.loadErrors[threadId]);
-  // why: a reply whose question is not saved yet has no user ID; its record names it
   const liveOwner = useStore((s) => {
     const turn = turnOf(s, threadId);
-    return turn === undefined ? null : turn.userMessageId ?? `pending:${turn.turnId}`;
+    return turn === undefined ? null : turn.userMessageId ?? pendingQuestion?.messageId ?? `pending:${turn.turnId}`;
   });
   const bust = useStore((s) => (window.glRows?.bustMemo === true ? (s.turns[threadId]?.text.length ?? 0) : 0));
   const row = (m: Message) => (bust === 0 ? m : { ...m });
@@ -782,7 +783,7 @@ export function Timeline({ threadId }: { threadId: string }) {
   // why: one string compares by value, so other store changes do not re-render the timeline
   const liveBy = useStore((s) => {
     const turn = turnOf(s, threadId);
-    return turn === undefined ? null : `${drawsPicture(turn) ? "image" : "chat"}\n${turn.model}\n${turn.userMessageId ?? ""}`;
+    return turn === undefined ? null : `${drawsPicture(turn) ? "image" : "chat"}\n${turn.model}\n${turn.userMessageId ?? pendingQuestion?.messageId ?? ""}`;
   });
   const changes = liveChanges(messages, liveBy);
   const [wasLive] = useState(() => new Set<string>());
