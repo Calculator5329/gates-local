@@ -629,6 +629,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *In progress 2026-12-25:* Track a draft across a New thread press but give it a new identity when erased. Added queued and ready cases.
       *Accept:* hold the create, retype the same words, settle it, and keep the retyped draft.
 - [ ] <!-- workspace:id=work:f30c4c8a-8cad-5d2f-ad96-d65c7fa0cda5 --> New thread pressed on the new-chat screen drops an image paste still being read; before per-chat drafts an image read had no such guard.
+      *In progress 2026-12-25:* An image read follows the same draft across New thread. File paths keep their existing guard. The paste and replacement cases await verification.
       *Accept:* decide whether a pending image survives New thread on the same screen; `paste-desktop.spec.ts` fixes only the file-path case.
 
 *Replies, rendering and shutdown, review follow-ups:*

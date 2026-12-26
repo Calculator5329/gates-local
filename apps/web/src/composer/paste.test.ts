@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { methodSamples } from "@gates-local/contracts/testing";
 import { attachFiles, imageReason, paste, pasteKind, splitDropped } from "./paste.ts";
 import { getRefused, removeRefused } from "./refused-files.ts";
-import { getDraft, replaceDraft } from "../lib/store/drafts.ts";
+import { getDraft, renewDraft, replaceDraft } from "../lib/store/drafts.ts";
 import { getState, setState } from "../lib/store/store.ts";
 import { compressImage } from "./image-compression.ts";
 
@@ -116,6 +116,20 @@ class ImageReader extends EventTarget {
     });
   }
 }
+
+it("New thread keeps a pending picture with the same unsent words, but a replacement draft does not", async () => {
+  vi.stubGlobal("FileReader", ImageReader);
+  const file = new File(["png"], "shot.png", { type: "image/png" });
+  replaceDraft(null, { text: "words", images: [] });
+  paste(pasted([file]));
+  renewDraft(null);
+  await vi.waitFor(() => expect(getState().pasting).toBe(0));
+  expect(getDraft()).toMatchObject({ text: "words", images: ["data:image/png;base64,shot.png"] });
+  const pending = attachFiles([file]);
+  replaceDraft(null, { text: "", images: [] });
+  await pending;
+  expect(getDraft().images).toEqual([]);
+});
 
 function sized(name: string, size: number, type = ""): File {
   const file = new File(["x"], name, { type });
