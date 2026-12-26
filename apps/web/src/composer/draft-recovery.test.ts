@@ -13,6 +13,25 @@ async function drain(fixture: ReturnType<typeof draftDatabase>) {
 }
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([1, 2])("format %i recovers the other owed rows and drafts when one row has damaged pictures", async format => {
+  const f = draftDatabase(), a = await fresh();
+  const { oldQueueOwed } = await import("./chat.ts");
+  const good = { id: "good", threadId: "A", text: "good row", at: 2 };
+  const bad = { id: "bad", threadId: "A", text: "bad row", at: 1 };
+  const saved = { draft: "first", threadId: "A", owed: true, editing: null,
+    slots: ["A", "B"].map(key => ({ key, draft: { text: key === "A" ? "first" : "second", images: [], sendId: null } })) };
+  f.records.set(JSON.stringify("rows"), format === 1
+    ? { ...saved, images: [], queued: [{ ...bad, images: [42] }, good] }
+    : { ...saved, format, attachmentsRevision: "r", queued: [bad, good] });
+  if (format === 2) f.records.set(JSON.stringify(["rows", "attachments"]), { images: [], queued: { bad: [42] } });
+  const stop = await a.watchDraft("rows");
+  try {
+    expect(a.getDraft("A").text).toBe("first");
+    expect(a.getDraft("B").text).toBe("second");
+    expect(oldQueueOwed().map(row => row.id)).toEqual(["good"]);
+  } finally { stop(); }
+});
+
 it("TD-13: reload preserves stranded edited words and sending them reveals the backup", async () => {
   const fixture = draftDatabase(), a = await fresh();
   a.setState({ threadId: "A", view: "thread" });

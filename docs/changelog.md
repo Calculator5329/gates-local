@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: recover drafts around a damaged queued picture
+
+- One damaged image list in a saved queue could hide every draft. Recovery now checks pictures on each row and skips only the damaged row, keeping other messages and drafts.
+
 ## 2026-12-25: restore the draft after editing a sent question
 
 - Edit used to replace unsent words and attachments. Editing a copy now keeps the previous draft underneath it. Cancel edit or send the copy to get the draft back.
