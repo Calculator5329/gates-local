@@ -23,14 +23,14 @@ never shows a whisper stop, start or restart.
       *Accept:* an undo or a question, and a browser step through it.
 - [x] A chat started with only a text file is named "Attached images" (`thread/threads.ts`).
       *Done 2026-12-25:* A file-only chat in `attach-files.spec.ts` used the file name for its title and Markdown export.
-- [ ] No button brings the reader back to the end after scrolling up.
-      *In progress 2026-12-25:* Added Jump to latest, a follow test for a growing reply and a step in the long chat browser journey.
+- [x] No button brings the reader back to the end after scrolling up.
+      *Done 2026-12-25:* The long chat walk found Jump to latest after scrolling away. The follow unit checks cover a growing reply.
 - [x] Renaming an old chat moves it to the top as "now" (`apps/server/src/threads/store.ts`).
       *Done 2026-12-25:* The thread store tests preserve the original time and sidebar order when a title changes.
 - [x] The fifth attached file lands out of sight in the message box (`composer/attachment-images.tsx`).
       *Done 2026-12-25:* The Chromium attachment-strip case reveals the next file. The component checks cover revisiting attached and refused files.
-- [ ] Copy on a long code block is only at its top.
-      *In progress 2026-12-25:* Added the sticky desktop heading. The 160-line browser case still needs a rerun.
+- [x] Copy on a long code block is only at its top.
+      *Done 2026-12-25:* The Chromium walk scrolled through 160 lines and found Copy still in view. The clipboard journeys passed.
 - [x] A long title is saved cut at 46 letters, so the hover tip is cut too (`format.ts`).
       *Done 2026-12-25:* The title and formatting tests keep the full stored title up to 500 units and avoid splitting emoji. Old shortened titles stay as saved.
 - [x] Export as Markdown leaves out attached files (`thread/threads.ts`).
@@ -925,8 +925,8 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [ ] <!-- workspace:id=work:f35a34b1-23cf-51c9-9f27-11adc14eecbf --> The first idle callback can mount a second, 120-turn slice before the frame that shows the thread when the browser gives it more than 20 ms.
       *In progress 2026-12-25:* The first callback stops after one slice even with 45 ms available. The simulated long deadline awaits verification.
       *Accept:* a reading of the readable time on a machine that gives long idle deadlines, or the first callback stops after its first slice.
-- [ ] <!-- workspace:id=work:b20cbda0-157a-5a5f-8f2e-4b5284aa54e9 --> The fill's timer path (browsers without idle callbacks) has no browser run.
-      *In progress 2026-12-25:* Added a browser journey with the idle callback disabled, including the first frame, the completed window and Load earlier. Awaiting the browser run.
+- [x] <!-- workspace:id=work:b20cbda0-157a-5a5f-8f2e-4b5284aa54e9 --> The fill's timer path (browsers without idle callbacks) has no browser run.
+      *Done 2026-12-25:* With idle callbacks removed, Chromium saw the first 40 messages, the next 40 and the full 200. The last page now holds the first visible message within one pixel.
       *Accept:* the long-thread journey passes with `requestIdleCallback` removed, or the path is dropped for the browsers the app ships in.
 
 *Windows pass, follow-ups:*

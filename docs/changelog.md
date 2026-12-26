@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Check the last history page and controls in long answers
+
+- Chromium now holds the same message within one pixel when the last Load earlier button disappears. The desktop walkthrough also found Jump to latest after scrolling away and Copy in view partway down a long code block. Stop, reload and Regenerate kept the question once.
+
 ## 2026-12-25: Small files could be cut short on a narrow context
 
 - Reserving half the tool budget for another read cut files that previously fit in one request. The smaller first read now applies only above the file paging limit. Shorter instructions keep room for the result.
