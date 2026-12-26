@@ -5,14 +5,14 @@ import { useNow } from "../lib/ui/kit/now.ts";
 import { useChange } from "../lib/ui/kit/popover.ts";
 import { call, openSettings } from "../lib/session/index.ts";
 import { NA, getState, overChat, setState, useStore } from "../lib/store/store.ts";
-import { getDraft, useDraft } from "../lib/store/drafts.ts";
+import { getDraft, replaceDraft, useDraft } from "../lib/store/drafts.ts";
 import type { captureAudio } from "./voice-audio.ts";
 import { insertAtCursor } from "../composer/draft-insertion.ts";
 import { Icon } from "../lib/ui/icons.tsx";
 import { hush, setTalk, useHasLocalVoice, useTalk } from "./talk.ts";
 
 type Phase = "idle" | "asking" | "listening" | "transcribing";
-type Dictation = { id: string; draftVersion: number };
+type Dictation = { id: string; draftVersion: number; draftOnly?: boolean };
 // why: a press shorter than this is a tap, not a talk, and nothing is sent.
 const HOLD_MS = 300;
 const HOLD_NOTE = "Hold the microphone or Space while you talk.";
@@ -49,8 +49,8 @@ export function Voice({ textarea, held = null, send }: { textarea: RefObject<HTM
     if (current && phaseRef.current === "transcribing") void call("voice.cancel", { id: current.id }).catch(() => {});
     state("idle");
   };
-  // oxlint-disable-next-line gates/effect-needs-reason -- a recording holds the microphone: a new draft, connection, cover or Stop, and unmount all end it
-  useEffect(() => cancel, [enabled, conn, draftVersion, covered, held !== null]);
+  // oxlint-disable-next-line gates/effect-needs-reason -- a recording holds the microphone: a new draft, connection or unmount ends it
+  useEffect(() => cancel, [enabled, conn, draftVersion]);
   useDocumentEvent("pagehide", () => cancel(), { on: "window" });
   // why: the square was Stop's a moment ago; the rest of a double-click on Stop must not land here.
   const [shownAt, stamp] = useState(-Infinity);
@@ -68,8 +68,13 @@ export function Voice({ textarea, held = null, send }: { textarea: RefObject<HTM
       const { insertTranscript } = await import("./voice-audio.ts");
       if (!valid(current)) return;
       const el = textarea.current;
-      const cursor = el?.selectionStart ?? 0;
-      const next = insertTranscript(el?.value ?? "", cursor, text);
+      const draft = getDraft().text;
+      const cursor = el?.selectionStart ?? draft.length;
+      const next = insertTranscript(draft, cursor, text);
+      if (current.draftOnly || !chatOnTop(getState())) {
+        replaceDraft(getState().threadId, { text: next.draft }, true);
+        return;
+      }
       const inserted = el !== null && insertAtCursor(el, next.draft.slice(cursor, next.cursor));
       setState({ notice: inserted ? null : `Transcript kept. Copy it into your draft: ${text}` });
       // why: after the commit that draws the inserted words, so Send reads the draft with them
@@ -80,6 +85,16 @@ export function Voice({ textarea, held = null, send }: { textarea: RefObject<HTM
       if (dictation.current === current) { dictation.current = null; state("idle"); }
     }
   };
+  // oxlint-disable-next-line gates/effect-needs-reason -- release the microphone when its control disappears, keeping speech already submitted
+  useEffect(() => {
+    const current = dictation.current;
+    if (!current || (!covered && held === null)) return;
+    current.draftOnly = true;
+    holding.current = null;
+    if (phaseRef.current === "transcribing") return;
+    if (!covered && phaseRef.current === "listening") void finish("draft");
+    else cancel();
+  }, [covered, held]);
   const toggle = async () => {
     if (phaseRef.current === "asking" || phaseRef.current === "transcribing") return;
     if (unsupported) { setState({ notice: unsupported }); return; }
@@ -137,7 +152,7 @@ export function Voice({ textarea, held = null, send }: { textarea: RefObject<HTM
   };
   useDocumentEvent("keydown", (e) => {
     const plain = !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
-    if (e.key === "Escape" && phaseRef.current !== "idle") { e.preventDefault(); e.stopImmediatePropagation(); cancel(); }
+    if (e.key === "Escape" && phaseRef.current !== "idle" && chatOnTop(getState())) { e.preventDefault(); e.stopImmediatePropagation(); cancel(); }
     // why: a held Space repeats, and none of the repeats types a space.
     else if (e.code === "Space" && holding.current === "space") e.preventDefault();
     else if (talking && held === null && e.code === "Space" && plain && !e.repeat && phaseRef.current === "idle" && spaceTalks()) { e.preventDefault(); holdStart("space"); }

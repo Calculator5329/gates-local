@@ -124,7 +124,6 @@ export function Composer() {
   const files = useDraft(d => d.files ?? NO_FILES);
   const refusedFiles = useRefused();
   const refused = refusedFiles.length;
-  const replacement = useDraft(d => d.version);
   const pasting = useStore((s) => s.pasting);
   const askingNow = useStore((s) => s.asking === true);
   const notice = useStore((s) => s.notice);
@@ -374,7 +373,7 @@ export function Composer() {
           </div>
           <div className="cf-r">
             {stopForVoice ? stopSquare : null}
-            <Suspense fallback={stopForVoice ? null : <span className="ctl sq voice" />}><Voice key={`${view}:${voiceThread}:${replacement}`} textarea={ta} held={stopForVoice ? VOICE_HELD : null} send={talkSend} /></Suspense>
+            <Suspense fallback={stopForVoice ? null : <span className="ctl sq voice" />}><Voice key={voiceThread} textarea={ta} held={stopForVoice ? VOICE_HELD : null} send={talkSend} /></Suspense>
             {talk ? <Speaker /> : null}
             <button
               type="button"

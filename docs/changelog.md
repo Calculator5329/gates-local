@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Keep speech that is already being transcribed
+
+- Opening Usage or Settings used to discard words the speech server was working on. They now go into the same draft without taking focus or sending. When a reply takes over the microphone button, the current recording finishes into the draft. Replacing the draft still cancels dictation.
+
 ## 2026-12-25: Join dictation segments in the middle of a sentence
 
 - The speech server could break a sentence across several lines. Single segment breaks become spaces. Blank lines and the line breaks already in the draft stay in place.

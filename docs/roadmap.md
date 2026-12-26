@@ -379,6 +379,7 @@ probe. Legacy migration and the bounded metadata-only single-tab path remain.
 - [x] <!-- workspace:id=work:99245766-0ce8-5deb-b701-432ca29b2970 --> Queued messages are kept in the page only, so a reload or restart drops them. Save them with the thread's draft.
       *Done 2026-11-14:* "A question gets its answer in the chat"; the queue is kept by the server, held by `apps/server/src/chat/queue.test.ts` "is kept on disk; one a closed app left comes back on hold".
 - [ ] <!-- workspace:id=work:c910a18a-23be-5bc3-ab59-6cdece7d5ba4 --> Dictation that is running when Dictate becomes held (a reply starts) is discarded with no word. Keep the words, or say they were dropped.
+      *In progress 2026-12-25:* Finish the recording into the same draft when Stop replaces the microphone. Verification pending.
 - [x] <!-- workspace:id=work:ce99aed4-f96a-593a-833f-71e408f9cadc --> `Voice.tsx` records when Dictate came back in a `useEffect`, so a click in the same frame can slip past the double-click guard. Use `useLayoutEffect`.
       *Already done, checked 2026-12-25:* the stamp is set while drawing (`useChange` in `Voice.tsx`, 3a0885f1); `voice.test.ts` has the double click.
 
@@ -1196,6 +1197,7 @@ speaker icon to turn it off. No voice is bundled.
       *Proof:* `talk.test.ts` "Stop on a reply silences it" (red on dev: the queue kept "One.", "Two.", "Thr") and the Stop step in `test/e2e/voice.spec.ts` (red on dev: no cancel on Stop).
 
 - [ ] <!-- workspace:id=work:467cf6a2-d944-5751-89dd-5115d78c96a6 --> Dictation cancellation is keyed twice: Composer remounts `Voice` by draft identity, while `Voice` also tears capture down on identity changes.
+      *In progress 2026-12-25:* Voice owns draft replacement. The component key identifies only the chat. Pending the replacement and navigation tests.
       *Accept:* consolidate the lifecycle in `Composer.tsx`/`Voice.tsx` while replacement, navigation and disconnect still release the microphone and reject late transcripts.
 
 ## Client ordering replay
@@ -1476,6 +1478,7 @@ RS-03 remains dropped.
       *Accept:* nothing on the pop-up appears or moves after it opens, measured in a browser with a slowed read.
 - [ ] <!-- workspace:id=work:f87db37c-b144-5abe-8e74-52c8bddfc640 --> Usage and Back: after a reload on the pop-up the first Back does nothing, and a close followed by a fast reopen can race `history.back()`. Usage returns focus to its icon, not the message box.
 - [ ] <!-- workspace:id=work:09277be1-5e0b-5350-9310-f9b44ebc1389 --> Opening Usage or Settings while a dictation is being transcribed throws away the words already heard.
+      *In progress 2026-12-25:* Keep pending speech with its draft while a panel is open. The microphone still stops when covered. Verification pending.
 - [ ] <!-- workspace:id=work:d21037c3-719b-54b6-838d-a22f2d39e131 --> Sample databases that are more useful: starter questions that open a chat on the database and real public data are in (2026-11-11, "Library databases: one list…"); still open: the person's own chat history as a database, and a sample used as a model test.
 - [ ] <!-- workspace:id=work:f68ef1fa-e2f8-5aa4-867e-a1c199c7fa0c --> Screens the owner has named for later: custom image generation workflows, custom benchmarks, fine tuning, a memory viewer, a gallery viewer.
 - [ ] <!-- workspace:id=work:411e875c-2a37-5b28-a5ce-379b3bd446e0 --> Benchmarks: speed, tools and sql suites through the real turn code,
