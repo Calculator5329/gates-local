@@ -20,6 +20,7 @@ never shows a whisper stop, start or restart.
 - [ ] Delete thread goes on one click, with no question and no undo.
       *Accept:* an undo or a question, and a browser step through it.
 - [ ] A chat started with only a text file is named "Attached images" (`thread/threads.ts`).
+      *In progress 2026-12-25:* Added a browser check that sends a file by itself and checks the heading.
 - [ ] No button brings the reader back to the end after scrolling up.
 - [ ] Renaming an old chat moves it to the top as "now" (`apps/server/src/threads/store.ts`).
       *In progress 2026-12-25:* Preserved the timestamp on disk and the position of tied rows. Added store and browser checks through a reload.
@@ -27,6 +28,7 @@ never shows a whisper stop, start or restart.
 - [ ] Copy on a long code block is only at its top.
 - [ ] A long title is saved cut at 46 letters, so the hover tip is cut too (`format.ts`).
 - [ ] Export as Markdown leaves out attached files (`thread/threads.ts`).
+      *In progress 2026-12-25:* Added file names to the question and a browser check that reads the download.
 - [ ] A reply sits 32 px higher after a reload (`Thread.tsx`).
 - [ ] Search in the sidebar reads titles only, and needs the words in the title's order (`Sidebar.tsx`); Enter and the arrows do nothing in it.
 - [ ] Ctrl N does nothing while the cursor is in a drawn page.

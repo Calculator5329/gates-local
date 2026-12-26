@@ -51,12 +51,16 @@ function savedReplyFor(live: LiveTurn | null, threadId: string, messages: readon
   return i >= 0 && messages.slice(i + 1).some((m) => m.role === "assistant");
 }
 
+const markdownLabel = (text: string) => text.replace(/[\r\n]+/g, " ").replace(/[\\`*_[\]<>|&~]/g, "\\$&");
+
 export function threadMarkdown(threadId: string, messages: readonly Message[]): string {
   const s = getState();
   const t = s.threads.find((x) => x.id === threadId);
-  const lines = [`# ${t?.title ?? "Thread"}`, ""];
+  const lines = [`# ${markdownLabel(t?.title ?? "Thread")}`, ""];
   for (const m of messages) {
-    lines.push(m.role === "user" ? "## You" : `## ${describeModel(m.model ?? "", catalogOf(s)).name || "Reply"}`, "", m.content, "");
+    lines.push(m.role === "user" ? "## You" : `## ${describeModel(m.model ?? "", catalogOf(s)).name || "Reply"}`, "");
+    if (m.content || !m.files?.length) lines.push(m.content, "");
+    if (m.files?.length) lines.push("Attached files", "", ...m.files.map(file => `- ${markdownLabel(file.name)}`), "");
   }
   return lines.join("\n");
 }

@@ -3,6 +3,7 @@
 // The server keeps a copy, the message names it, the model opens it with its
 // read tool by its label, the chip comes back after a reload, and deleting the
 // thread removes the copy.
+import { readFile } from "node:fs/promises";
 import { createClient } from "@gates-local/contracts";
 import type { Page } from "@playwright/test";
 import { expect, sendMessage, test, waitReady } from "./fixtures.ts";
@@ -66,6 +67,23 @@ test("a dropped text file is read by the model by its name, survives a reload, a
     await expect.poll(() => [...ends.values()]).toEqual([expect.stringContaining("notes.txt is no longer attached")]);
     expect((await rpc.call("threads.get", { threadId: other.id })).messages).toEqual([]);
   } finally { rpc.close(); }
+});
+
+test("a file-only chat uses the file name and exports it in the question", async ({ page, open }) => {
+  await open(); await waitReady(page);
+  await drop(page, "report.txt", WORDS);
+  await expect(page.getByTestId("chat.composer.form").getByTestId("chat.attachment.file")).toContainText("report.txt");
+  await page.locator("#ta").press("Enter");
+  await expect(page.getByTestId("chat.reply.turn").last()).toHaveClass(/\bdone\b/);
+  await expect(page.locator(".hdr h2")).toHaveText("report.txt");
+  await page.locator(".sb-row.on").click({ button: "right" });
+  const pending = page.waitForEvent("download");
+  await page.getByTestId("sidebar.thread-menu.export").click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe("reporttxt.md");
+  const markdown = await readFile(await download.path(), "utf8");
+  expect(markdown).toMatch(/^# report\.txt\n\n## You\n\nAttached files\n\n- report\.txt\n\n## .+\n\n\S/);
+  expect(markdown).not.toContain("files/att-");
 });
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOor6//DwAFewJ94ITM6gAAAABJRU5ErkJggg==";

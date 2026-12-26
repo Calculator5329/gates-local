@@ -786,7 +786,7 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     if (out.queuedId !== undefined) return queueNow(out.queuedId, stopOthers, stopTurns);
     settleEnded(undefined, out.regenerate === true ? out.threadId ?? undefined : undefined);
     // why: the words stay in view until the new chat exists; a failed create leaves the draft alone
-    const threadId = out.threadId ?? (await createThread(out.content, out.model === "" ? undefined : out.model, !out.keepDraft));
+    const threadId = out.threadId ?? (await createThread(out.content || out.files?.[0]?.name || "", out.model === "" ? undefined : out.model, !out.keepDraft));
     if (threadId === null) return;
     const draft = getDraft(out.threadId);
     if (!out.keepDraft && draft.text.trim() === out.content && draft.images === out.images && (draft.files ?? []).length === (out.files ?? []).length) clearDraft(out.threadId);
