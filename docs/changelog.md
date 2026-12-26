@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: keeping a picture’s model and look
+
+- A picture that fit could fail if ComfyUI found a larger model during startup. The app now keeps the fitted setup while its files are available. If a named look is too big, smaller suggestions keep the same look. The refusal also counts just this app’s loaded chat models.
+
 ## 2026-12-25: reporting the right chat model’s GPU memory
 
 - When several Ollama processes were running, a picture that could not fit could blame the chat model for the largest process’s memory. The notice now uses Ollama’s own figure for the named models and leaves out the amount if it is unknown.

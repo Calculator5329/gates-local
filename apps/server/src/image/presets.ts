@@ -292,7 +292,9 @@ export function jobGraph(preset: Preset, info: ObjectInfo, values: { prompt: str
 export function smallerFit(lists: ComfyLists | undefined, asked: { readonly group: string; readonly bytes: number }, freeBytes: number, card: { readonly room?: number; readonly ram?: number }, extra: readonly Preset[] = []): string | undefined {
   if (lists === undefined) return undefined;
   const rows = availablePresets(lists, extra, card.room, card.ram).filter((p) => p.family !== "moss" || mossFits(card.ram));
-  const looks = [(p: ImagePreset) => p.group === asked.group, (p: ImagePreset) => p.group === GROUPS.general, (p: ImagePreset) => p.style === undefined];
+  const namedLook = asked.group !== GROUPS.general && STYLE_CELLS.some(c => c.group === asked.group);
+  const looks = [(p: ImagePreset) => p.group === asked.group];
+  if (!namedLook) looks.push(p => p.group === GROUPS.general, p => p.style === undefined);
   for (const p of looks.flatMap((like) => rows.filter(like))) {
     const size = p.sizes.find((s) => s.bytes < asked.bytes && s.bytes <= freeBytes);
     if (size !== undefined) return `${p.name} ${size.width}×${size.height}`;
@@ -327,15 +329,15 @@ export function imageToolChoice(settings: Pick<Settings, "imageGen" | "imageTool
   return imageToolOn(settings, runnable) ? (liveChoice(settings.imageChoice) ?? defaultChoice(lists, extra) ?? DEFAULT_CHOICE) : undefined;
 }
 
-export function defaultChoice(lists: ComfyLists | undefined, extra: readonly Preset[] = [], room?: number, ram?: number): ImageChoice | undefined {
+export function defaultChoice(lists: ComfyLists | undefined, extra: readonly Preset[] = [], room?: number, ram?: number, fitted?: string): ImageChoice | undefined {
   const level = levelOf(room);
   if (level === undefined) return undefined;
   const order = mossFits(ram) ? DEFAULT_ORDER : DEFAULT_ORDER.filter((c) => PRESETS.find((p) => p.id === c.preset)?.family !== "moss");
   const fitting = [cellChoice(generalCell(level)), ...level === "cpu" ? [] : order.filter((c) => fits(firstBytes(c.preset), room))];
   if (lists === undefined) return fitting[0];
   const available = availablePresets(lists, extra, room, ram);
-  const ready = fitting.find((c) => available.some((p) => p.id === c.preset));
-  if (ready !== undefined) return ready;
+  const ready = fitting.filter((c) => available.some((p) => p.id === c.preset));
+  if (ready.length > 0) return ready.find(c => c.preset === fitted) ?? ready[0];
   const lacking = (c: ImageChoice): Set<string> | undefined => {
     const preset = appPreset(c.preset);
     try { return preset === undefined ? undefined : new Set(judge(preset, lists).missing.map((f) => f.name)); } catch { return undefined; }

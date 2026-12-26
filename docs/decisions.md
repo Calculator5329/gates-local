@@ -1,5 +1,12 @@
 # Decisions
 
+## 2026-12-25 · Keeping the requested look when a picture is too big
+
+Someone who chose Pixel art or Characters gets a smaller suggestion only
+when it keeps that look. A plain setup could fit but lose the style they
+picked. For a first job with no file list, the app still reads ComfyUI
+before judging fit because the available files decide which setup runs.
+
 ## 2026-12-25 · Planning a setup from a live reading
 
 The JSON setup plan keeps the published tier for the computer's total memory.

@@ -739,8 +739,8 @@ export function createImageModule(deps: ImageDeps): ImageModule {
               try { remember(cfg.baseUrl, await from.files(signal)); }
               catch (error) { signal.throwIfAborted(); log(`ComfyUI file list not read: ${detail(error)}`); }
             };
-            const settle = async () => {
-              const settled = defaultChoice(knownFiles(), extras(), await readRoom(signal), lastRam);
+            const settle = async (fitted?: string) => {
+              const settled = defaultChoice(knownFiles(), extras(), await readRoom(signal), lastRam, fitted);
               if (settled === undefined) throw Object.assign(imageError("wont-fit", NO_GPU), { said: NO_GPU });
               if (same(settled, choice)) return;
               choice = settled;
@@ -759,7 +759,8 @@ export function createImageModule(deps: ImageDeps): ImageModule {
             if (unset && !early) {
               await read(comfy);
               const was = choice;
-              await settle();
+              // why: a new file must not switch a picture that already fits to a larger model.
+              await settle(was.preset);
               if (!same(was, choice)) {
                 stage = "image-fit";
                 staged = await fit(cfg, setup, { kind: "image", setup: imageSetup(choice) }, signal, freeing);

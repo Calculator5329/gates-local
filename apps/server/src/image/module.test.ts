@@ -100,7 +100,7 @@ async function fixture(options: Partial<ImageDeps> & OwnerOptions = {}, realOlla
   let resident = 0;
   let comfyUrl: string | undefined, cpu = false, gpuError = false, stuck = false, queueErrors = 0;
   let measurements = 0;
-  let choice: ImageChoice | undefined, noMoss = false, flux = false;
+  let choice: ImageChoice | undefined, noMoss = false, flux: boolean | "full" = false;
   // bare: ComfyUI lists Z-Image's files alone (no FLUX.2 VAE from MOSS); imageFolder: Settings' picked download folder
   let bare = false, imageFolder: string | undefined;
   /** Set: the websocket frames ComfyUI sends for a prompt, from its graph, in place of one progress and the end. */
@@ -186,7 +186,7 @@ async function fixture(options: Partial<ImageDeps> & OwnerOptions = {}, realOlla
         { ...ZIMAGE_FILES, ...missingModel ? { diffusion_models: [] } : {} },
         { ...MOSS_FILES, ...missingModel ? { diffusion_models: [] } : {}, ...noMoss ? { text_encoders: [] } : {} },
         { ...SDXL_FILES, loras: [...SDXL_FILES.loras ?? [], ...moreLoras] },
-        ...flux ? [KLEIN_FILES, KLEIN_COMPACT_FILES] : [],
+        ...flux ? [KLEIN_FILES] : [], ...flux === true ? [KLEIN_COMPACT_FILES] : [],
       ));
       if (url.pathname === "/queue") { if (queueErrors-- > 0) throw new Error("queue temporarily unavailable"); if (swapPidOnQueue) pid = 99; return Response.json({ queue_running: busy ? [[1, "foreign"]] : running.has(url.host) ? [[1, "p1"]] : [], queue_pending: [] }); }
       if (url.pathname === "/prompt") {
@@ -230,7 +230,7 @@ async function fixture(options: Partial<ImageDeps> & OwnerOptions = {}, realOlla
     presetsSent: async (count: number) => { while (presets.length < count) await new Promise<void>((sent) => { presetsWaiting.push(sent); }); },
     calls, dataDir, ollamaPosts, graphs, ps: () => fakeFetch("http://fake-ollama/api/ps"), measurements: () => measurements,
     choose: (next: ImageChoice | undefined) => { choice = next; },
-    files: (v: { noMoss?: boolean; flux?: boolean; loras?: string[]; bare?: boolean }) => { noMoss = v.noMoss ?? noMoss; flux = v.flux ?? flux; moreLoras = v.loras ?? moreLoras; bare = v.bare ?? bare; },
+    files: (v: { noMoss?: boolean; flux?: boolean | "full"; loras?: string[]; bare?: boolean }) => { noMoss = v.noMoss ?? noMoss; flux = v.flux ?? flux; moreLoras = v.loras ?? moreLoras; bare = v.bare ?? bare; },
     pickFolder: (folder: string | undefined) => { imageFolder = folder; },
     sendFrames: (make: typeof frames) => { frames = make; },
     workflows: (routes: Record<string, unknown>) => { workflowRoutes = routes; },
@@ -657,6 +657,20 @@ describe("image lifecycle (injected fake Comfy HTTP/WebSocket and Ollama)", () =
   });
   describe("an unset default settles before the first fit, on the files ComfyUI lists", () => {
     const gib = 1024 ** 3;
+    it("Klein appears on startup but the Z-Image sent still fits and runs", async () => {
+      const f = await fixture({ requiredBytes: undefined, readGpu: async () => ({ freeBytes: 7 * gib, holders: "", tenants: [] }) });
+      const before = await f.module.presets();
+      expect(before.current.preset.id).toBe("z-image-int8");
+      f.configure({ answering: false });
+      f.files({ flux: "full" });
+      f.ollamaLists(["app-chat"]);
+      const { jobId } = await f.module.generate({ prompt: "a tree", choice: { preset: "z-image-int8", width: 1024, height: 1024 } });
+      await f.module.wait(jobId);
+      expect(f.calls).toContain("start");
+      expect(f.events.at(-1)).toMatchObject({ state: "done", choice: { preset: "z-image-int8" } });
+      expect(f.graphs).toHaveLength(1);
+      expect(f.ollamaPosts).toEqual([{ model: "app-chat", keep_alive: 0 }]);
+    });
     it("list never read, Klein absent: read first, Z-Image int8 fitted on its need (one thing in memory: the chat model leaves even though it would fit beside)", async () => {
       const f = await fixture({ requiredBytes: undefined, readGpu: async () => ({ freeBytes: 9.5 * gib, holders: "ollama", tenants: [chat(3 * gib)] }) });
       f.ollamaLists(["app-chat"]);

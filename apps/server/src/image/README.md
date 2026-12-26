@@ -73,7 +73,8 @@ MOSS from 4 GB. The default settles before
 the first fit, so the fit and any unload judge the setup that will run; when
 the list has never been read, the job starts (or finds) ComfyUI and reads it
 first. The job reads the list again before it renders, so a default whose
-files went missing is passed over without a word; a saved choice is never
+files went missing is passed over. A new file leaves the setup that already
+passed the fit check in place if it is still available. A saved choice is never
 swapped. A job that settles to another choice keeps the one it was sent with
 as `sent`, and the card's box keeps that shape. The theme rows (portraits,
 pixel art, sprites, backgrounds) run only when picked. Each setup is a
@@ -98,8 +99,8 @@ If Ollama has several runners, the names of this app's remaining models
 and their combined GPU bytes come from the same `/api/ps` reading. If that
 count is missing, the sentence gives just the names. The larger process's
 memory could belong to a different model. The status and log keep the full
-process reading. When a smaller listed setup fits, `smallerFit` tries the
-same look first, then a general one.
+process reading. A suggestion for a named look keeps that look or offers
+nothing. Unstyled models can still offer a smaller general setup.
 
 Other programs can allocate between a measurement and submission; this app-local lease
 cannot prevent that race.

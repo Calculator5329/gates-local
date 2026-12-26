@@ -260,11 +260,12 @@ describe("the setup a refusal offers instead", () => {
   const pixel = resolveChoice({ preset: "flux2-klein-4b-pixel", width: 768, height: 768 }).preset;
   const offer = (group: string, free: number, room?: number, ram?: number) => smallerFit(all, { group, bytes: 8 * GIB }, free * GIB, { room: room === undefined ? undefined : room * GIB, ram });
 
-  it("is one of the same look when the picker has one that fits, else a general one, never another style", () => {
+  it("a named look offers a smaller setup only when the picker has the same look", () => {
+    expect(smallerFit(lists(ZIMAGE_FILES, MOSS_FILES), { group: pixel.group, bytes: 8 * GIB }, 7 * GIB, { room: 16 * GIB })).toBeUndefined();
     expect(offer(pixel.group, 5, 16)).toBe("FLUX.2 Klein 4B pixel art 640×640");
     expect(offer("General", 7, 16)).toBe("Z-Image Turbo int8 1024×1024");
     // on 16 GB the only characters row is the refused full Klein
-    expect(offer("Characters", 5, 16, 20 * GIB)).toBe("FLUX.2 Klein 4B general 896×896");
+    expect(offer("Characters", 5, 16, 20 * GIB)).toBeUndefined();
     expect(offer("Characters", 5, 8)).toBe("FLUX.2 Klein 4B characters 512×672");
     expect(smallerFit(lists(KLEIN_COMPACT_FILES), { group: "General", bytes: 4 * GIB }, 3 * GIB, {})).toBeUndefined();
   });
