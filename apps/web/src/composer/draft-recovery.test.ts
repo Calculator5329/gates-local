@@ -46,6 +46,27 @@ it("saves words typed while storage opens without needing a later edit", async (
   close();
 });
 
+it("typing across chats keeps the pictures with their chat without rewriting them", async () => {
+  const f = draftDatabase(), a = await fresh();
+  const image = (c: string) => "data:image/png;base64," + c.repeat(200_000);
+  const stop = await a.watchDraft("switch");
+  for (const key of ["A", "B"]) a.replaceDraft(key, { text: key, images: [image(key)] });
+  await drain(f);
+  const start = f.writes.length;
+  for (let i = 0; i < 6; i++) {
+    a.setState({ threadId: i % 2 ? "A" : "B" });
+    a.editDraft(`edit ${i}`);
+    await drain(f);
+  }
+  stop();
+  expect(f.writes.slice(start).reduce((n, write) => n + write.bytes, 0)).toBeLessThan(20_000);
+  const b = await fresh();
+  const close = await b.watchDraft("switch");
+  expect(b.getDraft("A")).toMatchObject({ text: "edit 5", images: [image("A")] });
+  expect(b.getDraft("B")).toMatchObject({ text: "edit 4", images: [image("B")] });
+  close();
+});
+
 it("TD-13: reload preserves stranded edited words and sending them reveals the backup", async () => {
   const fixture = draftDatabase(), a = await fresh();
   a.setState({ threadId: "A", view: "thread" });
