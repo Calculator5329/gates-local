@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: tell the model when a shell process exceeds its memory limit
+
+- A shell could finish successfully after one of its commands ran out of memory. The tool now checks the scope’s memory counters and reports the kill even when the next command succeeds.
+
 ## 2026-12-25: reload reads the open chat alongside GPU status
 
 - On a slow graphics card check the window could sit empty or show an old chat after reconnecting. It now asks for the open chat once it knows which replies are running, alongside the remaining status reads.

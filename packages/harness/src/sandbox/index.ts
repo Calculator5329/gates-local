@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { constants, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { constants, existsSync, readFileSync, watch as watchEvents, writeFileSync } from "node:fs";
 import { lstat, open, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -367,6 +367,26 @@ const scopeOf = (pid: number | undefined, unit: string): string | undefined => {
   try { return cgroupOfScope(readFileSync(`/proc/${pid}/cgroup`, "utf8"), unit); } catch { return undefined; }
 };
 
+// why: systemd can collect an empty scope before the child close event, even after a successful shell exit.
+function watchMemory(scope: string): () => boolean {
+  const file = `/sys/fs/cgroup${scope}/memory.events`;
+  let killed = false;
+  const read = () => {
+    if (killed) return;
+    try {
+      const counts = readFileSync(file, "utf8");
+      killed = /^oom [1-9]/m.test(counts) && /^oom_kill [1-9]/m.test(counts);
+    } catch { /* the scope may already be gone */ }
+  };
+  let watcher: ReturnType<typeof watchEvents> | undefined;
+  try {
+    watcher = watchEvents(file, { persistent: false }, read);
+    watcher.on("error", () => watcher?.close());
+  } catch { /* a final read can still see the kill */ }
+  read();
+  return () => { read(); watcher?.close(); return killed; };
+}
+
 export async function runSandbox(input: SandboxInput): Promise<string> {
   input.signal?.throwIfAborted();
   for (const source of input.sources) if (!/^[\w-]+$/.test(source.id)) throw new Error("Invalid Library source id");
@@ -397,7 +417,13 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
     // why: read once the command has started, when systemd-run has moved itself into the scope.
     let scope: string | undefined;
     const markerPipe = (child.stdio as readonly unknown[])[marker] as Readable;
-    markerPipe.on("data", () => { started = true; scope ??= scopeOf(child.pid, unit); }).on("error", () => undefined);
+    let finishMemory: (() => boolean) | undefined;
+    let memoryKilled = false;
+    markerPipe.once("data", () => {
+      started = true;
+      scope = scopeOf(child.pid, unit);
+      if (scope !== undefined && running) finishMemory = watchMemory(scope);
+    }).on("error", () => undefined);
     const chunks: Buffer[] = [];
     let bytes = 0;
     let failure: Error | undefined;
@@ -440,7 +466,14 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
       if (bytes > cap) stop(overCapped);
     };
     child.stdout!.on("data", data); child.stderr!.on("data", data);
-    const cleanup = () => { running = false; tally?.close(); clearTimeout(timer); input.signal?.removeEventListener("abort", abort); };
+    const cleanup = () => {
+      if (!running) return;
+      running = false;
+      memoryKilled = finishMemory?.() ?? false;
+      tally?.close();
+      clearTimeout(timer);
+      input.signal?.removeEventListener("abort", abort);
+    };
     child.on("error", e => { cleanup(); reject(setupFailure(input.sources, e.message, workspace)); });
     child.on("close", (code, signal) => {
       cleanup();
@@ -453,6 +486,11 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
         if (notes.asks.length > 0) shelves.asked?.(notes.asks);
         output += notes.note;
       }
+      if (memoryKilled && (signal === "SIGKILL" || code === 137) && !failure) {
+        reject(new Error(`Shell was killed because it went over its 512 MB memory cap: ${output}`));
+        return;
+      }
+      if (memoryKilled) output += "\n[a process went over the 512 MB memory cap and was killed]";
       if (failure === overCapped) reject(new Error(outputCapped(cap, output, workspace !== undefined)));
       else if (failure) reject(failure);
       else if (!started && (code !== 0 || signal)) reject(setupFailure(input.sources, output, workspace));
