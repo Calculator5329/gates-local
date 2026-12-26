@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: keep both unsent drafts after a late send
+
+- If another window sent a queued message while it was being edited, starting the next edit could lose the changed words. Cancelling that next edit now brings both unsent texts back on separate lines, along with their attachments.
+
 ## 2026-12-25: jump back to the latest reply
 
 - After scrolling up, getting back to the current reply meant scrolling the whole way down. A down arrow appears 120 pixels from the end. Press it to return and follow the reply as it grows.

@@ -32,6 +32,8 @@ it("late confirmation of a reworded queued edit keeps the new words and drops a 
     session.openThread("A");
     await heldOnServer(browser.server, store.getState, { id: "q", messageId: "M", threadId: "A", text: "queued words" });
     void browser.server.hold("reply.edit");
+    await heldOnServer(browser.server, store.getState, { id: "next", messageId: "N", threadId: "A", text: "queued two" });
+    drafts.editDraft("my draft");
     session.editQueued("q"); drafts.editDraft("queued words, reworded");
     // a paste or dictation checks this before it lands (paste.ts, Voice.tsx)
     const held = drafts.getDraft("A").version;
@@ -39,5 +41,9 @@ it("late confirmation of a reworded queued edit keeps the new words and drops a 
     await until(() => store.getState().editingQueued === null, 2000, "confirmed");
     expect(drafts.getDraft("A").text).toBe("queued words, reworded");
     expect(drafts.getDraft("A").version, "the edit it was meant for has ended").not.toBe(held);
+    session.editQueued("next");
+    expect(drafts.getDraft("A").text).toBe("queued two");
+    session.cancelQueuedEdit();
+    expect(drafts.getDraft("A").text).toBe("queued words, reworded\nmy draft");
   } finally { disconnect(); browser.server.accepting = false; for (const socket of browser.server.sockets) socket.close(); await tick(); }
 });

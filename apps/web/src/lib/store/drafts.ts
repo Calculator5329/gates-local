@@ -48,11 +48,21 @@ export function moveDraft(from: DraftKey, to: DraftKey): void {
   }
   changed();
 }
-export function beginQueuedDraft(key: DraftKey, text: string, images: readonly string[], sendId: string | null, files?: readonly AttachedFile[]): void {
+function editBackup(old: Draft, keepCurrent: boolean): DraftWords {
+  const earlier = old.beforeEdit;
+  if (earlier && (!keepCurrent || !holds(old))) return earlier;
+  if (!earlier || !holds(earlier)) return { text: old.text, images: old.images, ...(old.files?.length ? { files: old.files } : {}), sendId: old.sendId };
+  // why: when another window sent the original, both the changed words and the earlier draft are still unsent
+  const files = [...old.files ?? [], ...earlier.files ?? []];
+  return { text: [old.text, earlier.text].filter(Boolean).join("\n"), images: [...old.images, ...earlier.images],
+    ...(files.length ? { files } : {}), sendId: null };
+}
+
+export function beginQueuedDraft(key: DraftKey, text: string, images: readonly string[], sendId: string | null, files?: readonly AttachedFile[], keepCurrent = false): void {
   const old = getDraft(key);
   slots.delete(key);
   slots.set(key, { text, images, ...(files?.length ? { files } : {}), sendId, version: ++version,
-    beforeEdit: old.beforeEdit ?? { text: old.text, images: old.images, ...(old.files?.length ? { files: old.files } : {}), sendId: old.sendId } });
+    beforeEdit: editBackup(old, keepCurrent) });
   changed();
 }
 export function cancelQueuedDraft(key: DraftKey): void {
