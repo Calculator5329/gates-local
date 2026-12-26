@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: A configured SQLite command was missing in the shell
+
+- The sandbox probe saw `GATES_LOCAL_SQLITE`, but a database query still ran `/usr/bin/sqlite3` and failed on machines without that file. The sandbox now mounts the configured executable read-only at a fixed path. The default stays the same.
+
 ## 2026-12-25: Keyboard search left focus in the box
 
 - Down moves from Search to the first result, Up returns to the box and Enter opens the first match. Ctrl K selects the previous query. New thread clears the filter.

@@ -38,7 +38,7 @@ describe("sandbox probe", () => {
     const caps = `${SCOPE_LIMITS.memoryMaxBytes}\n0\n${SCOPE_LIMITS.tasksMax}`;
     const run: SandboxHost["run"] = async (_command, args) => ({ code: 0, output: args.includes("/usr/bin/true") ? "" : caps });
     expect(await probeSandboxWith(fakeHost({ run }))).toMatchObject({ available: true, sqlite: true });
-    expect(await probeSandboxWith(fakeHost({ run, exists: file => file !== "/usr/bin/sqlite3" }))).toMatchObject({ available: true, sqlite: false });
+    expect(await probeSandboxWith(fakeHost({ run, exists: file => file !== (process.env["GATES_LOCAL_SQLITE"] || "/usr/bin/sqlite3") }))).toMatchObject({ available: true, sqlite: false });
   });
   it("asks again after a failed probe, but keeps a passed one", async () => {
     let now = 0;

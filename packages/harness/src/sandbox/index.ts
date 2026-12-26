@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { constants, existsSync, readFileSync, watch as watchEvents, writeFileSync } from "node:fs";
+import { constants, existsSync, lstatSync, readFileSync, watch as watchEvents, writeFileSync } from "node:fs";
 import { lstat, open, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -22,6 +22,15 @@ const SYSTEMD_RUN = "/usr/bin/systemd-run";
 const systemdRun = () => process.env["GATES_LOCAL_SYSTEMD_RUN"] || SYSTEMD_RUN;
 const bwrap = () => process.env["GATES_LOCAL_BWRAP"] || BWRAP;
 const sqlite = () => process.env["GATES_LOCAL_SQLITE"] || SQLITE;
+const SQLITE_MOUNT = "/opt/gates/sqlite3";
+function sqliteBind(): string[] {
+  const file = sqlite();
+  if (file === SQLITE || !path.isAbsolute(file)) return [];
+  try {
+    if (lstatSync(file).isFile()) return ["--ro-bind", file, SQLITE_MOUNT];
+  } catch {}
+  return [];
+}
 // external: Linux charges tmpfs pages to the cgroup, so every tmpfs and /dev count toward the scope's memory cap.
 const TMPFS_BYTES = String(64 * 1024 * 1024);
 export const SCOPE_LIMITS = { memoryMaxBytes: 512 * 1024 * 1024, tasksMax: 64 } as const;
@@ -56,7 +65,7 @@ const SECCOMP_PROGRAM_FD = FIRST_PASSED_FD;
 const SQLITE_WRAPPER_FD = FIRST_PASSED_FD + 1;
 const INSTALL_WRAPPER_FD = FIRST_PASSED_FD + 2;
 const CATALOG_FD = FIRST_PASSED_FD + 3;
-const writtenFds = (arch: SeccompArch, shelves?: ShelfMounts) => [lockFilter(arch), Buffer.from(SQLITE_WRAPPER),
+const writtenFds = (arch: SeccompArch, shelves?: ShelfMounts) => [lockFilter(arch), Buffer.from(sqlite() === SQLITE ? SQLITE_WRAPPER : SQLITE_WRAPPER.replace(SQLITE, SQLITE_MOUNT)),
   ...(shelves ? [Buffer.from(INSTALL_WRAPPER), Buffer.from(catalogText(shelves.catalog))] : [])];
 // why: a failure with no byte on the marker came from the setup, never from the command.
 const markerFd = (shelves?: ShelfMounts) => FIRST_PASSED_FD + (shelves ? 4 : 2);
@@ -71,6 +80,7 @@ const baseArgs = (chdir: string) => [
   ...tmpfs("/"), "--ro-bind", "/usr", "/usr",
   "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
   ...(existsSync("/usr/lib64") ? ["--symlink", "usr/lib64", "/lib64"] : []),
+  ...sqliteBind(),
   "--perms", "0555", "--ro-bind-data", String(SQLITE_WRAPPER_FD), "/opt/gates/bin/sqlite3",
   "--proc", "/proc", "--dev", "/dev", ...tmpfs("/tmp"), ...tmpfs("/data"), ...tmpfs("/library"),
   "--clearenv", "--setenv", "PATH", "/opt/gates/bin:/usr/bin", "--setenv", "HOME", "/home/absent", "--setenv", "LC_ALL", "C",
@@ -244,7 +254,7 @@ export async function probeSandboxWith(host: SandboxHost): Promise<SandboxProbe>
   const expected = `${SCOPE_LIMITS.memoryMaxBytes}\n0\n${SCOPE_LIMITS.tasksMax}`;
   if (caps.error || caps.code !== 0 || caps.output.trim() !== expected) return scopeOff((caps.error?.message ?? caps.output.trim()) || `exit ${caps.code}`);
   const result = await host.run(systemdRun(), [...cappedScopeArgs(`gates-shell-probe-${randomUUID()}`), bwrap(), ...bwrapArgs([], ["/usr/bin/true"])], writtenFds(arch));
-  if (!result.error && result.code === 0) return { available: true, arch, sqlite: host.exists(sqlite()) };
+  if (!result.error && result.code === 0) return { available: true, arch, sqlite: host.exists(sqlite()) && (sqlite() === SQLITE || sqliteBind().length > 0) };
   const message = result.output.trim() || result.error?.message || `exit ${result.code}`;
   if (/operation not permitted|permission denied|creating new namespace|no permissions to create/i.test(message)) {
     return { available: false, word: "Can't create its sandbox", reason: "The shell tool cannot create its sandbox on this machine; it is off.", detail: message };
