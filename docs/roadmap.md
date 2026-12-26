@@ -18,6 +18,7 @@ never shows a whisper stop, start or restart.
 - [ ] The model cannot read back a file it just wrote in the chat's folder: "Path is outside your Library" (`packages/harness/src/tools.ts`).
       *Accept:* a tool test that writes a file and reads it.
 - [ ] Delete thread goes on one click, with no question and no undo.
+      *In progress 2026-12-25:* The menu asks about the selected title and focuses Cancel. A browser check cancels, then confirms and reloads.
       *Accept:* an undo or a question, and a browser step through it.
 - [ ] A chat started with only a text file is named "Attached images" (`thread/threads.ts`).
       *In progress 2026-12-25:* Added a browser check that sends a file by itself and checks the heading.

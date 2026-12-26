@@ -118,6 +118,29 @@ test.describe("right-click", () => {
   });
 });
 
+test("delete asks about the selected thread, can be cancelled and persists after confirmation", async ({ page, open, seededThread }) => {
+  await open(`#thread=${seededThread ?? ""}`);
+  await waitReady(page);
+  const ask = async () => {
+    await rowNamed(page, OPEN).click({ button: "right" });
+    await page.getByTestId("sidebar.thread-menu.delete").click();
+    await expect(menu(page)).toContainText(OPEN);
+    await expect(page.getByTestId("sidebar.thread-menu.cancel-delete")).toBeFocused();
+  };
+  await ask();
+  await page.keyboard.press("Enter");
+  await expect(menu(page)).toBeHidden();
+  await expect(page.locator(".hdr h2")).toHaveText(OPEN);
+  await ask();
+  await page.getByTestId("sidebar.thread-menu.confirm-delete").click();
+  await expect(rowNamed(page, OPEN)).toHaveCount(0);
+  await expect(page.locator(".hdr h2")).toHaveText("New thread");
+  await page.reload();
+  await waitReady(page);
+  await expect(rowNamed(page, OTHER)).toBeVisible();
+  await expect(rowNamed(page, OPEN)).toHaveCount(0);
+});
+
 test.describe("Export as Markdown from the thread menu", () => {
   for (const preload of ["in flight", "cached"] as const) {
     // Guards a shipped bug: a pending hover load let an export finish after its thread was deleted.
@@ -144,6 +167,7 @@ test.describe("Export as Markdown from the thread menu", () => {
       t.hold.add("threads.changed");
       await rowNamed(page, OTHER).click({ button: "right" });
       await page.getByTestId("sidebar.thread-menu.delete").click();
+      await page.getByTestId("sidebar.thread-menu.confirm-delete").click();
       await expect.poll(() => t.queued("threads.delete")).toBe(1);
       expect(t.release("threads.get")).toBe(held);
       await expect.poll(() => t.pending.size).toBe(1);
