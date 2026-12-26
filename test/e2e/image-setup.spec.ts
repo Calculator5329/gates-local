@@ -46,6 +46,32 @@ async function openPopUp(page: Page, open: (hash?: string) => Promise<void>, car
   return { imageBtn, pop };
 }
 
+test("Start ComfyUI in the empty picker starts the installed engine and lists its models", async ({ page, open }, info) => {
+  const { pop } = await openPopUp(page, open);
+  comfy.slowDownloads(true);
+  await pop.getByTestId("image.unset.set-up").click();
+  await expect(pop.locator("#imageSetupRun")).toContainText("Downloading the image model", { timeout: 30_000 });
+
+  // The engine is installed but the app closed before it ever started or read a file list.
+  await stack.restart(0, true);
+  comfy.slowDownloads(false);
+  comfy.withApp();
+  await page.reload();
+  await waitReady(page);
+  await page.getByTestId("chat.composer.image").click();
+  await page.locator("#modelBtn").click();
+  const picker = page.locator("#imagePicker");
+  const start = picker.getByRole("button", { name: "Start ComfyUI" });
+  await expect(start).toBeVisible();
+  expect(comfy.engineArgs(), "opening the picker starts nothing").toBeUndefined();
+  await shot(page, "#imagePicker", ".pk-blank button:first-of-type", info.outputPath("start-comfy.png"));
+  await start.click();
+  await expect.poll(() => comfy.engineArgs(), { timeout: 15_000 }).toContain("--port");
+  await expect(picker.locator(".pk-blank")).toHaveCount(0);
+  await expect(picker.locator(".pk-r:not(.off)").first()).toBeVisible();
+  expect(comfy.state(), "listing the models makes no picture").toEqual([]);
+});
+
 // Guards the owner's ask: one click sets up images.
 test("one click sets up images: the pop-up shows the one download, Set up images fetches the engine and the model, and Image turns on", async ({ page, open }, info) => {
   const { imageBtn, pop } = await openPopUp(page, open);

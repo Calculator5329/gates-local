@@ -343,6 +343,14 @@ it("a closed picker forgets the menu pressed on its rail", () => {
 
 const whyOf = (all: Node[]) => all.find((n) => n.props["className"] === "pk-why");
 
+it("a checksum failure stays on the affected image row with the file name in the details", () => {
+  const message = "flux-2-klein-4b-fp8.safetensors is not the file expected, so it was not put with ComfyUI's models. Download it again.";
+  picker({ imageDownload: { ...running, state: "error", ended: true, message } });
+  const { node, all } = row("flux2-klein-4b");
+  expect(text(node)).toContain("Couldn't download FLUX.2 Klein 4B because the file couldn't be verified; download it again.");
+  expect(whyOf(all)?.props["data-why"]).toBe(message);
+});
+
 it("a download that failed says what failed, why and what to do on its row; the server's own words are in the details", () => {
   const raw = "qwen_3_4b.safetensors: the download stopped at 2.1 GB of 7.8 GB. Download it again to carry on.";
   const failed: ImageDownload = { ...running, state: "error", ended: true, message: raw };

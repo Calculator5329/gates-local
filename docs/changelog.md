@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: starting ComfyUI from an empty image picker
+
+- Setup could stop after installing the engine, before it listed a single model. A browser check now starts that engine from the empty picker after a restart and sees the models appear. A second check keeps a failed file check and retry advice on the affected row.
+
 ## 2026-12-25: keeping each packaged update check’s logs together
 
 - An old retry could appear among the results of a new packaged update check. Each run now writes logs and failure screenshots to a fresh folder named in its report. Earlier folders stay intact.

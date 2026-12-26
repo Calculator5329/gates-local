@@ -765,7 +765,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* a first download is checked against `x-linked-etag` when it is a sha256.
 - [x] <!-- workspace:id=work:e2473e59-0f5a-5e5c-818f-ea84f76cecb8 --> Listing setups from files on disk while ComfyUI is stopped and was never read is not done; only the last read list is kept. Done 2026-12-25: the kept list belongs to the app's engine, not to its port.
       *Accept:* with ComfyUI stopped and never read, the picker lists setups whose files are in the model folders.
-- [ ] <!-- workspace:id=work:1018bb42-a7af-5ac7-8ff3-7fe0ba1c8eb1 --> A download that ends with a checksum warning shows nothing on its row; the "Start ComfyUI" press has no browser test with a managed fake.
+- [x] <!-- workspace:id=work:1018bb42-a7af-5ac7-8ff3-7fe0ba1c8eb1 --> A download that ends with a checksum warning shows nothing on its row; the "Start ComfyUI" press has no browser test with a managed fake.
       *Accept:* the warning shows on the row, and a journey starts a fake managed service from the empty picker.
 - [ ] <!-- workspace:id=work:b3b368c9-d82f-5b76-a183-203f9f28258e --> A thread whose first default picture fails or is stopped has no image model of its own, so it follows the latest pick from any thread until its first picture finishes (IR3-61; pinning at send stuck such threads on files that were not installed, IR3-80). Picking the default exactly while it renders is replaced by what it settles to (IR3-82).
       *Accept:* a pending default is told apart from a pick, a failed first default keeps the thread on its own choice, and a later send still settles.
