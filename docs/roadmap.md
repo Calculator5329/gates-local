@@ -141,6 +141,7 @@ never shows a whisper stop, start or restart.
 - [ ] <!-- workspace:id=work:5536dfb6-ceb1-5e2b-be5a-eea75281f2ae --> A download interrupted by a restart is named on the next start, with Download again.
       *Accept:* restart mid-download, and the row says it was interrupted and offers Download again.
 - [ ] <!-- workspace:id=work:6b708500-0cab-52b6-8887-362f23daf716 --> Library reads open by handle from the source root, so a folder swapped for a link mid-read cannot leave the Library.
+      *In progress 2026-12-25:* Added Linux folder handles and checks after opening files and folders. Swap cases await a rerun, and the Windows path still needs native verification.
       *Accept:* a test that swaps a parent folder for a link between the path check and the open, and the read refuses.
 - [ ] <!-- workspace:id=work:989d36d4-4aea-5fe4-ba65-288978d7e31e --> A reply cut off because the model process died keeps its words on disk, says the model stopped, and is not retried against the dead process (`apps/server/src/chat/reply.ts`, `replies.ts`).
       *Accept:* kill the runner mid-reply, reload, and the words and a true reason are there.
@@ -701,6 +702,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [ ] <!-- workspace:id=work:95f303cf-ff2b-5754-be60-04c154a75494 --> Reduce phone read responses: `settings.get`, `sources.list` and `gpu.status` still expose full settings, source paths and process details.
       *Accept:* phone-specific projections carry only chat/status fields and desktop reads retain their full shape.
 - [ ] <!-- workspace:id=work:66ca88c4-2098-56d3-8b49-1ab815157cdf --> The read tool distinguishes an escaping symlink from a missing path in `packages/harness/src/tools.ts`.
+      *In progress 2026-12-25:* Escaping links get the missing-file response. Tests include absent targets and paths beneath a file.
       *Accept:* both refusals reveal no facts about the target outside the Library source.
 - [x] <!-- workspace:id=work:3d81b8a1-79c5-531c-9cce-88fda08d1e69 --> Verify read-tool containment on native Windows, including NUL and alternate-data-stream names; injected platform tests do not exercise the Windows filesystem.
       *Accept:* valid source reads work and hostile names cannot read or contact anything outside the source.

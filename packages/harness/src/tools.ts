@@ -1,5 +1,5 @@
 import { constants, existsSync } from "node:fs";
-import { open, opendir, stat } from "node:fs/promises";
+import { lstat, open, opendir, stat, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { canonicalPath, containsPath, EITHER_SEPARATOR, isWindowsParent, leavesByText, samePath, shownFsError, sourceUnavailable, type Realpath } from "./paths.ts";
 import { runSandbox, SHELL_TIME_LIMITS, type ShelfMounts } from "./sandbox/index.ts";
@@ -210,6 +210,25 @@ function findOption(input: Record<string, unknown>): string | undefined {
   return find;
 }
 
+// external: a Linux descriptor names the opened folder even if its old name is replaced
+const heldPath = (file: FileHandle) => `/proc/self/fd/${file.fd}`;
+
+async function openFrom(root: string, file: string, platform: NodeJS.Platform, fs: LibraryFs) {
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0) | (constants.O_NOCTTY ?? 0);
+  if (platform !== "linux" || file === root) return fs.open(file, flags);
+  const parts = path.relative(root, file).split(path.sep);
+  const leaf = parts.pop()!;
+  let folder = await open(root, flags | constants.O_DIRECTORY);
+  try {
+    for (const part of parts) {
+      const parent = folder;
+      folder = await open(path.join(heldPath(parent), part), flags | constants.O_DIRECTORY);
+      await parent.close();
+    }
+    return await fs.open(path.join(heldPath(folder), leaf), flags);
+  } finally { await folder.close(); }
+}
+
 async function readLibrary(sources: readonly LibraryEntry[], input: Record<string, unknown>, signal: AbortSignal, realpath: Realpath, platform: NodeJS.Platform, fs: LibraryFs): Promise<ToolResult> {
   const contains = (parent: string, candidate: string) => containsPath(parent, candidate, platform);
   const given = text(input, "path");
@@ -246,34 +265,66 @@ async function readLibrary(sources: readonly LibraryEntry[], input: Record<strin
   const shown = `/library/${source.id}${relative === "" ? "" : `/${relative}`}`;
   // external: Node's own error message carries the host path.
   const fsCall = <T>(pending: Promise<T>): Promise<T> => pending.catch((e: unknown) => { throw shownFsError(shown, e); });
-  const canonical = await fsCall(realpath(candidate));
-  if (source.kind === "file" ? !samePath(canonical, root, platform) : !contains(root, canonical)) throw new Error("Symlink leaves your Library source");
+  const missing = shownFsError(shown, { code: "ENOENT" });
+  const canonical = await realpath(candidate).catch(async (error: unknown) => {
+    // why: an error beyond a link would tell the model what exists outside its Library
+    let at = root;
+    for (const part of relative.split("/")) {
+      at = path.join(at, part);
+      if (await lstat(at).then(s => s.isSymbolicLink(), () => false)) throw missing;
+    }
+    throw shownFsError(shown, error);
+  });
+  if (source.kind === "file" ? !samePath(canonical, root, platform) : !contains(root, canonical)) throw missing;
   signal.throwIfAborted();
-  const info = await fsCall(fs.stat(canonical));
-  if (info.isDirectory()) {
+  const before = await fsCall(fs.stat(canonical));
+  const checkPath = async () => {
+    if (!samePath(await fsCall(realpath(canonical)), canonical, platform)) throw missing;
+    const now = await fsCall(fs.stat(canonical));
+    if (before.dev !== now.dev || before.ino !== now.ino) throw missing;
+  };
+  const openChecked = async () => {
+    const file = await openFrom(root, canonical, platform, fs).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ELOOP" || error.code === "ENOTDIR") throw missing;
+      throw shownFsError(shown, error);
+    });
+    try {
+      const info = await fsCall(file.stat());
+      if (info.dev !== before.dev || info.ino !== before.ino) throw missing;
+      if (platform === "linux" && await fsCall(canonicalPath(heldPath(file))) !== canonical) throw missing;
+      await checkPath();
+      return { file, info };
+    } catch (error) { await fsCall(file.close()); throw error; }
+  };
+  if (before.isDirectory()) {
     if (find !== undefined) throw new Error("find searches one file; give the path of a file");
     const limit = integer(input, "limit", 200, 1000);
     // external: Node's readdir allocates the whole listing of a very large folder; opendir reads it entry by entry.
     const names: string[] = [];
     let capped = false;
     let bytes = 0;
-    const entries = (await fsCall(fs.opendir(canonical)))[Symbol.asyncIterator]();
+    const held = platform === "linux" ? await openChecked() : undefined;
+    const dir = await fsCall(fs.opendir(held ? heldPath(held.file) : canonical)).catch(async (error: unknown) => {
+      if (held) await fsCall(held.file.close());
+      throw error;
+    });
     try {
-      for (let next = await fsCall(entries.next()); !next.done; next = await fsCall(entries.next())) {
+      if (!held) await checkPath();
+      for (let next = await fsCall(dir.read()); next; next = await fsCall(dir.read())) {
         signal.throwIfAborted();
-        const name = `${next.value.name}${next.value.isDirectory() ? "/" : ""}`;
+        const name = `${next.name}${next.isDirectory() ? "/" : ""}`;
         bytes += name.length + 1;
         if (names.length >= limit || bytes > READ_CAP) { capped = true; break; }
         names.push(name);
       }
-    } finally { if (entries.return) await fsCall(entries.return()); }
+    } finally { await fsCall(dir.close()).finally(() => held && fsCall(held.file.close())); }
     return { output: names.join("\n") + (capped ? "\n[listing capped]" : ""), summary: "Listed a library folder" };
   }
-  if (!info.isFile()) throw new Error("Only regular files and folders can be read");
+  if (!before.isFile()) throw new Error("Only regular files and folders can be read");
   // why: an attachment's stored name is an id, so a file source goes by its label
   const name = source.kind === "file" ? source.label : path.posix.basename(relative);
   const offset = integer(input, "offset", 0, Number.MAX_SAFE_INTEGER, 0);
-  const file = await fsCall(fs.open(canonical, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)));
+  const { file, info } = await openChecked();
   try {
     const readAt = async (buffer: Buffer, at: number) => {
       const { bytesRead } = await fsCall(file.read(buffer, 0, buffer.length, at));
