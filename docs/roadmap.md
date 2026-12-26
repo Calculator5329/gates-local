@@ -9,8 +9,8 @@ never shows a whisper stop, start or restart.
 
 *2026-12-25, a walk of the real window on the test model (each seen at least twice, headless Chromium, da931544; causes read from the code, no fix tried):*
 
-- [ ] Clicking an ordinary web link in a drawn page or an HTML file box turns it blank white and loses what was typed in it (`FORM_STAYS` in `apps/server/src/pages/route.ts` stops form submits, not link clicks).
-      *In progress 2026-12-25:* The frame cancels links away from the page. Browser checks for the panel and file preview await a rerun.
+- [x] Clicking an ordinary web link in a drawn page or an HTML file box turns it blank white and loses what was typed in it (`FORM_STAYS` in `apps/server/src/pages/route.ts` stops form submits, not link clicks).
+      *Done 2026-12-25:* Chromium kept the typed value after opening an outside link by keyboard in a drawn page and by pointer in an HTML preview.
       *Accept:* a browser step types into a drawn page, clicks a web link, and the page and the words are still there.
 - [x] Reply text, marks that show raw or cut words (`apps/web/src/thread/markdown.tsx`): a `---` line; italic inside bold, `***x***`, and `2**3 or 4**5` read as bold; a pipe in code or an escaped pipe cuts a table cell and its text vanishes; a `|-|-|` table; lists and code inside a quote; a four-tick block split into empty boxes, and `~~~` blocks; `\*star\*`; `~~x~~`, `[ ]`, `#####`, `__x__`; `<br>`, `<sub>`, `&amp;`, titled links and mailto links; a link ending in `(planet)` loses its bracket; a price column ignores right alignment.
       *Done 2026-12-25:* `markdown.test.ts` covers the listed forms, including live emphasis, fences and pipe tables. A mail link displays its address as text.
@@ -18,28 +18,27 @@ never shows a whisper stop, start or restart.
 - [x] The model cannot read back a file it just wrote in the chat's folder: "Path is outside your Library" (`packages/harness/src/tools.ts`).
       *Done 2026-12-25:* `tools.test.ts` writes and reads the same workspace file by bare name and full workspace path.
       *Accept:* a tool test that writes a file and reads it.
-- [ ] Delete thread goes on one click, with no question and no undo.
-      *In progress 2026-12-25:* The menu asks about the selected title and focuses Cancel. A browser check cancels, then confirms and reloads.
+- [x] Delete thread goes on one click, with no question and no undo.
+      *Done 2026-12-25:* `thread-menu.spec.ts` cancelled a deletion and confirmed another. Reload kept the open chat and left the removed one gone.
       *Accept:* an undo or a question, and a browser step through it.
-- [ ] A chat started with only a text file is named "Attached images" (`thread/threads.ts`).
-      *In progress 2026-12-25:* Added a browser check that sends a file by itself and checks the heading.
+- [x] A chat started with only a text file is named "Attached images" (`thread/threads.ts`).
+      *Done 2026-12-25:* A file-only chat in `attach-files.spec.ts` used the file name for its title and Markdown export.
 - [ ] No button brings the reader back to the end after scrolling up.
       *In progress 2026-12-25:* Added Jump to latest, a follow test for a growing reply and a step in the long chat browser journey.
 - [x] Renaming an old chat moves it to the top as "now" (`apps/server/src/threads/store.ts`).
       *Done 2026-12-25:* The thread store tests preserve the original time and sidebar order when a title changes.
-- [ ] The fifth attached file lands out of sight in the message box (`composer/attachment-images.tsx`).
-      *In progress 2026-12-25:* Added a check for five files and a check that saved messages and returning to a draft leave the row alone.
+- [x] The fifth attached file lands out of sight in the message box (`composer/attachment-images.tsx`).
+      *Done 2026-12-25:* The Chromium attachment-strip case reveals the next file. The component checks cover revisiting attached and refused files.
 - [ ] Copy on a long code block is only at its top.
       *In progress 2026-12-25:* Added the sticky desktop heading. The 160-line browser case still needs a rerun.
 - [x] A long title is saved cut at 46 letters, so the hover tip is cut too (`format.ts`).
       *Done 2026-12-25:* The title and formatting tests keep the full stored title up to 500 units and avoid splitting emoji. Old shortened titles stay as saved.
-- [ ] Export as Markdown leaves out attached files (`thread/threads.ts`).
-      *In progress 2026-12-25:* Added file names to the question and a browser check that reads the download.
-- [ ] A reply sits 32 px higher after a reload (`Thread.tsx`).
-      *In progress 2026-12-25:* Live and saved replies now share one rule for the space above the answer. The browser test compares the gap before and after a reload.
-- [ ] Search in the sidebar reads titles only, and needs the words in the title's order (`Sidebar.tsx`); Enter and the arrows do nothing in it.
-      *In progress 2026-12-25:* Added phrase search over saved questions and answers with one excerpt per chat. Store and browser cases await verification.
-      *In progress 2026-12-25:* Title words can be in any order. Chromium reproduced Arrow Down staying in Search. The keyboard change awaits a rerun.
+- [x] Export as Markdown leaves out attached files (`thread/threads.ts`).
+      *Done 2026-12-25:* `attach-files.spec.ts` reads the exported file name and `threads-pages.test.ts` keeps its stored path private.
+- [x] A reply sits 32 px higher after a reload (`Thread.tsx`).
+      *Done 2026-12-25:* `writing-label.spec.ts` tracks the first line through the save, reloads the chat and compares the space above the same answer.
+- [x] Search in the sidebar reads titles only, and needs the words in the title's order (`Sidebar.tsx`); Enter and the arrows do nothing in it.
+      *Done 2026-12-25:* Chromium found an answer-only phrase, marked title words in any order, navigated with arrows and Enter, and cleared the search on New thread.
 - [ ] Ctrl N does nothing while the cursor is in a drawn page.
 - [x] Opening or reconnecting on a chat reads it only after `gpu.status` and the other slow reads (measured on the fakes; `apps/web/src/lib/session/index.ts`), so a slow card reading leaves the chat empty.
       *Done 2026-12-25:* `reload-history.test.ts` holds GPU status and sees the open chat arrive.
@@ -70,8 +69,8 @@ never shows a whisper stop, start or restart.
       *Accept:* a browser step scrolls up, sends, and sees the new message and its reply; a reader who scrolls up during a reply is still left where they are.
 - [ ] <!-- workspace:id=work:63496687-b781-5b42-a4ca-ba8cdc3f504f --> The attach-files journey holds on one core. Seen once on 2026-12-07 (2 of 6 red in one run, 6 of 6 in the rerun): the tool-call fold label step and the deleted-file refusal step. Neither reads a file; not looked into.
       *Accept:* the cause is named, and the journey passes 6 of 6 held to one core.
-- [ ] <!-- workspace:id=work:7a129976-2068-5ded-a20b-1707d73e9fa3 --> A drawn page whose script or stylesheet was blocked says so instead of showing a blank box (seen: a chart page that loads its library from the web).
-      *In progress 2026-12-25:* Listen for the browser’s policy violation inside the frame. Show one notice there with the resource kind and host. The lockdown and local-only page cases await verification.
+- [x] <!-- workspace:id=work:7a129976-2068-5ded-a20b-1707d73e9fa3 --> A drawn page whose script or stylesheet was blocked says so instead of showing a blank box (seen: a chart page that loads its library from the web).
+      *Done 2026-12-25:* The offline page check shows one warning naming the blocked script host and sees no request reach it.
       *Accept:* a drawn page that asks for an outside script shows one line naming what was blocked.
 - [ ] <!-- workspace:id=work:235b7c58-c5cf-5ab0-a023-da819a7092cf --> The model is told which files are already in the chat's folder, and the thread shows the folder when it holds something. Seen: with a script and its failing test in the folder, one model asked for the code 3 of 3 times.
       *In progress 2026-12-25:* Added a bounded file list to the prompt. The folder button and browser check remain open.
@@ -611,8 +610,8 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* retry persistence with an existing queue and retain its current rows, order and held state.
       *2026-11-14:* the queue in memory is the server's now; `watchDraft` puts a saved queue in its place only when the save says the server still owes it and the queue did not change during the read (`draft-persistence.ts`). A new reading must retry with an owed save while the server's queue holds rows, and check those rows survive.
       *Already done, checked 2026-12-25:* `watchDraft` no longer writes the queue in memory (8a630d20); a retry with an owed save kept the server's rows in a throwaway test, which is not checked in.
-- [ ] <!-- workspace:id=work:65a5597f-86b6-5c56-9b4e-f676b095e755 --> Edit on a sent message replaces the current draft without a backup in `Thread.tsx`'s `UserBubble`.
-      *In progress 2026-12-25:* The composer keeps the previous draft and offers Cancel edit. The browser case checks text and an attached file on both Cancel and Send.
+- [x] <!-- workspace:id=work:65a5597f-86b6-5c56-9b4e-f676b095e755 --> Edit on a sent message replaces the current draft without a backup in `Thread.tsx`'s `UserBubble`.
+      *Done 2026-12-25:* The sent-message edit journey restores the earlier unsent draft on both Cancel and Send.
       *Accept:* editing and then cancelling or sending preserves the earlier unsent draft.
 - [x] <!-- workspace:id=work:35f11948-721a-5afd-8730-2671bebfd1a9 --> Two overlapping first sends can leave a stray draft in the first created chat (`session/threads.ts`, `session/chat.ts`).
       *Done 2026-12-25:* The overlapping create cases in `draft-create.test.ts` settle both sends and check the remaining draft.
@@ -702,8 +701,8 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* delete above a scrolled reader and keep the visible turn in place in the browser journey.
 - [ ] <!-- workspace:id=work:df5bb3b7-c7f9-5847-83f6-6ad00ec56329 --> Verify `Timeline` anchoring in Firefox/Safari, including its timer fallback when requestIdleCallback is absent.
       *Accept:* bounded first mount, complete backfill and stable scroll position in each supported engine.
-- [ ] <!-- workspace:id=work:a912dd15-2545-5781-b854-126e49381517 --> Verify streaming while older turns backfill in the long-thread browser journey; current coverage separates those actions.
-      *In progress 2026-12-25:* Added a browser case that releases history while the reply is in progress, then compares the complete answer and checks follow-to-end. Verification pending.
+- [x] <!-- workspace:id=work:a912dd15-2545-5781-b854-126e49381517 --> Verify streaming while older turns backfill in the long-thread browser journey; current coverage separates those actions.
+      *Done 2026-12-25:* The 220-message browser case holds the reply while older rows fill in, then checks the words and the reader’s position.
       *Accept:* stream during backfill with no lost words, detached reader or broken follow-to-end behavior.
 - [ ] <!-- workspace:id=work:7b28fd7b-6671-5fa9-b038-5b9c3ddcc12b --> History can change a live reply's owner from a pending/answer key to its user-message key, remounting it in `Timeline`.
       *In progress 2026-12-25:* Use the starting record’s message ID for both rows before the question saves. Added a DOM identity case alongside the delayed history test. Verification pending.

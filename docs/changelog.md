@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Check the chat changes in Chromium
+
+- The window could drop a typed value after a link click, hide a search result from the keyboard and move an answer on reload. The browser journeys now cover those cases along with attachment visibility, file-only chat names, Markdown export, deletion confirmation, sent-message edits and replies arriving during history loading.
+
 ## 2026-12-25: Opening the last page moved the message being read
 
 - Load earlier disappeared one render before the last messages appeared. In Chromium the first visible message moved 56.25 pixels. The button and older rows now change together so the same message anchors the view.
