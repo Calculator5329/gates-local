@@ -8,6 +8,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createTools, type LibraryFs } from "./tools.ts";
 import { MAX_IMAGES_PER_TURN } from "./prompt.ts";
+import { runLoop } from "./loop.ts";
+import type { ModelStream } from "./types.ts";
 
 const processCleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of processCleanups.splice(0)) await cleanup(); });
@@ -186,11 +188,84 @@ describe("Library tools", () => {
     const tools = createTools({ sources: [{ id: "docs", label: "library", path: docs, kind: "folder" }] });
     const signal = new AbortController().signal;
     const first = await tools.execute({ name: "read", input: { path: "/library/docs/big.txt" } }, signal);
-    expect(first.summary).toBe("Read the first 49 KB of big.txt (2 MB)");
-    expect(first.output.endsWith("\n[file capped: bytes 0 to 50000 of 2097152; use offset 50000 to read on]")).toBe(true);
-    const next = await tools.execute({ name: "read", input: { path: "/library/docs/big.txt", offset: 50000 } }, signal);
-    expect(next.summary).toBe("Read 49 KB of big.txt from 49 KB on (2 MB)");
-    expect(next.output).toContain("[file capped: bytes 50000 to 100000 of 2097152; use offset 100000 to read on]");
+    expect(first.summary).toBe("Read the first 9 KB of big.txt (2 MB)");
+    expect(first.output.endsWith("\n[file capped: bytes 0 to 9000 of 2097152; use offset 9000 to read on, or find to search it]")).toBe(true);
+    const next = await tools.execute({ name: "read", input: { path: "/library/docs/big.txt", offset: 9000 } }, signal);
+    expect(next.summary).toBe("Read 9 KB of big.txt from 9 KB on (2 MB)");
+    expect(next.output).toContain("[file capped: bytes 9000 to 18000 of 2097152; use offset 18000 to read on, ");
+  });
+  it("a model that follows every offset it is offered gets a big file whole, each byte once", async () => {
+    const docs = mkdtempSync(path.join(tmpdir(), "gl-paged-"));
+    const whole = Array.from({ length: 2500 }, (_, i) => `ligne ${i} : été, 東京 🚢\n`).join("");
+    writeFileSync(path.join(docs, "big.txt"), whole);
+    const tools = createTools({ sources: [{ id: "docs", label: "library", path: docs, kind: "folder" }] });
+    const got: string[] = [];
+    let offset: number | undefined = 0;
+    const stream: ModelStream = async function* (messages) {
+      const last = messages.at(-1);
+      if (last?.role === "tool") {
+        const offered = /\n\[file capped: .*use offset (\d+) to read on.*\]$/.exec(last.content);
+        got.push(offered ? last.content.slice(0, offered.index) : last.content);
+        offset = offered ? Number(offered[1]) : undefined;
+      }
+      yield offset === undefined ? { type: "complete", content: "Done", calls: [], stopReason: "stop" }
+        : { type: "complete", content: "", calls: [{ name: "read", arguments: { path: "/library/docs/big.txt", offset } }], stopReason: "stop" };
+    };
+    for await (const _ of runLoop({ messages: [], native: true, stream, execute: tools.execute, signal: new AbortController().signal, numCtx: 1_000_000, maxTurns: 60 })) { /* drain */ }
+    expect(got.join("")).not.toContain("elided");
+    expect(got.join("")).toBe(whole);
+  });
+  it("a long folder listing stops where the loop would cut it, and says so", async () => {
+    const docs = mkdtempSync(path.join(tmpdir(), "gl-many-"));
+    for (let i = 0; i < 100; i++) writeFileSync(path.join(docs, `${"n".repeat(196)}-${i}`), "");
+    const { output } = await createTools({ sources: [{ id: "docs", label: "library", path: docs, kind: "folder" }] }).execute({ name: "read", input: { path: "/library/docs" } }, new AbortController().signal);
+    expect(output.length).toBeLessThan(10_000);
+    expect(output.endsWith("\n[listing capped]")).toBe(true);
+  });
+  describe("find in a file", () => {
+    const signal = new AbortController().signal;
+    const finding = (text: string | Buffer) => {
+      const docs = mkdtempSync(path.join(tmpdir(), "gl-find-"));
+      writeFileSync(path.join(docs, "big.txt"), text);
+      const tools = createTools({ sources: [{ id: "docs", label: "library", path: docs, kind: "folder" }] });
+      return (input: Record<string, unknown>) => tools.execute({ name: "read", input: { path: "/library/docs/big.txt", ...input } }, signal);
+    };
+    it("gives the lines holding the text, each after the byte offset a read can start from", async () => {
+      const filler = "une journée ordinaire\n".repeat(60_000);
+      const read = finding(`First ÉTÉ line\r\n${filler}the last été is here\n`);
+      const found = await read({ find: "Été" });
+      const at = Buffer.byteLength(`First ÉTÉ line\r\n${filler}`);
+      expect(found).toEqual({ output: `0: First ÉTÉ line\n${at}: the last été is here`, summary: "Found 2 lines in big.txt" });
+      expect((await read({ offset: at })).output).toBe("the last été is here\n");
+    });
+    it("shows the part of a very long line around each match, wherever the match falls in the pieces read", async () => {
+      const text = `${"x".repeat(256 * 1024 - 3)}Needle${"y".repeat(300_000)}needle`;
+      const found = await finding(text)({ find: "needle" });
+      expect(found.summary).toBe("Found 2 lines in big.txt");
+      expect(found.output.length).toBeLessThan(2000);
+      expect(found.output.match(/needle/gi)).toHaveLength(2);
+      expect((await finding(text)({ offset: Number(found.output.split(":")[0]), limit: 500 })).output).toContain("Needle");
+    });
+    it("stops at the cap with the offset that finds the rest, and never misses or repeats a line", async () => {
+      const read = finding(Array.from({ length: 900 }, (_, i) => `row ${i} total\n`).join(""));
+      const rows: string[] = [];
+      for (let offset: number | undefined = 0; offset !== undefined;) {
+        const { output } = await read({ find: "total", offset });
+        expect(output.length).toBeLessThan(10_000);
+        rows.push(...Array.from(output.matchAll(/^\d+: (row \d+ total)$/gm), m => m[1]!));
+        const more = /\[more lines hold it; use the same find with offset (\d+)\]$/.exec(output)?.[1];
+        offset = more === undefined ? undefined : Number(more);
+      }
+      expect(rows).toEqual(Array.from({ length: 900 }, (_, i) => `row ${i} total`));
+    });
+    it("keeps offsets true in a file that is not UTF-8, takes marks literally, and says when nothing holds the text", async () => {
+      const read = finding(Buffer.from("caf\xe9 caf\xe9\nprice (a+b)\n", "latin1"));
+      expect((await read({ find: "(A+B)" })).output).toBe("10: price (a+b)");
+      expect(await read({ find: "a.b" })).toEqual({ output: "No line of big.txt holds that text.", summary: "Found nothing in big.txt" });
+      expect((await read({ find: "" })).output).toContain("price");
+      await expect(createTools({ sources: [{ id: "docs", label: "library", path: notes(), kind: "folder" }] }).execute({ name: "read", input: { path: "/library/docs", find: "rent" } }, signal))
+        .rejects.toThrow("find searches one file; give the path of a file");
+    });
   });
   it("a whole read from a Library folder is named by the file, not the folder's label", async () => {
     const docs = mkdtempSync(path.join(tmpdir(), "gl-named-"));
