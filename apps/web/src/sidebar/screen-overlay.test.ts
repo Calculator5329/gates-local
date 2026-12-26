@@ -216,7 +216,7 @@ describe("closing returns to the chat as it was", () => {
 
 /** The Search field; what the test's page finds under its own id and no other. */
 const searchField = () => {
-  const field = { focus: vi.fn() };
+  const field = { focus: vi.fn(), select: vi.fn() };
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   vi.stubGlobal("document", { activeElement: null, documentElement: { setAttribute: () => undefined, removeAttribute: () => undefined }, querySelector: (sel: string) => (sel === "#searchIn" ? field : null) });
   return field;
@@ -351,6 +351,7 @@ describe("history", () => {
       await tick();
       browser.frame();
       expect(field.focus).toHaveBeenCalledOnce();
+      expect(field.select).toHaveBeenCalledOnce();
       expect(store.getState()).toMatchObject({ view: "thread", panel: null, drawer: true });
       expect(browser.history.index()).toBe(start + 1);
       history.back();
@@ -406,6 +407,7 @@ describe("history", () => {
     await tick();
     browser.frame();
     expect(field.focus).toHaveBeenCalledOnce();
+    expect(field.select).toHaveBeenCalledOnce();
     expect(store.getState()).toMatchObject({ view: "thread", drawer: false });
     expect(browser.history.index()).toBe(start);
   });

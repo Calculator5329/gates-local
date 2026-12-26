@@ -650,13 +650,14 @@ function Reply({ msg, live, text, paced, thinking, tools, rounds, secs, allowedL
   const pending = paced.length < text.length;
   const shown = reveal(paced, streaming || pending);
   const folded = thinking !== "" || calls.length > 0;
+  const slot = msg === undefined || msg.times !== undefined;
   return (
     <div className={`turn a${interrupted ? " interrupted" : streaming || pending ? "" : " done"}${knownStop ? " noted" : ""}`} data-testid="chat.reply.turn" tabIndex={0} aria-label={interrupted ? "Interrupted reply" : "Reply"} data-received={text.length} data-revealed={paced.length}>
       {folded ? (
         <Fold thinking={thinking} tools={calls} secs={secs} live={streaming ? live : null} stopped={end !== undefined || interrupted} rounds={rounds} />
       ) : streaming ? (
         <div className="fold-line"><div className="think fold run"><LiveLine turn={live} tools={calls} /></div></div>
-      ) : msg === undefined || msg.times !== undefined ? <div className="fold-line slot" aria-hidden="true" /> : null}
+      ) : slot ? <div className="fold-line slot" aria-hidden="true" /> : null}
       {notes.map((t) => <ToolRow key={t.callId} step={t} stopped={end !== undefined || interrupted} />)}
       {msg?.imageJob ? <ImageCard msg={msg} thread={thread} origin={origin} token={token} /> : shown !== "" ? <Markdown text={shown} live={streaming || pending} allowedLinks={allowedLinks} /> : null}
       {(msg?.imageJob ? [] : msg?.images ?? []).map((p) => <ImageOut key={p} path={p} origin={origin} token={token} />)}
