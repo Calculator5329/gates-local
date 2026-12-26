@@ -976,9 +976,9 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [x] <!-- workspace:id=work:cf50e6fa-95e5-5a0d-bce7-6fcbc8d96df4 --> A turn ended by another load that needed the GPU marks its running call stopped through the same path as a runtime switch, but no test drives that case itself.
       *Accept:* one server test preempts a turn with a running call and reads the saved step.
       *Done 2026-12-25:* `turn-ends.test.ts`; it already behaved.
-- [ ] <!-- workspace:id=work:5ed487ed-ecf9-5321-9712-dc662fd276c8 --> A tool that fails on its own in the same instant a turn is halted is saved as stopped, since the halt drops the failure event (by reading, not reproduced; the same before this batch).
+- [x] <!-- workspace:id=work:5ed487ed-ecf9-5321-9712-dc662fd276c8 --> A tool that fails on its own in the same instant a turn is halted is saved as stopped, since the halt drops the failure event (by reading, not reproduced; the same before this batch).
       *Accept:* reproduced in a test, then the failure wins; or shown unreachable.
-      *In progress 2026-12-25:* `run-turn-events.test.ts` covers a failure reported to the server. The earlier rejection in the tool loop has its own case in `harness.test.ts`, pending verification.
+      *Done 2026-12-25:* The tool rejected before Stop in `harness.test.ts` and used to lose its error. It now keeps that failure. `run-turn-events.test.ts` checks the saved step.
 - [ ] <!-- workspace:id=work:21127a45-c8f2-5850-a920-8d9072a2cdb1 --> After a Stop the server's saved reply can hold words that were dropped on screen, so a reload shows a few more words than the person saw (older than this batch).
       *Accept:* the saved reply ends where the screen did, or the difference is measured and accepted.
 - [ ] <!-- workspace:id=work:63010974-f6f0-5a94-8bd5-c84eed47a226 --> A saved stopped step keeps its summary in the "-ing" form ("Searching your library · stopped").

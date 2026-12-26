@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: A tool failed just before Stop
+
+- A real tool error could be labelled stopped when Stop followed in the same instant. The tool loop now distinguishes a cancellation from an earlier failure.
+
 ## 2026-12-25: Continue reading big files and folders
 
 - Search could miss text at the end of a preview or after a short read. It keeps scanning there and includes the start of the line at a window boundary. A capped folder lists the offset to continue from.

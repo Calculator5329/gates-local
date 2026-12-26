@@ -146,16 +146,18 @@ describe("turn loop", () => {
   });
   it("a tool that rejects just before Stop keeps its own failure", async () => {
     const controller = new AbortController();
-    const ready = Promise.withResolvers<void>();
-    const call = Promise.withResolvers<never>();
+    let started!: () => void;
+    let fail!: (error: Error) => void;
+    const ready = new Promise<void>(resolve => { started = resolve; });
+    const call = new Promise<never>((_, reject) => { fail = reject; });
     const loop = runLoop({ messages: [], native: true, signal: controller.signal,
       stream: async function* () { yield { type: "complete", content: "", calls: [{ name: "read", arguments: { path: "x" } }], stopReason: "stop" }; },
-      execute: () => { ready.resolve(); return call.promise; },
+      execute: () => { started(); return call; },
     });
     expect((await loop.next()).value).toMatchObject({ type: "tool", step: { state: "running" } });
     const ending = loop.next();
-    await ready.promise;
-    call.reject(new Error("file unavailable"));
+    await ready;
+    fail(new Error("file unavailable"));
     controller.abort();
     const event = (await ending).value;
     expect(event).toMatchObject({ type: "tool", step: { state: "error", detail: expect.stringContaining("file unavailable") } });

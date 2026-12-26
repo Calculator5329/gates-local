@@ -323,13 +323,13 @@ async function* turn(input: LoopInput, toolPhase: AbortSignal): AsyncGenerator<L
           step = { callId, name: item.name, state: "done", summary: result.summary, durationMs: Date.now() - started, links,
             ...(result.file ? { file: result.file } : {}), ...(result.files ? { files: result.files } : {}), ...(result.moreFiles ? { moreFiles: result.moreFiles } : {}) };
         } catch (e) {
-          if (input.signal.aborted) {
+          if (input.signal.aborted && e === signal.reason) {
             const cancelled: ToolStep = { ...running, state: "error", stopped: true, durationMs: Date.now() - started };
             tools.push(cancelled); yield { type: "tool", step: cancelled };
             input.signal.throwIfAborted();
           }
           // external: Node can fire the deadline's timer a millisecond before Date.now() reaches the deadline.
-          const outOfTime = toolPhase.aborted;
+          const outOfTime = toolPhase.aborted && e === signal.reason;
           if (outOfTime) spent ??= "time";
           const invalidArguments = e instanceof TypeError && !outOfTime;
           if (invalidArguments) badCalls++;
