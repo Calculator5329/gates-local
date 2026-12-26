@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: keep attachment names in chat titles and exports
+
+- A file sent without a question started a chat called “Attached images” and left a blank question in Markdown. The first file now supplies the title and the export lists file names without local storage paths.
+
 ## 2026-12-25: renaming keeps a chat in place
 
 - Renaming a chat made it look active again. A rename now keeps the time of the last message and the row’s position, including when two chats share a timestamp.

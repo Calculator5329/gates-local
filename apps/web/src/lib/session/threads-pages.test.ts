@@ -20,6 +20,15 @@ const failingWith = (code: string, message: string) => Object.assign(new Error(m
 const quietMedia = () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
 
 describe("Export as Markdown", () => {
+  it("includes file names as text without exposing their stored paths", async () => {
+    const { threadMarkdown } = await import("../../thread/threads.ts");
+    const file = { name: "report.txt", path: "files/att-123", type: "text/plain", size: 8 };
+    const out = threadMarkdown("unlisted", [{ id: "q", threadId: "unlisted", role: "user", content: "Compare", createdAt: 1,
+      files: [file, { ...file, name: "[link](bad).txt", path: "files/att-456" }] }]);
+    expect(out).toContain("## You\n\nCompare\n\nAttached files\n\n- report.txt\n- \\[link\\](bad).txt\n");
+    expect(out).not.toContain("files/att-");
+  });
+
   it("an exported chat is its title as a heading, then each message under You or its model's name, with Thread and Reply when there is none", async () => {
     vi.resetModules();
     const store = await import("../store/store.ts");

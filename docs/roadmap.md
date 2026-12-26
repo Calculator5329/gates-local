@@ -20,6 +20,7 @@ never shows a whisper stop, start or restart.
 - [ ] Delete thread goes on one click, with no question and no undo.
       *Accept:* an undo or a question, and a browser step through it.
 - [ ] A chat started with only a text file is named "Attached images" (`thread/threads.ts`).
+      *In progress 2026-12-25:* Added a browser check that sends a file by itself and checks the heading.
 - [ ] No button brings the reader back to the end after scrolling up.
 - [ ] Renaming an old chat moves it to the top as "now" (`apps/server/src/threads/store.ts`).
       *In progress 2026-12-25:* Preserved the timestamp on disk and the position of tied rows. Added store and browser checks through a reload.
@@ -27,6 +28,7 @@ never shows a whisper stop, start or restart.
 - [ ] Copy on a long code block is only at its top.
 - [ ] A long title is saved cut at 46 letters, so the hover tip is cut too (`format.ts`).
 - [ ] Export as Markdown leaves out attached files (`thread/threads.ts`).
+      *In progress 2026-12-25:* Added file names to the question and a browser check that reads the download.
 - [ ] A reply sits 32 px higher after a reload (`Thread.tsx`).
 - [ ] Search in the sidebar reads titles only, and needs the words in the title's order (`Sidebar.tsx`); Enter and the arrows do nothing in it.
 - [ ] Ctrl N does nothing while the cursor is in a drawn page.
@@ -1376,6 +1378,7 @@ RS-03 remains dropped.
 - [ ] <!-- workspace:id=work:369fc9a3-7a5a-5501-95b6-6cce2d7b8cd8 --> No speed check's limit has been watched failing. Slow each action on purpose once and see the check go red.
 - [ ] <!-- workspace:id=work:04a48f6c-ad00-532f-ac98-f7b240ab8490 --> Speed checks for thread search and for opening Usage.
 - [ ] <!-- workspace:id=work:8f637a6a-425d-50a2-bf46-99ae8feecde1 --> Browser tests for deleting a thread and for exporting a thread as Markdown, on their own.
+      *In progress 2026-12-25:* Added a standalone export check in `attach-files.spec.ts`. Deletion still needs its own check.
 - [ ] <!-- workspace:id=work:68b9b85c-9ba7-5d1a-a135-80c97edb2654 --> Bug packets have no video: recording needs Playwright's ffmpeg on every test machine. Install it, measure what recording costs on one machine, then choose video on every run or on a rerun of the failed tests.
 - [ ] <!-- workspace:id=work:17705228-fbc4-5a92-86af-46abe08a61a6 --> A failed browser test is run once more, and its packet says whether it passed the second time (flaky) or not (broken).
 - [ ] <!-- workspace:id=work:80a03837-66ce-58ef-b5bc-a75c5148bc9e --> Models: a download started by typing a name while the list of models on offer is still loading shows twice, each with its own cancel.
