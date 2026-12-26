@@ -100,6 +100,8 @@ test.describe("right-click", () => {
     await expect(page.locator(".hdr h2")).toHaveText("Library: Effect Schema books");
     await expect(target.locator(".sb-menu")).toHaveAttribute("aria-expanded", "true");
 
+    const rows = page.locator(".sb-row .t");
+    const before = await rows.allInnerTexts();
     await page.getByTestId("sidebar.thread-menu.rename").click();
     const input = page.getByTestId("chat.header.title");
     await expect(input).toHaveValue("Fix the backup cron");
@@ -108,10 +110,11 @@ test.describe("right-click", () => {
     await expect(rowNamed(page, "Fix the nightly backup")).toBeVisible();
     await expect(rowNamed(page, "Fix the nightly backup").locator(".sb-menu")).toHaveAttribute("aria-expanded", "false");
     await expect(rowNamed(page, "Library: Effect Schema books")).toBeVisible();
-    // the server has it
+    const after = before.map(title => title === "Fix the backup cron" ? "Fix the nightly backup" : title);
+    await expect(rows).toHaveText(after);
     await page.reload();
     await waitReady(page);
-    await expect(rowNamed(page, "Fix the nightly backup")).toBeVisible();
+    await expect(rows).toHaveText(after);
   });
 });
 

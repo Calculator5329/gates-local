@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: renaming keeps a chat in place
+
+- Renaming a chat made it look active again. A rename now keeps the time of the last message and the row’s position, including when two chats share a timestamp.
+
 ## 2026-12-25: tell the model when a shell process exceeds its memory limit
 
 - A shell could finish successfully after one of its commands ran out of memory. The tool now checks the scope’s memory counters and reports the kill even when the next command succeeds.

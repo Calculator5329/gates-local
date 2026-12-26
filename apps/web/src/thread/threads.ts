@@ -173,7 +173,11 @@ export function createThreads({ applyServerEvent, call, codeOf, failure, openThr
       if (s.view === "thread" && s.threadId === threadId) applyServerEvent({ view: "new", threadId: null });
       return;
     }
-    applyServerEvent((s) => ({ threads: sortThreads([thread, ...s.threads.filter((t) => t.id !== threadId)]) }));
+    applyServerEvent((s) => {
+      const index = s.threads.findIndex(t => t.id === threadId);
+      if (s.threads[index]?.updatedAt === thread.updatedAt) return { threads: s.threads.with(index, thread) };
+      return { threads: sortThreads([thread, ...s.threads.filter(t => t.id !== threadId)]) };
+    });
   }
 
   function rowPushed({ threadId, thread }: Payload<"threads.changed">, sync: SyncMetadata | undefined): void {

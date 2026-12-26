@@ -230,12 +230,14 @@ describe("threads", () => {
     expect(listed[0]!.createdAt).toBe(a.createdAt);
   });
 
-  it("renames and bumps updatedAt", () => {
+  it("renaming keeps the last activity time and list position", () => {
     const s = store();
     const t = s.createThread({ title: "old" });
+    const newer = s.createThread({ title: "more recent" });
     const renamed = s.renameThread(t.id, "new name");
     expect(renamed).toMatchObject({ id: t.id, title: "new name", createdAt: t.createdAt });
-    expect(renamed.updatedAt).toBeGreaterThan(t.updatedAt);
+    expect(renamed.updatedAt).toBe(t.updatedAt);
+    expect(s.listThreads()).toEqual([newer, renamed]);
     expect(s.getThread(t.id).thread).toEqual(renamed);
   });
 
