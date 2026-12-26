@@ -14,6 +14,7 @@ const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 10, 7, 9, 15);
 
 let dir: string;
+const usageFile = () => join(dir, "usage.sqlite");
 const open: UsageStore[] = [];
 
 beforeEach(() => {
@@ -174,20 +175,19 @@ describe("openUsageStore", () => {
 
   // The owner's history is in that file: only a file that can never be read again is set aside.
   describe("a file that is whole but cannot be used now is left as it was, and usage runs in memory", () => {
-    const file = () => join(dir, "usage.sqlite");
     /** One reply saved in a good file, which `spoil` then puts out of reach. */
     function put(spoil: (file: string) => () => void) {
-      const s = openUsageStore(file(), { now: () => T0 });
+      const s = openUsageStore(usageFile(), { now: () => T0 });
       s.record("old:1", { promptTokens: 9, completionTokens: 1 }, true);
       s.close();
-      const restore = spoil(file());
-      const before = readFileSync(file());
+      const restore = spoil(usageFile());
+      const before = readFileSync(usageFile());
       const lines: string[] = [];
-      const again = openUsageStore(file(), { now: () => T0, log: (l) => lines.push(l), busyTimeoutMs: 20 });
+      const again = openUsageStore(usageFile(), { now: () => T0, log: (l) => lines.push(l), busyTimeoutMs: 20 });
       again.record("new:1", { promptTokens: 3, completionTokens: 1 }, true);
       const models = again.read(0).models;
       again.close();
-      const same = readFileSync(file()).equals(before);
+      const same = readFileSync(usageFile()).equals(before);
       restore();
       return { models, same, lines, aside: readdirSync(dir).filter((n) => n.includes(".bad-")) };
     }

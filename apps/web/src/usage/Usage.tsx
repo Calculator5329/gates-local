@@ -89,6 +89,11 @@ function Track({ l, top }: { l: UsageLine; top: number }) {
   );
 }
 
+const retry = (e: MouseEvent<HTMLButtonElement>) => {
+  e.currentTarget.closest<HTMLElement>(".us-chart")?.focus();
+  void usageData.retry();
+};
+
 export function Usage() {
   const data = useSyncExternalStore(usageData.subscribe, usageData.get, usageData.get);
   const catalog = useStore((s) => (s.catalog === NA ? undefined : s.catalog));
@@ -128,10 +133,6 @@ export function Usage() {
       e.preventDefault();
       setAt(e.key === "Home" ? 0 : n - 1);
     }
-  };
-  const retry = (e: MouseEvent<HTMLButtonElement>) => {
-    e.currentTarget.closest<HTMLElement>(".us-chart")?.focus();
-    void usageData.retry();
   };
   const onPlotMove = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
