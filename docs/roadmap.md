@@ -10,6 +10,7 @@ never shows a whisper stop, start or restart.
 *2026-12-25, a walk of the real window on the test model (each seen at least twice, headless Chromium, da931544; causes read from the code, no fix tried):*
 
 - [ ] Clicking an ordinary web link in a drawn page or an HTML file box turns it blank white and loses what was typed in it (`FORM_STAYS` in `apps/server/src/pages/route.ts` stops form submits, not link clicks).
+      *In progress 2026-12-25:* The frame cancels links away from the page. Browser checks for the panel and file preview await a rerun.
       *Accept:* a browser step types into a drawn page, clicks a web link, and the page and the words are still there.
 - [ ] Reply text, marks that show raw or cut words (`apps/web/src/thread/markdown.tsx`): a `---` line; italic inside bold, `***x***`, and `2**3 or 4**5` read as bold; a pipe in code or an escaped pipe cuts a table cell and its text vanishes; a `|-|-|` table; lists and code inside a quote; a four-tick block split into empty boxes, and `~~~` blocks; `\*star\*`; `~~x~~`, `[ ]`, `#####`, `__x__`; `<br>`, `<sub>`, `&amp;`, titled links and mailto links; a link ending in `(planet)` loses its bracket; a price column ignores right alignment.
       *Accept:* a render case for each form.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: a web link keeps the drawn page open
+
+- Following a web link could blank a drawn page or an HTML file preview and lose what you typed. The frame now cancels navigation away from the page. Links to a section on the same page and the page's own click handlers still work.
+
 ## 2026-12-25: Library reads check what opened
 
 - Replacing a folder with a link between the path check and the read could expose files outside a Library source. Linux now opens each part through the parent folder it holds and checks the opened file. Windows checks the path again after opening it. Native Windows verification is still open.
