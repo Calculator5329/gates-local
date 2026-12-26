@@ -83,7 +83,8 @@ export function createPictureIndex(db: DatabaseSync): PictureIndex & {
   const record = db.prepare(`INSERT OR REPLACE INTO pictures (${COLUMNS}) ${FROM_CARD}`);
   const fill = db.prepare(`INSERT OR IGNORE INTO pictures (${COLUMNS}) ${FROM_CARD}`);
   const unindexed = db.prepare(`SELECT m.id, m.images_json FROM messages m
-    WHERE m.image_job_json IS NOT NULL AND json_extract(m.image_job_json, '$.state') = 'done'
+    WHERE m.image_job_json IS NOT NULL
+      AND json_extract(CASE WHEN json_valid(m.image_job_json) THEN m.image_job_json END, '$.state') = 'done'
       AND NOT EXISTS (SELECT 1 FROM pictures p WHERE p.job_id = m.id)`);
   // why: one statement per filter shape, so each page is an index range, not a scan from the top.
   const lists = new Map<string, { page: StatementSync; count: StatementSync }>();

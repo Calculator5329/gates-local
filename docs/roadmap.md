@@ -199,6 +199,7 @@ never shows a whisper stop, start or restart.
       *Accept:* a store with a damaged image column opens Usage.
       *Already done, checked 2026-12-25:* `replyUsage()` reads no card column any more, only whether one is there; measured on a store with a damaged card. A new line below has the same fault in the Pictures index.
 - [ ] One damaged saved picture card stops the Pictures index, so every earlier picture not yet indexed stays off the Pictures screen (`pictures/table.ts`, `unindexed()` reads the card with no check that it is whole).
+      *In progress 2026-12-25:* Guarded the JSON read and added a saved-store case with both damaged and intact picture cards. Verification pending.
       *Accept:* a store with one damaged card indexes the rest.
 - [ ] <!-- workspace:id=work:9e49540b-3358-529b-ab6d-0b3d97835ff8 --> An old saved queue row with held:true says "you stopped the reply before it" even when the person did not.
       *In progress 2026-12-25:* Saved holds distinguish a restart from Stop. Older disk and browser queues have a neutral label. Restart, queue import and wording tests await the machine.

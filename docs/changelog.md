@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Skip a damaged card when indexing earlier pictures
+
+- One unreadable picture card stopped the entire scan. The index now skips malformed card data so other pictures can appear.
+
 ## 2026-12-25: Find a chat by title words in any order
 
 - Searching for “cron backup” missed “Fix the backup cron”. Search now matches all the words in either order, ignores extra spaces and common accents, and highlights the matches.
