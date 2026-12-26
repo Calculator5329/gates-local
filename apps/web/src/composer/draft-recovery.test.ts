@@ -32,6 +32,20 @@ it.each([1, 2])("format %i recovers the other owed rows and drafts when one row 
   } finally { stop(); }
 });
 
+it("saves words typed while storage opens without needing a later edit", async () => {
+  const f = draftDatabase(), a = await fresh();
+  a.setState({ threadId: "A" });
+  const opening = a.watchDraft("during-read");
+  a.editDraft("typed while opening");
+  const stop = await opening;
+  await drain(f);
+  stop();
+  const b = await fresh();
+  const close = await b.watchDraft("during-read");
+  expect(b.getDraft("A").text).toBe("typed while opening");
+  close();
+});
+
 it("TD-13: reload preserves stranded edited words and sending them reveals the backup", async () => {
   const fixture = draftDatabase(), a = await fresh();
   a.setState({ threadId: "A", view: "thread" });
