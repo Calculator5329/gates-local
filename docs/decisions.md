@@ -1,5 +1,15 @@
 # Decisions
 
+## 2026-12-25 · Which model starts a new chat
+
+**Default, open to the owner.** With nothing in memory after a restart, a saved default comes
+first. Otherwise the server tries the last model the person successfully picked or got a reply
+from. A background load from typing does not count. The server keeps the name in the existing
+model record, separate from permission to unload a model. The usual fit check still applies.
+
+Models marks the saved choice **Default**. With none saved it marks the model a new chat would
+use **New chats**. Removing that automatic choice leaves the default unset.
+
 ## 2026-12-25 · Order in the model picker
 
 **Default, open to the owner.** The selected model stays first. The folder’s most recently

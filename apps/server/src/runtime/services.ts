@@ -125,12 +125,16 @@ export async function createModelServices(options: ModelServicesOptions): Promis
   // why: Ollama is skipped only while it is down and a folder is set; else it is asked as before
   const folderOnly = () => filesSet() && runtime.ollamaUrl() === undefined;
   useOllamaWhen(() => !folderOnly());
+  const holdsOne = () => runtime.baseUrl() !== undefined && runtime.status().holdsOne === true;
+  const record = keptRecord({ dataDir: options.dataDir, mode: () => runtime.mode(), holdsOne, log });
+  const preferred = () => settings.get().defaultModel ?? record.lastUsed();
   const catalog = createModelCatalog(() => runtime.baseUrl(), {
     minIntervalMs: MODELS_REFRESH_MIN_MS,
     folderOnly,
     pick: async (models, baseUrl) => {
       if (!models.some(canChat)) return undefined;
-      const { defaultModel, defaultNumCtx } = settings.get();
+      const defaultModel = preferred();
+      const { defaultNumCtx } = settings.get();
       let fit: (model: string) => Promise<FitReport | undefined> = noFit;
       try {
         fit = await fitEach({ ...options.fit, baseUrl, numCtx: defaultNumCtx });
@@ -139,9 +143,13 @@ export async function createModelServices(options: ModelServicesOptions): Promis
       }
       return pickChatModel({ models, numCtx: defaultNumCtx, fit, ...(defaultModel === undefined ? {} : { defaultModel }) });
     },
-    pickKey: () => `${settings.get().defaultModel ?? ""}|${settings.get().defaultNumCtx}`,
+    pickKey: () => `${preferred() ?? ""}|${settings.get().defaultNumCtx}`,
     log,
   });
+
+  const refreshPick = () => {
+    catalog.refresh({ force: true }).catch((e: unknown) => log(`model refresh failed: ${(e as Error).message}`));
+  };
 
   const whisperPid = cached(() => systemdMainPid("whisper-server.service"), WHISPER_PID_TTL_MS);
   const gpu = createGpuWatcher({
@@ -162,12 +170,11 @@ export async function createModelServices(options: ModelServicesOptions): Promis
     log,
   });
 
-  const holdsOne = () => runtime.baseUrl() !== undefined && runtime.status().holdsOne === true;
   const forgetHoldsOne = answerHoldsOne((baseUrl) => holdsOne() && runtime.baseUrl() === baseUrl);
   const owner = createMemoryOwner({
     ollamaUrl: () => runtime.baseUrl(),
     holdsOne,
-    record: keptRecord({ dataDir: options.dataDir, mode: () => runtime.mode(), holdsOne, log }),
+    record,
     freeOthers: () => settings.get().freeOthers === true,
     listLoaded: (url, signal) => listLoaded(url, undefined, signal),
     replying: () => loader?.replying() ?? [],
@@ -204,6 +211,11 @@ export async function createModelServices(options: ModelServicesOptions): Promis
     }, refused),
     // why: a fit after a load must not reuse a GPU reading from before it
     onLoaded: () => { forgetGpuReadings(); gpu.poke(); },
+    onUsed: model => {
+      const before = preferred();
+      record.used(model);
+      if (preferred() !== before) refreshPick();
+    },
     ...(options.lease ? { lease: options.lease } : {}),
     log,
   });
@@ -242,7 +254,7 @@ export async function createModelServices(options: ModelServicesOptions): Promis
     const listChanged = next.modelFilesFolder !== previous.modelFilesFolder || next.llamaServerPath !== previous.llamaServerPath;
     if (listChanged) runtime.filesChanged();
     if (listChanged || next.defaultModel !== previous.defaultModel || next.defaultNumCtx !== previous.defaultNumCtx) {
-      catalog.refresh({ force: true }).catch((e: unknown) => log(`model refresh failed: ${(e as Error).message}`));
+      refreshPick();
     }
     if (puttingBack || next.runtimeMode === previous.runtimeMode) return;
     const generation = ++requested;

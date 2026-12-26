@@ -76,6 +76,7 @@ export interface ModelLoaderDeps {
   readonly memory?: MemoryOwner;
   readonly lease?: Pick<GpuLease, "run">;
   readonly onLoaded?: () => void;
+  readonly onUsed?: (model: string) => void;
   readonly log?: (line: string) => void;
   readonly faultForTest?: "gate-before-lease" | "gate-let-go-at-send" | "record-without-generation-check" | "fit-from-the-first-reading" | "refusal-names-nothing" | "forget-on-refused-switch";
 }
@@ -251,8 +252,10 @@ export function createModelLoader(deps: ModelLoaderDeps): ModelLoader {
     const owning = async (): Promise<ModelLoad> => {
       try {
         const end = await inGate();
-        if (end.state === "ready" && gen === generation) memory?.settled(want(end.numCtx));
-        else memory?.ended();
+        if (end.state === "ready" && gen === generation) {
+          memory?.settled(want(end.numCtx));
+          if (claims) deps.onUsed?.(model);
+        } else memory?.ended();
         return end;
       } catch (e) {
         memory?.ended();
@@ -442,6 +445,7 @@ export function createModelLoader(deps: ModelLoaderDeps): ModelLoader {
             recordLoaded(tag, numCtx);
             deps.onLoaded?.();
           }
+          if (gen === generation) deps.onUsed?.(model);
         },
         end() {
           if (ended) return;

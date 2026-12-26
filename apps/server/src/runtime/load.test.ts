@@ -767,12 +767,15 @@ describe("chat turn reservation", () => {
     const ps: string[] = ["gemma4:12b"];
     const s = await fakeOllama(ps);
     const pushes: ModelLoad[] = [];
-    const loader = loaderFor(s, pushes);
+    const used: string[] = [];
+    const loader = loaderFor(s, pushes, "fits", { onUsed: model => used.push(model) });
 
     const warm = loader.reserve("gemma4:12b");
     await warm.admit(16384);
+    expect(used).toEqual([]);
     warm.firstToken();
     warm.end();
+    expect(used).toEqual(["gemma4:12b"]);
     expect(pushes).toEqual([]);
 
     const cold = loader.reserve("qwen3.5:9b");
@@ -781,6 +784,7 @@ describe("chat turn reservation", () => {
     expect(pushes).toEqual([{ model: "qwen3.5:9b", numCtx: 16384, state: "loading" }]);
     ps.push("qwen3.5:9b");
     cold.firstToken();
+    expect(used).toEqual(["gemma4:12b", "qwen3.5:9b"]);
     expect(pushes[1]?.state).toBe("ready");
     cold.end();
     expect(loader.inUse("qwen3.5:9b")).toBe(false);

@@ -1,7 +1,7 @@
 // Journey: Models, one screen (the owner 2026-11-20: "do installed and download need to be
 // different screens? I think probably not"). What is installed is on top, the models to download
 // are under it, and a row stays where it is while it downloads and once it is installed.
-import { FAKE_URL } from "./env.ts";
+import { FAKE_URL, appUrl } from "./env.ts";
 import { numberedRoute } from "./numbered-route.ts";
 import { expect, modelRow, openModels, sendMessage, stack, test, waitReady } from "./fixtures.ts";
 
@@ -31,6 +31,44 @@ test("an installed model with a failed update can be retried and stopped without
   await expect(modelRow(page, name)).toHaveAttribute("data-dm", name);
 });
 
+test("after a cold restart two windows agree on the last used model for new chats", async ({ page, open, browser, context }) => {
+  await open();
+  await waitReady(page);
+  await expect(page.locator("#modelBtn")).toContainText("Qwen");
+  await page.locator("#modelBtn").click();
+  await page.locator('#picker .pk-r[data-m="gemma4:12b"]').click();
+  await expect(page.locator("#picker")).toBeHidden();
+  await sendMessage(page, "Hello Gemma");
+  await expect(page.locator(".turn.a").last()).toHaveClass(/\bdone\b/);
+  await openModels(page);
+  const row = modelRow(page, "gemma4:12b");
+  await expect(row).toContainText("In memory");
+  await row.getByTestId("models.row-menu.open").click();
+  await row.getByTestId("models.row-menu.unload").click();
+  await expect(row).not.toContainText("In memory");
+  await page.close();
+  await stack.restart();
+  const state = await (await fetch(`${FAKE_URL}/__fake/state`)).json() as { loaded: unknown[] };
+  expect(state.loaded).toEqual([]);
+
+  const reopened = await context.newPage();
+  const other = await browser.newPage();
+  try {
+    for (const win of [reopened, other]) {
+      await win.goto(appUrl());
+      await waitReady(win);
+      await win.getByTestId("sidebar.top.new-thread").click();
+      await expect(win.locator("#modelBtn")).toContainText("Gemma 4 12B");
+      await openModels(win);
+      await expect(modelRow(win, "gemma4:12b")).toContainText("New chats");
+      await expect(win.locator(".mp-chip", { hasText: "Default" })).toHaveCount(0);
+    }
+  } finally {
+    await other.close();
+    await reopened.close();
+  }
+});
+
 test("Unload frees the model that answered, keeping it installed", async ({ page, open }, info) => {
   await open();
   await waitReady(page);
@@ -57,7 +95,7 @@ test("set a default from the row menu, then download a model into the list", asy
 
   await expect(page.getByRole("tab")).toHaveCount(0);
   await expect(page.locator(".mp-row[data-dm]")).toHaveCount(3);
-  await expect(page.locator('.mp-row[data-dm="qwen3.5:9b"] .mp-l1 .mp-chip')).toHaveText("Default");
+  await expect(page.locator('.mp-row[data-dm="qwen3.5:9b"] .mp-l1 .mp-chip')).toHaveText("New chats");
 
   // another default, from the row menu
   const gemma = page.locator('.mp-row[data-dm="gemma4:12b"]');

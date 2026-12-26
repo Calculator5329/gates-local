@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: new chats remember the model you used
+
+- Restarting with nothing loaded could forget the last choice. Without a saved default, the server now remembers the last successful pick or reply and checks that model against the installed list and available memory. Two fresh windows agree after a restart.
+- Models could label one model Default while new chats used another. The automatic choice now says New chats. Removing it leaves the default unset.
+
 ## 2026-12-25: a steady model name while checking memory
 
 - A long name lost room as soon as its memory estimate arrived. The desktop picker now reserves the space up front. The model’s disk size and Ollama name remain together in Models, in the Size column and the row menu.

@@ -201,7 +201,7 @@ function ModelsList() {
       {removing ? (
         <RemoveDialog
           row={removing.row}
-          next={settingsNA ? undefined : nextDefault(rows, removing.row.name, def)}
+          next={settingsNA ? undefined : nextDefault(rows, removing.row.name, saved)}
           rows={rows}
           onDefaultFailed={(text) => setNote({ removed: removing.row.name, text })}
           onClose={() => {
@@ -229,7 +229,7 @@ function ModelRowView({ r, def, saved, onRemove }: { r: InstalledRow; def: strin
   const chip = isDef ? (
     <span className="mp-chip">
       <Icon id="check" cls="s12" />
-      Default
+      {r.name === saved ? "Default" : "New chats"}
     </span>
   ) : null;
   return (

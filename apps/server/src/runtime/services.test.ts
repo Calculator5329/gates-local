@@ -1303,7 +1303,39 @@ describe("a typed name before its download", () => {
   });
 });
 
+const refreshedPick = async (s: ModelServices) => (await s.catalog.refresh({ force: true })).models.find(m => m.pick)?.name;
+
 describe("the chat model the server picks when none is set", () => {
+  it("remembers the last used model after a restart with empty memory, unless a default takes priority", async () => {
+    const tags = [{ name: "aaa:9b", size: 3_000_000_000 }, { name: "bbb:9b", size: 3_000_000_000 }];
+    const ollama = await fakeOllama(tags, {
+      "POST /api/generate": (b, res) => json(res, 200, { model: (b as { model: string }).model, response: "", done: true }),
+    });
+    servers.push(ollama);
+    const start = async () => {
+      const s = await services(path.join(work, "data"), { appPort: await freePort(), externalBaseUrl: ollama.baseUrl });
+      expect((await s.runtime.ensure()).state).toBe("ready");
+      return s;
+    };
+    const first = await start();
+    expect(await refreshedPick(first)).toBe("aaa:9b");
+    expect(await first.loader.load("bbb:9b", 16384)).toMatchObject({ state: "ready" });
+    expect(await first.loader.load("aaa:9b", 16384, { typed: true })).toMatchObject({ state: "ready" });
+    await first.close({ stopRuntime: true });
+    open.splice(open.indexOf(first), 1);
+
+    const next = await start();
+    expect(next.settings.get().defaultModel).toBeUndefined();
+    expect(await next.loader.residentModels()).toEqual([]);
+    expect(await refreshedPick(next)).toBe("bbb:9b");
+    next.settings.update({ defaultModel: "aaa:9b" });
+    expect(await refreshedPick(next)).toBe("aaa:9b");
+    next.settings.update({ defaultModel: null });
+    expect(await refreshedPick(next)).toBe("bbb:9b");
+    tags.pop();
+    expect(await refreshedPick(next)).toBe("aaa:9b");
+  });
+
   it("is judged at the default window: one that fits only at a smaller window is passed over for one that fits at the default", async () => {
     const ollama = await fakeOllama([{ name: "aaa:9b", size: 6_600_000_000 }, { name: "bbb:9b", size: 3_000_000_000 }]);
     servers.push(ollama);

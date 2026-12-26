@@ -1,4 +1,4 @@
-import { modelChoice } from "./pick.ts";
+import { newChatModel } from "./models.ts";
 import { type ActionResult, removeModel, updateSettings } from "../lib/session/index.ts";
 import { NA, type State, getState, setState } from "../lib/store/store.ts";
 
@@ -10,8 +10,8 @@ export function savedDefault(s: State): string | undefined {
 export function cardDefault(s: State): string | undefined {
   const saved = savedDefault(s);
   if (saved !== undefined) return saved;
-  const newChat = modelChoice(s.models, s.model, undefined);
-  return newChat.kind === "keep" ? s.model : newChat.kind === "set" ? newChat.model : undefined;
+  const next = newChatModel(s);
+  return "model" in next ? next.model : s.model;
 }
 
 export function makeDefault(name: string): Promise<ActionResult> {

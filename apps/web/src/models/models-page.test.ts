@@ -91,7 +91,7 @@ const tab = (shiftKey = false) => {
 async function mount(over: Partial<import("../lib/store/store.ts").State> = {}) {
   store.setState({
     conn: { kind: "open" }, view: "settings", section: "models", addPage: false, memory: undefined, catalog: CATALOG as never,
-    models: [installed("alpha:1b"), installed("beta:2b"), installed("gamma:3b")] as never, model: "alpha:1b",
+    models: [installed("alpha:1b"), installed("beta:2b"), installed("gamma:3b")] as never, model: "alpha:1b", chosen: undefined,
     settings: { defaultModel: "alpha:1b" } as never, fitTable: undefined, pulls: {}, speeds: undefined, measures: undefined, measuring: {}, unavailable: {}, runtime: undefined,
     ...over,
   });
@@ -317,6 +317,29 @@ it("only the saved default's own row menu lacks Use as default, not a default no
   await mount({ settings: {} as never, model: "alpha:1b" });
   expect(byClass("mp-chip", rowOf("alpha:1b")), "the card names the model new chats start on").toHaveLength(1);
   expect(hasUseAsDefault(await openMenu("alpha:1b"))).toBe(true);
+});
+
+it("without a saved default, the marker follows New chat even from a different open chat", async () => {
+  await mount({ settings: {} as never, chosen: "beta:2b", models: [
+    { ...installed("alpha:1b"), pick: { numCtx: 8192 } }, installed("beta:2b"),
+  ] as never });
+  expect(rowOf("beta:2b").textContent).toContain("New chats");
+  expect(rowOf("alpha:1b").textContent).not.toContain("Default");
+  await change({ memory: { resident: { kind: "chat", model: "alpha:1b" } } });
+  expect(rowOf("alpha:1b").textContent).toContain("New chats");
+  expect(rowOf("beta:2b").textContent).not.toContain("New chats");
+});
+
+it("removing the automatic pick leaves the default unset", async () => {
+  await mount({ settings: {} as never });
+  const dialog = await openRemove("alpha:1b");
+  expect(dialog!.textContent).not.toContain("becomes the default");
+  const save = vi.fn(async () => null);
+  calls.update.fn = save;
+  await fire(byTestId("models.remove.confirm", dialog!), "onClick");
+  await settle();
+  expect(calls.remove.count).toBe(1);
+  expect(save).not.toHaveBeenCalled();
 });
 
 it("the remove dialog names the model that becomes the default, or says new chats wait when none can", async () => {

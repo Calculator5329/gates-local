@@ -15,7 +15,7 @@ const OwnModel = S.Struct({
 });
 type OwnModel = typeof OwnModel.Type;
 // why: one entry the app cannot decode makes the whole file unreadable, so it is moved aside
-const decodeFile = S.decodeUnknownSync(S.Struct({ models: S.Array(OwnModel) }));
+const decodeFile = S.decodeUnknownSync(S.Struct({ models: S.Array(OwnModel), lastUsed: S.optional(S.Unknown) }));
 
 // why: renameSync replaces an existing file, so an earlier file kept aside takes a free name
 function freeName(base: string): string {
@@ -33,12 +33,12 @@ export interface KeptRecordOptions {
 }
 
 // why: undefined is a file there that could be neither read nor moved aside, so nothing is written
-function readKept(file: string, mode: string, at: number, log: (line: string) => void): OwnModel[] | undefined {
-  let raw: readonly OwnModel[];
+function readKept(file: string, mode: string, at: number, log: (line: string) => void): { models: OwnModel[]; lastUsed?: string } | undefined {
+  let raw: ReturnType<typeof decodeFile>;
   try {
-    raw = decodeFile(JSON.parse(readFileSync(file, "utf8"))).models;
+    raw = decodeFile(JSON.parse(readFileSync(file, "utf8")));
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { models: [] };
     // why: a file the app cannot read may not be its own, so it is kept beside the new one
     const aside = freeName(`${file}.unreadable-${at}`);
     try {
@@ -48,24 +48,25 @@ function readKept(file: string, mode: string, at: number, log: (line: string) =>
       return undefined;
     }
     log(`${OWN_MODELS_FILE} unreadable, so no model is the app's from the last run; moved to ${path.basename(aside)}: ${(e as Error).message}`);
-    return [];
+    return { models: [] };
   }
   const kept: OwnModel[] = [];
-  for (const model of raw) {
+  for (const model of raw.models) {
     // decision: docs/decisions.md "Other programs' memory is freed only with a click"
     if (model.carried !== true && model.mode === mode) kept.push(model);
   }
-  return kept;
+  return { models: kept, ...(typeof raw.lastUsed === "string" ? { lastUsed: raw.lastUsed } : {}) };
 }
 
-export function keptRecord(options: KeptRecordOptions): LoadedRecord {
+export function keptRecord(options: KeptRecordOptions): LoadedRecord & { lastUsed(): string | undefined; used(model: string): void } {
   const log = options.log ?? (() => undefined);
   const now = options.now ?? Date.now;
   const file = path.join(options.dataDir, OWN_MODELS_FILE);
   const record = createLoadedRecord(options.holdsOne);
   const since = new Map<string, { readonly at: number; readonly mode: string; readonly carried?: true }>();
   const read = readKept(file, options.mode(), now(), log);
-  const carried = read ?? [];
+  const carried = read?.models ?? [];
+  let lastUsed = read?.lastUsed;
   for (const m of carried) since.set(canonicalTag(m.tag), { at: m.at, mode: m.mode, carried: true });
   record.restore({ listed: [], ours: carried.map((m) => [canonicalTag(m.tag), m.numCtx] as const) });
 
@@ -78,7 +79,7 @@ export function keptRecord(options: KeptRecordOptions): LoadedRecord {
       if (numCtx === undefined || when === undefined) return [];
       return [{ tag, numCtx, ...when }];
     });
-    const text = `${JSON.stringify({ models }, null, 2)}\n`;
+    const text = `${JSON.stringify({ models, lastUsed }, null, 2)}\n`;
     if (text === said) return;
     try {
       mkdirSync(options.dataDir, { recursive: true });
@@ -97,6 +98,12 @@ export function keptRecord(options: KeptRecordOptions): LoadedRecord {
   save();
 
   return {
+    lastUsed: () => lastUsed,
+    used(model) {
+      if (lastUsed === model) return;
+      lastUsed = model;
+      save();
+    },
     listed: () => record.listed(),
     ours: () => record.ours(),
     oursAt: (model) => record.oursAt(model),
