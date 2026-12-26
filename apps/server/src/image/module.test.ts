@@ -591,6 +591,11 @@ describe("image lifecycle (injected fake Comfy HTTP/WebSocket and Ollama)", () =
       expect(said).not.toMatch(/close/i);
       expect(f.module.current().detail, "the long form stays in the status").toContain("GPU memory by process: ollama; whisper");
     });
+    it("with no model-specific count, another runner's memory never goes against the chat model", async () => {
+      const { said } = await refuse({ readGpu: async () => ({ freeBytes: 3.5 * gib, holders: "ollama", tenants: [
+        { ...chat(9 * gib), pid: 9 }, chat(1 * gib)] }) }, undefined, ["app-chat"]);
+      expect(said).toBe("The image needs 9.0 GiB and 3.5 GiB is free; this app's chat model app-chat is still loaded, try again in a moment.");
+    });
     it("another app holding the most: names it and says to close it", async () => {
       const { said } = await refuse({ readGpu: async () => ({ freeBytes: 3.5 * gib, holders: "media-vault", tenants: [
         { pid: 8, label: "ollama", role: "ollama", usedBytes: 1 * gib }, { pid: 9, label: "media-vault vision runtime", role: "occupant", usedBytes: 6 * gib }] }) });
@@ -746,8 +751,8 @@ describe("image lifecycle (injected fake Comfy HTTP/WebSocket and Ollama)", () =
      * `turns` chat turns of this app run on it, then an image needs its memory; with `open` one more
      * turn is still replying on it when the image asks.
      */
-    async function warmModel(turns: number, open = false, holdsOne = true) {
-      const fake = await startFakeOllama({ scenario: "threads", options: { firstTokenDelayMs: 0, tokenDelayMs: 0 } });
+    async function warmModel(turns: number, open = false, holdsOne = true, otherRunner = false) {
+      const fake = await startFakeOllama({ scenario: "threads", options: { firstTokenDelayMs: 0, tokenDelayMs: 0, vramCapBytes: otherRunner ? 2 * gib : 0 } });
       instances.push({ close: () => fake.close() });
       const MODEL = "qwen3.5:9b";
       // Resident before the app's first read: another load put it there.
@@ -766,10 +771,11 @@ describe("image lifecycle (injected fake Comfy HTTP/WebSocket and Ollama)", () =
       expect(loader.appLoadedModels(), "warm: the loader never loaded it").toEqual([]);
       const running = open ? loader.reserve(MODEL) : undefined;
       await running?.admit(16384);
+      const runners = otherRunner ? [chat(2.5 * gib), { ...chat(9 * gib), pid: 9 }] : [chat(7 * gib)];
       const resident = () => fake.state().loaded.length > 0;
       const f = await fixture({ requiredBytes: undefined, replying: () => loader.replying(), holdsOne,
         onModelUnloaded: (model) => loader.unloaded(model),
-        readGpu: async () => ({ freeBytes: resident() ? size.bytes - gib : size.bytes + 6 * gib, holders: "ollama", tenants: resident() ? [chat(7 * gib)] : [] }) }, fake.url);
+        readGpu: async () => ({ freeBytes: resident() ? size.bytes - gib : size.bytes + 6 * gib, holders: "ollama", tenants: resident() ? runners : [] }) }, fake.url);
       f.files({ flux: true });
       const { jobId } = await f.module.generate({ prompt: "a tree" }); await f.module.wait(jobId);
       running?.end();
@@ -794,6 +800,11 @@ describe("image lifecycle (injected fake Comfy HTTP/WebSocket and Ollama)", () =
       expect(f.events.at(-1)?.message).toContain("a chat model this app did not load holds 7.0 GiB");
       expect(f.ollamaPosts, "nothing unloaded").toEqual([]);
       expect(fake.state().loaded.map((l) => l.name)).toEqual([MODEL]);
+    });
+    it("with two runners a refusal uses the replying model's own /api/ps bytes, never a larger runner's", async () => {
+      const { f, MODEL } = await warmModel(0, true, false, true);
+      expect(f.events.at(-1)?.message).toContain(`this app's chat model ${MODEL} still holds 2.0 GiB`);
+      expect(f.ollamaPosts).toEqual([]);
     });
     it("a reply still running on the warm model: never asked to leave, and the refusal names it", async () => {
       const { f, fake, MODEL } = await warmModel(0, true);

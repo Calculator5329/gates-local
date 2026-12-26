@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: reporting the right chat model’s GPU memory
+
+- When several Ollama processes were running, a picture that could not fit could blame the chat model for the largest process’s memory. The notice now uses Ollama’s own figure for the named models and leaves out the amount if it is unknown.
+
 ## 2026-12-25: Stop while a picture holds the GPU
 
 - The previous test shut down the whole app to cancel a waiting reply. The new check presses Stop through the reply handler and sees the reply end as cancelled, without a chat request or any interruption to the picture.

@@ -178,7 +178,7 @@ export const waitedLong = (min: number) => `The picture waited ${min} minutes fo
 
 export interface GpuHolder { pid: number; usedBytes?: number; label?: string; role?: string; system?: true; unnamed?: true }
 
-export function fitSentence(needBytes: number, freeBytes: number, holders: readonly GpuHolder[], ours: readonly string[] | undefined, smaller?: string): string {
+export function fitSentence(needBytes: number, freeBytes: number, holders: readonly GpuHolder[], ours: readonly string[] | undefined, smaller?: string, stayedBytes?: number): string {
   const base = `The image needs ${gib(needBytes)} and ${gib(freeBytes)} is free`;
   const out = smaller === undefined ? "" : `; ${smaller} would fit`;
   const top = holders.filter((h) => (h.usedBytes ?? 0) > 0 && h.system !== true && h.unnamed !== true && h.role !== "whisper").toSorted((a, b) => (b.usedBytes ?? 0) - (a.usedBytes ?? 0))[0];
@@ -186,7 +186,13 @@ export function fitSentence(needBytes: number, freeBytes: number, holders: reado
   const held = gib(top.usedBytes ?? 0);
   if (top.role === "ollama") {
     if (ours === undefined) return `${base}; Ollama holds ${held}${out}.`;
-    if (ours.length > 0) return `${base}; this app's chat model${ours.length === 1 ? ` ${ours[0]} still holds` : `s ${ours.join(", ")} still hold`} ${held}, try again in a moment${out}.`;
+    if (ours.length > 0) {
+      const several = holders.some(h => h.role === "ollama" && h.pid !== top.pid);
+      const bytes = several ? stayedBytes : top.usedBytes;
+      const who = ours.length === 1 ? `model ${ours[0]}` : `models ${ours.join(", ")}`;
+      const what = bytes ? `still hold${ours.length === 1 ? "s" : ""} ${gib(bytes)}` : `${ours.length === 1 ? "is" : "are"} still loaded`;
+      return `${base}; this app's chat ${who} ${what}, try again in a moment${out}.`;
+    }
     return `${base}; a chat model this app did not load holds ${held}, stop it${out}.`;
   }
   return `${base}; ${top.label ?? `process ${top.pid}`} holds ${held}, close it${out}.`;
@@ -356,7 +362,7 @@ export function createImageModule(deps: ImageDeps): ImageModule {
       if (imageFitVerdict({ estimateBytes: estimate, freeBytes: gpu.freeBytes, creditedBytes: 0 }).verdict === "fits") return fits();
       const others = (gpu.tenants ?? []).filter((tenant) => !(owned !== undefined && tenant.pid === owned.pid));
       const smaller = smallerFit(knownFiles(), { group: setup.preset.group, bytes: estimate }, gpu.freeBytes, { room: lastRoom, ram: lastRam }, extras());
-      const said = fitSentence(estimate, gpu.freeBytes, others, handoff === undefined ? [] : handoff.stayed, smaller);
+      const said = fitSentence(estimate, gpu.freeBytes, others, handoff === undefined ? [] : handoff.stayed, smaller, handoff?.stayedBytes);
       throw imageFitError(estimate, gpu.freeBytes, gpu.holders, handoff?.engine === "busy" ? `${said} ${ENGINE_BUSY_NOTE}` : said);
     };
     const memory = deps.memory;

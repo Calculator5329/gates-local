@@ -83,31 +83,24 @@ message naming the file; the picker can download a built-in setup's files,
 each checked against its SHA-256 in `setups/files.json`. The **memory figures
 are caps, not measurements**: 8 GiB for Klein, 6 GiB for Z-Image int8, 4 GiB
 for compact and MOSS, the owner's tier thresholds. None is a measured peak;
-the coordinator must measure a setup before treating its fit as proven. When ComfyUI answers
-healthy, fit credits memory it already holds: remaining need is
-`max(0, estimate - comfyResident)`. For the local unit with a known
-MainPID, resident bytes are the sum of compute entries matching that PID
-from `fit/gpu.ts`; otherwise they come from `/system_stats`
-`devices[0].torch_vram_total`. A cold healthy ComfyUI gets no credit. When
-the remaining need fits, no chat model is unloaded. Otherwise fit unloads
-only app-owned chat models, and the job's running event carries
-`phase: "freeing"` while it does. Ollama answers the unload before its
-runner has handed the memory back, so fit then reads the GPU every
-`SWAP_POLL_MS` (250 ms) until free memory covers the need or `SWAP_WAIT_MS`
-(20 s) pass; a cancel ends the wait at once. It remeasures again after
-ComfyUI startup. A refusal's card shows one sentence from `fitSentence`:
-the need, the free memory and the largest holder other than ComfyUI. When
-that holder is Ollama and Ollama's `/api/ps` still lists chat models of this
-app's after the unload and the wait, it names them and says to try again,
-never to close another app; a model that is gone from the list is not named.
-When a listed setup and size with a lower need would fit (`smallerFit`, the
-picker's own list for this card), the sentence names it once: one of the same
-look first, then a general one, never another style's; when none would, it
-says nothing about size. The status detail
-and the log keep the long form: remaining need, free memory, shortfall,
-credited resident memory and occupants in GiB with one decimal; error fields
-retain raw bytes. A chat model that was already resident when a chat of this
-app used it is not app-owned (`runtime/load.ts`) and is never unloaded.
+the coordinator must measure a setup before treating its fit as proven.
+
+Before another setup loads, the memory owner asks idle chat models to leave
+according to the app's unload setting. It leaves a running reply alone.
+The job reports `phase: "freeing"` while it waits. Ollama can answer an
+unload before its runner leaves, so the owner checks `/api/ps` again and
+waits for the free-memory reading to settle. When the engine still holds
+the requested setup it can reuse it. Otherwise the fit check compares the
+whole estimate with free GPU memory. It adds no credit for resident weights.
+
+A refusal names the need, the free memory and the largest eligible holder.
+If Ollama has several runners, the names of this app's remaining models
+and their combined GPU bytes come from the same `/api/ps` reading. If that
+count is missing, the sentence gives just the names. The larger process's
+memory could belong to a different model. The status and log keep the full
+process reading. When a smaller listed setup fits, `smallerFit` tries the
+same look first, then a general one.
+
 Other programs can allocate between a measurement and submission; this app-local lease
 cannot prevent that race.
 

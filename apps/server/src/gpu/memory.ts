@@ -22,6 +22,7 @@ export interface MemoryEngine {
 export interface Handoff {
   readonly left: readonly string[];
   readonly stayed: readonly string[] | undefined;
+  readonly stayedBytes?: number;
   readonly engine: EngineLeave | "kept" | "idle" | "foreign";
   readonly held: readonly OtherHolder[];
 }
@@ -189,7 +190,7 @@ export function createMemoryOwner(deps: MemoryOwnerDeps): MemoryOwner {
     return await deps.readFree?.(signal);
   };
 
-  type ChatLeft = { left: string[]; stayed: string[] | undefined; held: OtherHolder[]; target?: number };
+  type ChatLeft = { left: string[]; stayed: string[] | undefined; stayedBytes?: number; held: OtherHolder[]; target?: number };
   const chatLeaves = async (want: Want | undefined, signal: AbortSignal, mayAsk: (m: LoadedModel) => boolean, onLeave?: (on: boolean) => void): Promise<ChatLeft> => {
     const baseUrl = deps.ollamaUrl();
     if (baseUrl === undefined) return { left: [], stayed: [], held: [] };
@@ -208,7 +209,12 @@ export function createMemoryOwner(deps: MemoryOwnerDeps): MemoryOwner {
     const idle = listed.filter((m) => !kept(m) && !replying.has(canonicalTag(m.name)));
     const asked = idle.filter(mayAsk).map((m) => m.name);
     const held = idle.filter((m) => !mayAsk(m)).map((m): OtherHolder => ({ kind: "model", name: m.name, bytes: m.sizeVramBytes }));
-    if (asked.length === 0) return { left: [], stayed: busy, held };
+    const remaining = (names: string[]) => {
+      const tags = new Set(names.map(canonicalTag));
+      const rows = listed.filter(m => tags.has(canonicalTag(m.name)));
+      return { stayed: rows.map(m => m.name), stayedBytes: rows.reduce((sum, m) => sum + m.sizeVramBytes, 0) };
+    };
+    if (asked.length === 0) return { left: [], ...remaining(busy), held };
     onLeave?.(true);
     const before = oneChat(want) ? await freeNow(signal) : undefined;
     const askedBytes = listed.filter((m) => asked.includes(m.name)).reduce((sum, m) => sum + m.sizeVramBytes, 0);
@@ -219,8 +225,8 @@ export function createMemoryOwner(deps: MemoryOwnerDeps): MemoryOwner {
     let still = new Set(asked.map(canonicalTag));
     for (;;) {
       try {
-        const after = await deps.listLoaded(baseUrl, signal);
-        const here = new Set(after.map((m) => canonicalTag(m.name)));
+        listed = await deps.listLoaded(baseUrl, signal);
+        const here = new Set(listed.map((m) => canonicalTag(m.name)));
         still = new Set([...still].filter((tag) => here.has(tag)));
       } catch (e) {
         signal.throwIfAborted();
@@ -232,7 +238,7 @@ export function createMemoryOwner(deps: MemoryOwnerDeps): MemoryOwner {
     const left = asked.filter((m) => !still.has(canonicalTag(m)));
     const url = deps.ollamaUrl();
     if (url === undefined || url === baseUrl) for (const model of left) deps.onUnloaded?.(model);
-    return { left, stayed: [...busy, ...asked.filter((m) => still.has(canonicalTag(m)))], held, ...target };
+    return { left, ...remaining([...busy, ...asked.filter((m) => still.has(canonicalTag(m)))]), held, ...target };
   };
 
   const askEngine = async (engine: MemoryEngine, signal: AbortSignal): Promise<EngineLeave> => {
@@ -333,7 +339,7 @@ export function createMemoryOwner(deps: MemoryOwnerDeps): MemoryOwner {
         tell(false);
         handoff = { to: thing(want), stage: "measuring" };
         changed();
-        return { left: chat.left, stayed: chat.stayed, engine, held: held === undefined ? chat.held : [...chat.held, held] };
+        return { left: chat.left, stayed: chat.stayed, ...chat.stayedBytes === undefined ? {} : { stayedBytes: chat.stayedBytes }, engine, held: held === undefined ? chat.held : [...chat.held, held] };
       } catch (e) {
         tell(false);
         handoff = undefined;
