@@ -236,6 +236,9 @@ const remove = (dir: string) => rmSync(dir, { recursive: true, force: true });
 // why: a tar is its files plus a header and padding each, so twice the pinned size bounds it
 const tarOf = (a: Artifact, data: Buffer) => readTarGz(data, 1, a.pin.unpacked * 2 + 64e6);
 
+// why: only a name this list knows, at any version, is surely a package of the app's own
+const ofPackage = (at: string, names: readonly string[]) => names.some(name => path.basename(at).startsWith(`${name}-`) && /^\d/.test(path.basename(at).slice(name.length + 1)));
+
 export function openStore(deps: StoreDeps) {
   const { root, pins } = deps;
   const all = artifactsOf(pins);
@@ -270,8 +273,6 @@ export function openStore(deps: StoreDeps) {
   function sweep() {
     if (recordFault === "unreadable") return;
     const kept = [...items].map(([key, item]) => dirAt(key, item.version));
-    // why: only a name this list knows, at any version, is surely a package of the app's own
-    const ofPackage = (at: string, names: readonly string[]) => names.some(name => path.basename(at).startsWith(`${name}-`) && /^\d/.test(path.basename(at).slice(name.length + 1)));
     const wheels = pins.wheels.map(w => w.name);
     const known = [
       ...inside(path.join(root, "runtimes")).filter(at => ofPackage(at, ["python", "node"])),

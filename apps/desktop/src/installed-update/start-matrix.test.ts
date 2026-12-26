@@ -126,6 +126,8 @@ describe.each([
   });
 });
 
+const asItIs = (w: World) => decideLaunch(launchFacts(w.approval.copy, [w.program, AS_IT_IS_FLAG], {})).kind;
+
 describe("the guards these rules rest on", () => {
   rule("a start beside an update that is not finished never opens the app as usual", { without: "installed-start-skips-the-look", fails: /the app started as usual beside an update that was not finished/ }, async () => {
     // Cut off between the store going aside and the old one coming back: the data folder has no store, and a server started here would make an empty one.
@@ -137,7 +139,6 @@ describe("the guards these rules rest on", () => {
   });
 
   rule("a halted update's page starts the app as it is only while the update has moved nothing", { without: "as-it-is-from-any-step", fails: /the app would start with its chats set aside/ }, async () => {
-    const asItIs = (w: World) => decideLaunch(launchFacts(w.approval.copy, [w.program, AS_IT_IS_FLAG], {})).kind;
     const w = new World({ newAcks: false });
     expect(await update(w, "B2a.after")).toEqual({ outcome: "crashed", point: "B2a.after" });
     expect(existsSync(w.live)).toBe(false);

@@ -148,10 +148,10 @@ describe("the installed module's checks", () => {
   it("says whether there is a new version before it reads the chat model list", async () => {
     const feed = memoryFeed();
     feed.serve(signedList("1.3.0", ["win32"], key.privateKey));
-    let answer = () => undefined as void;
+    let answer!: () => void;
     const listed = new Promise<void>((resolve) => { answer = resolve; });
-    const refresh = vi.fn(() => listed);
-    const module = createInstalledUpdateModule({ ...offline(), version: "1.2.3", platform: "linux", arch: "x64", feed: feedWith([key.publicKey]), get: feed.get, models: { loadStored: () => undefined, refresh } });
+    const refresh = vi.fn(async () => { await listed; return { kind: "missing" } as const; });
+    const module = createInstalledUpdateModule({ ...offline(), version: "1.2.3", platform: "linux", arch: "x64", feed: feedWith([key.publicKey]), get: feed.get, models: { loadStored: () => ({ kind: "missing" }), refresh } });
     let said: UpdateCheck | undefined;
     void module.check().then((check) => { said = check; });
     await eventually(() => expect(refresh).toHaveBeenCalledOnce());

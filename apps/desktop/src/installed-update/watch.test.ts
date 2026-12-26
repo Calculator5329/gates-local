@@ -213,9 +213,10 @@ describe("an error while writing a failure ending is a crash, never a stop", () 
   });
 });
 
+const inTheWay = (file: string) => { mkdirSync(file); writeFileSync(path.join(file, "kept.txt"), "the person's"); };
+const kept = (file: string) => readFileSync(path.join(file, "kept.txt"), "utf8") === "the person's";
+
 describe("a folder where the update keeps a file of its own", () => {
-  const inTheWay = (file: string) => { mkdirSync(file); writeFileSync(path.join(file, "kept.txt"), "the person's"); };
-  const kept = (file: string) => readFileSync(path.join(file, "kept.txt"), "utf8") === "the person's";
   const cases = [
     ["the staged copy", (w: World) => w.paths.incoming],
     ["the kept old program", (w: World) => w.paths.previous],

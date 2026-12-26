@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25: restart confirmation and installed updates
+
+- Settings asked to restart in a browser dialog. It now uses the same confirmation as the sidebar. A refused restart keeps the previous update note, and opening Settings or Usage closes a covered prompt.
+- An unreadable update record could stop startup without a window. The app names the file. If an update stopped before replacing anything, the old copy can still open. A cleanup record left by a moved data folder is set aside before the next update.
+- Failed update downloads blamed the network even when the release file was missing or the local folder refused a write. Each now has its own message. A slow chat model list no longer holds up the update result.
+
 ## 2026-12-25: model download progress survives a crash
 
 - After a crash, a partly downloaded model showed zero bytes. The app now saves the first progress it sees and updates it at five-second intervals while bytes arrive.

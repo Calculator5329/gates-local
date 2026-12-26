@@ -191,12 +191,13 @@ it("Go that finds the approval moved on installs nothing, and the ask opens agai
   expect(props(go())["disabled"]).toBe(true);
 });
 
+const title = () => ask()?.childNodes.find((c): c is FakeElement => c instanceof FakeElement && c.tagName === "B");
+
 it("says what changed: the version it updates to, that work only went, and nothing when nothing on it changed", async () => {
   const region = find((el) => el.getAttribute("role") === "status");
   expect(region, "a screen reader hears a region only when it was there before its words").not.toBeNull();
   await click(button());
   const check = OFFERED.lastCheck as Extract<NonNullable<UpdateStatus["lastCheck"]>, { state: "available" }>;
-  const title = () => ask()?.childNodes.find((c): c is FakeElement => c instanceof FakeElement && c.tagName === "B");
   await push({ ...OFFERED, approval: "approval-2" });
   expect([changedNote(), props(go())["disabled"]]).toEqual(["", false]);
   await push({ ...OFFERED, approval: "approval-3", lastCheck: { ...check, target: "aaa1111" } });
@@ -220,7 +221,7 @@ it("the ask closes when Settings or Usage covers it, so Escape reaches what is o
     expect(stopPropagation).not.toHaveBeenCalled();
     await act(async () => { store.setState({ view: "thread", panel: null }); });
   }
-  let answer = (_: string | null) => undefined as void;
+  let answer!: (message: string | null) => void;
   h.readUpdateStatus.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
   await click(button());
   await act(async () => { store.setState({ view: "settings" }); answer(null); });

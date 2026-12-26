@@ -25,7 +25,7 @@ function probeWrite(dir: string): void {
   unlinkSync(file);
 }
 
-// external: AppImage's runtime sets APPDIR to the folder it opened the file in; a child inherits both.
+// external: the Linux AppImage runtime sets APPDIR. A child process inherits it.
 function runsInside(appDir: string | undefined, execPath: string | undefined): boolean {
   if (brokenForTest("any-appimage-is-ours")) return true;
   if (!appDir || execPath === undefined) return false;

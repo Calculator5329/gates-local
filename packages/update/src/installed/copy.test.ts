@@ -41,13 +41,14 @@ describe("the test-build gate", () => {
   });
 });
 
+const failed = (why: Extract<Fetch, { state: "failed" }>["why"]) => downloadLines("1.3.0", { state: "failed", why, folder: "/d/updates/1.3.0" });
+
 describe("the download's words", () => {
   const PROGRAM = "/apps/Gates-Local-1.2.3-x86_64.AppImage";
   it("says each state in Settings' words", () => {
     expect(downloadLines("1.3.0", { state: "downloading", received: 12_345_678, total: 98_765_432 })).toEqual(["Downloading version 1.3.0 (12 of 99 MB). You can keep chatting."]);
     expect(downloadLines("1.3.0", { state: "downloading", received: 1_250_000, total: 4_000_000 })).toEqual(["Downloading version 1.3.0 (1.2 of 4.0 MB). You can keep chatting."]);
     expect(downloadLines("1.3.0", { state: "bad" })).toEqual(["The download of version 1.3.0 did not match the signed release list, so it was deleted."]);
-    const failed = (why: Extract<Fetch, { state: "failed" }>["why"]) => downloadLines("1.3.0", { state: "failed", why, folder: "/d/updates/1.3.0" });
     expect(failed("network")).toEqual(["Could not download version 1.3.0. Check your connection."]);
     expect(failed("missing")).toEqual(["The release page does not have the file for version 1.3.0 yet."]);
     expect(failed("write")).toEqual(["Could not save version 1.3.0 in /d/updates/1.3.0. Check that Gates Local can write there."]);

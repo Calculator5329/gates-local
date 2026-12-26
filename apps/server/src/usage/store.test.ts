@@ -17,6 +17,23 @@ let dir: string;
 const usageFile = () => join(dir, "usage.sqlite");
 const open: UsageStore[] = [];
 
+/** One reply saved in a good file, which `spoil` then puts out of reach. */
+function put(spoil: (file: string) => () => void) {
+  const s = openUsageStore(usageFile(), { now: () => T0 });
+  s.record("old:1", { promptTokens: 9, completionTokens: 1 }, true);
+  s.close();
+  const restore = spoil(usageFile());
+  const before = readFileSync(usageFile());
+  const lines: string[] = [];
+  const again = openUsageStore(usageFile(), { now: () => T0, log: (l) => lines.push(l), busyTimeoutMs: 20 });
+  again.record("new:1", { promptTokens: 3, completionTokens: 1 }, true);
+  const models = again.read(0).models;
+  again.close();
+  const same = readFileSync(usageFile()).equals(before);
+  restore();
+  return { models, same, lines, aside: readdirSync(dir).filter((n) => n.includes(".bad-")) };
+}
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "gates-usage-"));
 });
@@ -175,22 +192,6 @@ describe("openUsageStore", () => {
 
   // The owner's history is in that file: only a file that can never be read again is set aside.
   describe("a file that is whole but cannot be used now is left as it was, and usage runs in memory", () => {
-    /** One reply saved in a good file, which `spoil` then puts out of reach. */
-    function put(spoil: (file: string) => () => void) {
-      const s = openUsageStore(usageFile(), { now: () => T0 });
-      s.record("old:1", { promptTokens: 9, completionTokens: 1 }, true);
-      s.close();
-      const restore = spoil(usageFile());
-      const before = readFileSync(usageFile());
-      const lines: string[] = [];
-      const again = openUsageStore(usageFile(), { now: () => T0, log: (l) => lines.push(l), busyTimeoutMs: 20 });
-      again.record("new:1", { promptTokens: 3, completionTokens: 1 }, true);
-      const models = again.read(0).models;
-      again.close();
-      const same = readFileSync(usageFile()).equals(before);
-      restore();
-      return { models, same, lines, aside: readdirSync(dir).filter((n) => n.includes(".bad-")) };
-    }
     const left = { models: ["new:1"], same: true, lines: [expect.stringMatching(/^usage: .*left as it is.*in memory/)], aside: [] };
 
     it("written by a newer version", () => {

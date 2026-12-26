@@ -219,7 +219,7 @@ describe("the Packages switches", () => {
     const both = { ...wheel("both", "aye"), shelves: ["aye", "bee"] };
     writeFileSync(pinsFile, JSON.stringify({ ...pins, wheels: [...pins.wheels, both] }));
     const asked: string[] = [];
-    let open = () => {};
+    let open!: () => void;
     const gate = new Promise<void>(resolve => { open = resolve; });
     let checks = 0;
     // why: Bee has listed what it lacks and waits here until Aye has installed the shared files
@@ -252,8 +252,8 @@ describe("the Packages switches", () => {
 
   it("files that go missing during a shelf's download end it as Failed, not Off", async () => {
     const { base, pins, fetchFake, service } = fixture();
-    let open = () => {};
-    let reached = () => {};
+    let open!: () => void;
+    let reached!: () => void;
     const gate = new Promise<void>(resolve => { open = resolve; });
     const atWheel = new Promise<void>(resolve => { reached = resolve; });
     const packages = service(async (input, init) => {
