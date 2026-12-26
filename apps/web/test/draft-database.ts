@@ -18,6 +18,8 @@ export function draftDatabase() {
     transaction(_store: string, mode?: string) {
       const transaction = new EventTarget();
       const changes: { key: string; value: unknown }[] = [];
+      let reading = 0;
+      let aborted = false;
       const commit = vi.fn();
       const result = Object.assign(transaction, {
         error: null,
@@ -25,9 +27,12 @@ export function draftDatabase() {
         objectStore: () => ({
           get(key: unknown) {
             reads.push({ key, mode });
+            reading++;
             const request = Object.assign(new EventTarget(), { result: undefined as unknown });
             // oxlint-disable-next-line gates/timer-needs-reason -- the fake answers a read later, as IndexedDB does, never inside the call
             queueMicrotask(() => {
+              reading--;
+              if (aborted) return;
               request.result = structuredClone(records.get(JSON.stringify(key)));
               request.dispatchEvent(new Event("success"));
             });
@@ -46,13 +51,17 @@ export function draftDatabase() {
           finish() {
             // external: a browser's IndexedDB runs a transaction's queued requests before commit
             // oxlint-disable-next-line gates/timer-needs-reason -- the fake commits after the requests already queued, as IndexedDB does
-            queueMicrotask(() => {
+            queueMicrotask(function finishReads() {
+              // oxlint-disable-next-line gates/timer-needs-reason -- a metadata read may have queued a fresh attachment read in the same transaction
+              if (reading) return queueMicrotask(finishReads);
+              if (aborted) return;
               pending.splice(pending.indexOf(item), 1);
               for (const change of changes) records.set(change.key, change.value);
               transaction.dispatchEvent(new Event("complete"));
             });
           },
           abort() {
+            aborted = true;
             pending.splice(pending.indexOf(item), 1);
             transaction.dispatchEvent(new Event("abort"));
           },

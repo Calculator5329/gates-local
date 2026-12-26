@@ -67,6 +67,29 @@ it("typing across chats keeps the pictures with their chat without rewriting the
   close();
 });
 
+it("two windows editing different chats keep both drafts, including pictures and later deletions", async () => {
+  const f = draftDatabase(), a = await fresh(), b = await fresh();
+  const stopA = await a.watchDraft("shared"), stopB = await b.watchDraft("shared");
+  a.setState({ threadId: "A" });
+  b.setState({ threadId: "B" });
+  a.replaceDraft("A", { text: "first", images: ["image A"] }); await drain(f);
+  b.replaceDraft("B", { text: "second", images: ["image B"] }); await drain(f);
+  a.editDraft("first again"); await drain(f);
+  b.editDraft("second again"); await drain(f);
+  const c = await fresh();
+  const stopC = await c.watchDraft("shared");
+  expect(c.getDraft("A")).toMatchObject({ text: "first again", images: ["image A"] });
+  expect(c.getDraft("B")).toMatchObject({ text: "second again", images: ["image B"] });
+  a.clearDraft("A"); await drain(f);
+  c.replaceDraft("B", { text: "last" }); await drain(f);
+  stopA(); stopB(); stopC();
+  const d = await fresh();
+  const close = await d.watchDraft("shared");
+  expect(d.getDraft("A")).toMatchObject({ text: "", images: [] });
+  expect(d.getDraft("B")).toMatchObject({ text: "last", images: ["image B"] });
+  close();
+});
+
 it("TD-13: reload preserves stranded edited words and sending them reveals the backup", async () => {
   const fixture = draftDatabase(), a = await fresh();
   a.setState({ threadId: "A", view: "thread" });

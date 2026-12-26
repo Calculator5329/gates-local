@@ -89,9 +89,12 @@ export function draftFilePaths(): Set<string> {
 }
 
 export function savedDrafts(): readonly { key: DraftKey; draft: Draft }[] {
-  const drafts = [...slots].filter(([, d]) => holds(d) || d.beforeEdit !== undefined).slice(-32);
+  return recentDrafts([...slots].filter(([, d]) => holds(d) || d.beforeEdit !== undefined).map(([key, draft]) => ({ key, draft })));
+}
+
+export function recentDrafts<D extends DraftWords & { beforeEdit?: DraftWords }>(drafts: readonly { key: DraftKey; draft: D }[]) {
   let imageSlots = 0;
-  return drafts.toReversed().map(([key, draft]) => {
+  return drafts.slice(-32).reverse().map(({ key, draft }) => {
     const keep = draft.images.length > 0 || (draft.beforeEdit?.images.length ?? 0) > 0 ? ++imageSlots <= 2 : true;
     return { key, draft: keep ? draft : { ...draft, images: emptyImages, sendId: draft.images.length ? null : draft.sendId,
       ...(draft.beforeEdit ? { beforeEdit: { ...draft.beforeEdit, images: emptyImages, sendId: draft.beforeEdit.images.length ? null : draft.beforeEdit.sendId } } : {}) } };

@@ -1,7 +1,7 @@
 // external: a browser gives localStorage a small text quota; IndexedDB holds large drafts
 import type { AttachedFile } from "@gates-local/contracts";
 import { getState, setState, subscribe } from "../lib/store/store.ts";
-import { type DraftKey, type DraftWords, cancelQueuedDraft, draftRevision, restoreDrafts, savedDrafts, subscribeDrafts } from "../lib/store/drafts.ts";
+import { type DraftKey, type DraftWords, cancelQueuedDraft, draftRevision, getDraft, recentDrafts, restoreDrafts, savedDrafts, subscribeDrafts } from "../lib/store/drafts.ts";
 import { type SavedQueued, oldQueueOwed, oldQueueRead } from "./chat.ts";
 
 interface Slot { key: DraftKey; draft: DraftWords & { beforeEdit?: DraftWords }; }
@@ -89,6 +89,35 @@ function sameAttachments(a: Saved | undefined, b: Saved): boolean {
   return before.size === after.length && after.every(q => before.has(q.id) && sameImages(before.get(q.id), q.images));
 }
 
+type Local = Map<DraftKey, Slot["draft"]>;
+interface PendingSave { local: Local; slots: readonly Slot[]; threadId: DraftKey; queued: readonly SavedQueued[]; editing: string | null }
+
+function picturesOf(snapshot: Saved) {
+  return {
+    slots: snapshot.slots?.map(({ key, draft }) => ({ key, images: draft.images, before: draft.beforeEdit?.images ?? [] })),
+    queued: Object.fromEntries(snapshot.queued.filter(q => q.images?.length).map(q => [q.id, q.images])),
+  };
+}
+
+function mergedDrafts(disk: Saved | undefined, previous: Local, next: PendingSave): Saved {
+  const { local, threadId, queued, editing } = next;
+  const changed = new Set<DraftKey>();
+  for (const key of previous.keys()) if (!local.has(key)) changed.add(key);
+  for (const [key, draft] of local) {
+    const old = previous.get(key);
+    if (!old || draft.text !== old.text || draft.images !== old.images || draft.files !== old.files ||
+      draft.sendId !== old.sendId || draft.beforeEdit !== old.beforeEdit) changed.add(key);
+  }
+  const slots = disk?.slots ? recentDrafts([
+    ...disk.slots.filter(slot => !changed.has(slot.key)),
+    ...next.slots.filter(slot => changed.has(slot.key)),
+  ]) : next.slots;
+  const active = slots.find(slot => slot.key === threadId)?.draft;
+  return { threadId, slots, queued, ...(queued.length ? { owed: true as const } : {}), editing,
+    draft: active?.text ?? "", images: active?.images ?? [],
+    ...(active?.sendId ? { sendId: active.sendId, sendThreadId: threadId ?? undefined } : {}) };
+}
+
 export async function watchDraft(key: string): Promise<() => void> {
   const before = getState();
   const openingRevision = draftRevision();
@@ -107,11 +136,13 @@ export async function watchDraft(key: string): Promise<() => void> {
   const [saved, attachments] = await Promise.all([read(key), read([key, "attachments"])]);
   const changedWhileOpening = draftRevision() !== openingRevision;
   const recovered = recoverStored(saved, attachments);
+  let previous: Local = new Map();
   if (recovered) {
     const savedEditor = recovered.queued.find(q => q.id === recovered.editing);
     const draftKey = recovered.threadId !== undefined ? recovered.threadId : recovered.sendThreadId ?? savedEditor?.threadId ?? before.threadId;
     const restored = restoreDrafts(recovered.slots ?? [{ key: draftKey, draft: { text: recovered.draft, images: recovered.images, sendId: recovered.sendId ?? null,
       ...(recovered.editing !== null ? { beforeEdit: { text: "", images: [], sendId: null } } : {}) } }]);
+    for (const id of restored) previous.set(id, getDraft(id));
     const current = getState();
     const editThread = recovered.editing === null ? undefined : savedEditor?.threadId ?? recovered.threadId ?? undefined;
     const editing = editThread !== undefined && restored.has(editThread) && current.threadId === editThread &&
@@ -124,13 +155,14 @@ export async function watchDraft(key: string): Promise<() => void> {
   let lastRevision = changedWhileOpening ? openingRevision : draftRevision();
   let committed = record(saved)?.["format"] === 3 ? recovered : undefined;
   let committedRevision = attachmentRevision(saved);
-  let pending: Saved | undefined;
+  let pending: PendingSave | undefined;
   let active: IDBTransaction | undefined;
   let requestCommit: (() => void) | undefined;
   let closing = false;
   let failed = false;
-  const save = (snapshot: Saved): Promise<string> => {
-    return new Promise<string>((resolve, reject) => {
+  const save = (next: PendingSave) => {
+    return new Promise<{ snapshot: Saved; revision: string }>((resolve, reject) => {
+      let snapshot: Saved;
       const transaction = db.transaction("drafts", "readwrite", { durability: "strict" });
       active = transaction;
       let revision: string = crypto.randomUUID();
@@ -142,27 +174,37 @@ export async function watchDraft(key: string): Promise<() => void> {
         // external: a browser's IDBTransaction.commit() throws once it is committing or done
         if (writesQueued) { try { transaction.commit(); } catch {} }
       };
-      transaction.addEventListener("complete", () => resolve(revision), { once: true });
+      transaction.addEventListener("complete", () => resolve({ snapshot, revision }), { once: true });
       transaction.addEventListener("abort", () => reject(transaction.error ?? new Error("The message could not be saved.")), { once: true });
       try {
         const store = transaction.objectStore("drafts");
-        const cachedRevision = committedRevision;
-        const submit = (reuse: boolean) => {
+        const submit = (metadata: unknown, pictures: unknown) => {
           try {
-            if (reuse && cachedRevision !== undefined) revision = cachedRevision;
-            else store.put({ slots: snapshot.slots?.map(slot => ({ key: slot.key, images: slot.draft.images, before: slot.draft.beforeEdit?.images ?? [] })), queued: Object.fromEntries(snapshot.queued.filter(q => q.images?.length).map(q => [q.id, q.images])) }, [key, "attachments"]);
+            const disk = recoverStored(metadata, pictures);
+            snapshot = mergedDrafts(disk, previous, next);
+            const currentRevision = attachmentRevision(metadata);
+            if (currentRevision !== undefined && sameAttachments(disk, snapshot)) revision = currentRevision;
+            else store.put(picturesOf(snapshot), [key, "attachments"]);
             const { images: _images, queued, slots, ...text } = snapshot;
-            const metadata = slots?.map(slot => ({ key: slot.key, draft: { ...(slot.key === snapshot.threadId ? {} : { text: slot.draft.text }), ...(slot.draft.files?.length ? { files: slot.draft.files } : {}), sendId: slot.draft.sendId,
+            const savedSlots = slots?.map(slot => ({ key: slot.key, draft: { ...(slot.key === snapshot.threadId ? {} : { text: slot.draft.text }), ...(slot.draft.files?.length ? { files: slot.draft.files } : {}), sendId: slot.draft.sendId,
               ...(slot.draft.beforeEdit ? { beforeEdit: { text: slot.draft.beforeEdit.text, ...(slot.draft.beforeEdit.files?.length ? { files: slot.draft.beforeEdit.files } : {}), sendId: slot.draft.beforeEdit.sendId } } : {}) } }));
-            store.put({ format: 3, attachmentsRevision: revision, ...text, slots: metadata, queued: queued.map(({ images: _queuedImages, ...q }) => q) }, key);
+            store.put({ format: 3, attachmentsRevision: revision, ...text, slots: savedSlots, queued: queued.map(({ images: _queuedImages, ...q }) => q) }, key);
             writesQueued = true;
             if (commitRequested) requestCommit?.();
           } catch { transaction.abort(); }
         };
-        if (cachedRevision !== undefined && sameAttachments(committed, snapshot)) {
-          const request = store.get(key);
-          request.addEventListener("success", () => submit(attachmentRevision(request.result) === cachedRevision), { once: true });
-        } else submit(false);
+        // external: IndexedDB serializes writers across windows. Read and merge under that same transaction.
+        const request = store.get(key);
+        request.addEventListener("success", () => {
+          const metadata: unknown = request.result;
+          const currentRevision = attachmentRevision(metadata);
+          if (currentRevision === undefined) return submit(undefined, undefined);
+          if (committed && currentRevision === committedRevision) return submit(metadata, picturesOf(committed));
+          try {
+            const pictures = store.get([key, "attachments"]);
+            pictures.addEventListener("success", () => submit(metadata, pictures.result), { once: true });
+          } catch { transaction.abort(); }
+        }, { once: true });
       } catch {
         transaction.abort();
       }
@@ -171,9 +213,13 @@ export async function watchDraft(key: string): Promise<() => void> {
   const pump = () => {
     if (active) return;
     if (!pending) { if (closing) db.close(); return; }
-    const snapshot = pending;
+    const next = pending;
     pending = undefined;
-    void save(snapshot).then((revision) => { committed = snapshot; committedRevision = revision; }, () => {
+    void save(next).then(({ snapshot, revision }) => {
+      previous = next.local;
+      committed = snapshot;
+      committedRevision = revision;
+    }, () => {
       if (!failed) { failed = true; setState({ notice: "This message could not be saved on this device. Keep this window open until you send it." }); }
     }).finally(() => { active = undefined; requestCommit = undefined; pump(); });
   };
@@ -186,8 +232,8 @@ export async function watchDraft(key: string): Promise<() => void> {
     last = s;
     owed = stillOwed;
     const slots = savedDrafts();
-    const draft = slots.find(slot => slot.key === s.threadId)?.draft ?? { text: "", images: [], sendId: null };
-    pending = { draft: draft.text, images: draft.images, slots, threadId: s.threadId, queued: owed, ...(owed.length ? { owed: true as const } : {}), editing: s.editingQueued, ...(draft.sendId ? { sendId: draft.sendId, sendThreadId: s.threadId ?? undefined } : {}) };
+    const local = new Map(slots.map(({ key }) => [key, getDraft(key)] as const));
+    pending = { local, slots, threadId: s.threadId, queued: owed, editing: s.editingQueued };
     pump();
   };
   oldQueueOwed(update);
