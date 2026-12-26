@@ -43,6 +43,7 @@ export interface ToolsDeps {
   realpath?: Realpath;
   fs?: Partial<LibraryFs>;
   sqlTimeoutMs?: number;
+  defaultReadBytes?: number;
   shelves?: () => ShelfMounts | undefined;
 }
 export interface LibraryFs { stat: typeof stat; opendir: typeof opendir; open: typeof open; }
@@ -84,7 +85,7 @@ export function createTools(deps: ToolsDeps) {
       switch (call.name) {
         case "read": {
           if (deps.read === false) throw new TypeError("read is not offered here; use shell");
-          const read = () => readPath(deps.sources, call.input, signal, deps.realpath ?? canonicalPath, platform, { stat, opendir, open, ...deps.fs }, workspace);
+          const read = () => readPath(deps.sources, call.input, signal, deps.realpath ?? canonicalPath, platform, { stat, opendir, open, ...deps.fs }, workspace, deps.defaultReadBytes);
           return workspace ? inTurn(signal, read) : read();
         }
         case "write": {
@@ -231,7 +232,7 @@ async function openFrom(root: string, file: string, platform: NodeJS.Platform, f
   } finally { await folder.close(); }
 }
 
-async function readPath(sources: readonly LibraryEntry[], input: Record<string, unknown>, signal: AbortSignal, realpath: Realpath, platform: NodeJS.Platform, fs: LibraryFs, workspace?: WorkspaceTarget): Promise<ToolResult> {
+async function readPath(sources: readonly LibraryEntry[], input: Record<string, unknown>, signal: AbortSignal, realpath: Realpath, platform: NodeJS.Platform, fs: LibraryFs, workspace?: WorkspaceTarget, defaultReadBytes = READ_CAP): Promise<ToolResult> {
   const contains = (parent: string, candidate: string) => containsPath(parent, candidate, platform);
   const given = text(input, "path");
   // why: an attached file is also at /workspace/<name> for the shell, and models read it there too
@@ -266,7 +267,7 @@ async function readPath(sources: readonly LibraryEntry[], input: Record<string, 
       if (!info.isFile() || info.nlink !== 1 || info.dev !== before.dev || info.ino !== before.ino || !samePath(target, opened, platform)) {
         throw new Error(`${shown}: changed while it was read; try again`);
       }
-      return await readContents(file, info.size, shown, input, signal, checked);
+      return await readContents(file, info.size, shown, input, signal, checked, defaultReadBytes);
     } finally { await checked(file.close()); }
   } else {
     candidate = path.resolve(requested);
@@ -313,6 +314,8 @@ async function readPath(sources: readonly LibraryEntry[], input: Record<string, 
   if (before.isDirectory()) {
     if (findOption(input) !== undefined) throw new Error("find searches one file; give the path of a file");
     const limit = integer(input, "limit", 200, 1000);
+    const offset = integer(input, "offset", 0, Number.MAX_SAFE_INTEGER, 0);
+    let skipped = 0;
     // external: Node's readdir allocates the whole listing of a very large folder; opendir reads it entry by entry.
     const names: string[] = [];
     let capped = false;
@@ -326,29 +329,37 @@ async function readPath(sources: readonly LibraryEntry[], input: Record<string, 
       if (!held) await checkPath();
       for (let next = await fsCall(dir.read()); next; next = await fsCall(dir.read())) {
         signal.throwIfAborted();
+        if (skipped++ < offset) continue;
         const name = `${next.name}${next.isDirectory() ? "/" : ""}`;
         bytes += name.length + 1;
         if (names.length >= limit || bytes > READ_CAP) { capped = true; break; }
         names.push(name);
       }
     } finally { await fsCall(dir.close()).finally(() => held && fsCall(held.file.close())); }
-    return { output: names.join("\n") + (capped ? "\n[listing capped]" : ""), summary: "Listed a library folder" };
+    return { output: names.join("\n") + (capped ? `\n[listing capped; use offset ${offset + names.length} to list more]` : ""), summary: "Listed a library folder" };
   }
   if (!before.isFile()) throw new Error("Only regular files and folders can be read");
   // why: an attachment's stored name is an id, so a file source goes by its label
   const name = source.kind === "file" ? source.label : path.posix.basename(relative);
   const { file, info } = await openChecked();
-  try { return await readContents(file, info.size, name, input, signal, fsCall); }
+  try { return await readContents(file, info.size, name, input, signal, fsCall, defaultReadBytes); }
   finally { await fsCall(file.close()); }
 }
 
-async function readContents(file: FileHandle, size: number, name: string, input: Record<string, unknown>, signal: AbortSignal, fsCall: <T>(pending: Promise<T>) => Promise<T>): Promise<ToolResult> {
+async function readContents(file: FileHandle, size: number, name: string, input: Record<string, unknown>, signal: AbortSignal, fsCall: <T>(pending: Promise<T>) => Promise<T>, defaultReadBytes: number): Promise<ToolResult> {
   const offset = integer(input, "offset", 0, Number.MAX_SAFE_INTEGER, 0);
   const find = findOption(input);
   const readAt = async (buffer: Buffer, at: number) => {
-    const { bytesRead } = await fsCall(file.read(buffer, 0, buffer.length, at));
+    let total = 0;
+    const wanted = Math.min(buffer.length, size - at);
+    while (total < wanted) {
+      signal.throwIfAborted();
+      const { bytesRead } = await fsCall(file.read(buffer, total, wanted - total, at + total));
+      if (!bytesRead) break;
+      total += bytesRead;
+    }
     signal.throwIfAborted();
-    return bytesRead;
+    return total;
   };
   if (find !== undefined) {
     const maxLines = integer(input, "limit", READ_CAP, READ_CAP);
@@ -359,12 +370,17 @@ async function readContents(file: FileHandle, size: number, name: string, input:
       summary: `Found ${lines.length}${more === undefined ? "" : "+"} ${lines.length === 1 && more === undefined ? "line" : "lines"} in ${name}`,
     };
   }
-  const buffer = Buffer.alloc(Math.max(LONGEST_CHARACTER, integer(input, "limit", READ_CAP, READ_CAP)));
+  const limit = integer(input, "limit", defaultReadBytes, READ_CAP);
+  const buffer = Buffer.alloc(Math.max(LONGEST_CHARACTER, limit));
   const bytes = buffer.subarray(0, await readAt(buffer, offset));
-  const capped = offset + bytes.length < size;
-  // why: a character cut in two would be lost to both this read and the next
-  const shownBytes = capped ? wholeCharacters(bytes) : bytes;
+  // why: allow one complete character even if the model asked for a single byte
+  let shownBytes: Buffer = bytes.subarray(0, limit);
+  if (offset + shownBytes.length < size) {
+    shownBytes = wholeCharacters(shownBytes);
+    for (let n = limit + 1; !shownBytes.length && n <= bytes.length; n++) shownBytes = wholeCharacters(bytes.subarray(0, n));
+  }
   const end = offset + shownBytes.length;
+  const capped = end < size;
   return {
     output: shownBytes.toString("utf8") + (capped ? `\n[file capped: bytes ${offset} to ${end} of ${size}; use offset ${end} to read on, or find to search it]` : ""),
     summary: readSummary(name, offset, shownBytes.length, size, capped),

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: Continue reading big files and folders
+
+- Search could miss text at the end of a preview or after a short read. It keeps scanning there and includes the start of the line at a window boundary. A capped folder lists the offset to continue from.
+- Small reads now stop at the requested byte limit unless the first character needs more bytes. The first read leaves space for a second one on a model with a small context.
+
 ## 2026-12-25: Check live answers as older chat history fills in
 
 - The long-thread browser journey only sent a question after history finished loading. A new case holds the live reply after 12 words, lets earlier messages fill in, and checks the final answer and the reader’s position.

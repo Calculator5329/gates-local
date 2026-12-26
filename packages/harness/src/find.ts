@@ -39,6 +39,7 @@ export async function findLines({ read, size, find, from, maxLines, maxChars }: 
   const lines: string[] = [];
   let used = 0;
   let next = from;
+  let shownThrough = from;
   for (let at = from;;) {
     const got = await read(buffer, at);
     const bytes = buffer.subarray(0, got);
@@ -48,10 +49,11 @@ export async function findLines({ read, size, find, from, maxLines, maxChars }: 
     pattern.lastIndex = next - at;
     for (let match = pattern.exec(text); match && match.index < settled; match = pattern.exec(text)) {
       const matchEnd = match.index + match[0].length;
+      if (at + matchEnd <= shownThrough) continue;
       const lineStart = Math.min(match.index, text.lastIndexOf("\n", match.index - 1) + 1);
       const newline = text.indexOf("\n", matchEnd);
       const lineEnd = newline < 0 ? got : newline;
-      let start = Math.max(lineStart, match.index - SHOWN_BEFORE, next - at);
+      let start = Math.max(lineStart, match.index - SHOWN_BEFORE, Math.min(match.index, shownThrough - at));
       if (start > lineStart) while (start < match.index && insideCharacter(bytes[start])) start++;
       const end = Math.min(lineEnd, matchEnd + SHOWN_AFTER);
       const part = bytes.subarray(start, end);
@@ -59,7 +61,8 @@ export async function findLines({ read, size, find, from, maxLines, maxChars }: 
       if (lines.length >= maxLines || (lines.length > 0 && used + line.length >= maxChars)) return { lines, searchOnFrom: at + start };
       lines.push(line);
       used += line.length + 1;
-      next = at + end + (end === newline ? 1 : 0);
+      shownThrough = at + end;
+      next = end === newline ? shownThrough + 1 : at + matchEnd;
       pattern.lastIndex = next - at;
     }
     if (last) return { lines };

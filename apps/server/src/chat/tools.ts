@@ -1,4 +1,4 @@
-import { createTools, runLoop, toolBlock, workspaceList, type LibraryEntry, type ModelEvent, type ModelMessage, type ToolCall, type ToolQueue, type ToolResult } from "@gates-local/harness";
+import { createTools, runLoop, toolBlock, toolOutputBudget, workspaceList, type LibraryEntry, type ModelEvent, type ModelMessage, type ToolCall, type ToolQueue, type ToolResult } from "@gates-local/harness";
 import { streamTurn, turnRuntime, type StreamTurnInput } from "./stream.ts";
 import type { ChatEvent as PlainChatEvent } from "./types.ts";
 import type { ShellStatus } from "@gates-local/contracts";
@@ -40,6 +40,8 @@ export async function* streamToolTurn(input: ToolTurnInput): AsyncGenerator<Chat
     const shellOff = !windows && input.shell?.state === "off";
     const workspace = input.dataDir !== undefined && input.threadId ? await openWorkspace(input.dataDir, input.threadId) : undefined;
     const tools = createTools({
+      // why: leave room for a second read and both continuation notices in a small context
+      defaultReadBytes: Math.max(1, Math.floor(toolOutputBudget(input.numCtx) / 2) - 128),
       sources: input.sources, platform: input.platform, queueImage: input.queueImage, image: input.image === true,
       ...(shellOff ? { shell: false } : {}), ...(input.read === false ? { read: false } : {}), ...(workspace ? { workspace } : {}),
       ...(input.toolQueue ? { toolQueue: input.toolQueue } : {}), ...(input.shelves ? { shelves: input.shelves } : {}),
