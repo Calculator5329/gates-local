@@ -9,6 +9,7 @@ export interface DraftWords {
 }
 export interface Draft extends DraftWords {
   readonly version: number;
+  readonly sourceVersion?: number;
   readonly beforeEdit?: DraftWords;
 }
 export const slots = new Map<DraftKey, Draft>();
