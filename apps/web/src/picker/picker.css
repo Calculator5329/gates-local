@@ -16,7 +16,8 @@
 /* before the first table: not pickable yet, with the look it keeps once the table lands (nothing pops) */
 .model-picker .pk-r[aria-busy=true] .pk-select,.pk-ctx-row[aria-busy=true]{cursor:progress}
 .model-picker .pk-r.hl,.model-picker .pk-r:hover{background:var(--selected)}
-/* the size column is as wide as its words, so a long model name gets the rest of the row */
+/* Reserve the space for the memory estimate and its warning while the reading is pending. */
+@media(min-width:641px){.model-picker:not(.image-picker) .pk-v{min-width:68px}}
 .pk-select{height:34px;width:100%;display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:8px;align-items:center;padding:0 8px;text-align:left;font-size:14px}
 .pk-select>.maker-mark{grid-column:1;grid-row:1}
 .pk-select>.pk-name{grid-column:2;grid-row:1}

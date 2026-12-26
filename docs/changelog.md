@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: a steady model name while checking memory
+
+- A long name lost room as soon as its memory estimate arrived. The desktop picker now reserves the space up front. The model’s disk size and Ollama name remain together in Models, in the Size column and the row menu.
+
 ## 2026-12-25: keeping an installed model available during a download
 
 - Starting a download without a tag could hide the installed `:latest` copy. The list now keeps it visible beside the transfer. An exact-name update keeps its place and shows progress and Cancel in that row. The local picture tests also supply the same GPU signal the server sends.

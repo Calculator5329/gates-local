@@ -690,7 +690,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* the owner picks where Stop sits while a queued message is edited (holding an empty slot from the moment a message is queued was tried on 2026-11-11 and taken out: it moved the same shift to every queued message); nothing in the row moves on the pencil click or on Enter, and a browser check reads equal left edges at both moments.
 - [ ] <!-- workspace:id=work:bb688358-2d42-5866-9c6c-1deaca30c0fc --> A stopped reply that is only an image shows no stop square.
       *Accept:* the square leads that row too, with the same tooltip.
-- [ ] <!-- workspace:id=work:0a7960eb-4f24-5510-9751-35814ba811a3 --> Model picker: the cut point of a long name moves when "Checking…" becomes a size; the disk size and the tag are shown nowhere (`Picker.tsx`). The keyboard tip that stayed open after typing was fixed on 2026-11-11.
+- [x] <!-- workspace:id=work:0a7960eb-4f24-5510-9751-35814ba811a3 --> Model picker: the cut point of a long name moves when "Checking…" becomes a size; the disk size and the tag are shown nowhere (`Picker.tsx`). The keyboard tip that stayed open after typing was fixed on 2026-11-11.
       *Accept:* the name's room is fixed before the size arrives, and the tag and disk size have one place.
 - [ ] <!-- workspace:id=work:328ba710-331e-5b4d-8477-7312d1035483 --> Tests held too thinly: `screen-overlay.test.ts` no longer states that Search opened, and Usage at a narrow width is uncovered. (The cut-name tip's unit test and the Usage cells' tips were done on 2026-11-11.)
       *Accept:* a unit test per rule that fails when the rule is removed.

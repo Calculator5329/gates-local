@@ -11,50 +11,58 @@ import { holds } from "./waits.ts";
 
 test.use({ viewport: { width: 1137, height: 749 } });
 
-// Guards the owner's ruling that the picker is whole when it opens: skeletons fill in place and nothing moves.
-test("the picker opens before the first table with skeletons, and the table fills them in place", async ({ page, open }) => {
-  let holding = true;
-  const held: (() => void)[] = [];
-  await page.routeWebSocket(/.*/, ws => {
-    const server = ws.connectToServer(), requests = new Set<unknown>();
-    ws.onMessage(message => {
-      const frame = JSON.parse(String(message)) as { id?: unknown; method?: string };
-      if (frame.method === "fit.table") requests.add(frame.id);
-      server.send(message);
+test.describe("long names while measuring", () => {
+  test.use({ scenario: "long-name" });
+  // Guards the owner's ruling that the picker is whole when it opens: skeletons fill in place and nothing moves.
+  test("the picker opens before the first table with skeletons, and the table fills them in place", async ({ page, open }) => {
+    let holding = true;
+    const held: (() => void)[] = [];
+    await page.routeWebSocket(/.*/, ws => {
+      const server = ws.connectToServer(), requests = new Set<unknown>();
+      ws.onMessage(message => {
+        const frame = JSON.parse(String(message)) as { id?: unknown; method?: string };
+        if (frame.method === "fit.table") requests.add(frame.id);
+        server.send(message);
+      });
+      server.onMessage(message => {
+        const frame = JSON.parse(String(message)) as { id?: unknown; type?: string; channel?: string };
+        const table = (frame.type === "response" && requests.delete(frame.id)) || (frame.type === "push" && frame.channel === "fit.changed");
+        if (table && holding) held.push(() => ws.send(message));
+        else ws.send(message);
+      });
     });
-    server.onMessage(message => {
-      const frame = JSON.parse(String(message)) as { id?: unknown; type?: string; channel?: string };
-      const table = (frame.type === "response" && requests.delete(frame.id)) || (frame.type === "push" && frame.channel === "fit.changed");
-      if (table && holding) held.push(() => ws.send(message));
-      else ws.send(message);
-    });
+    await open(); await waitReady(page);
+    try {
+      await page.locator("#modelBtn").click();
+      const picker = page.locator("#picker"), search = page.locator("#pkSearch");
+      await expect.poll(() => held.length).toBeGreaterThan(0);
+      await expect(picker).toBeVisible();
+      await expect(search).toBeFocused();
+      await expect(picker.locator(".pk-cost .fit-skel").first()).toBeVisible();
+      const name = picker.locator(`.pk-r[data-m="${LONG_NAME}"] .pk-nm`);
+      await expect(name).toBeVisible();
+      expect(await name.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+      const cutAt = await name.evaluate(el => el.clientWidth);
+      const before = await picker.boundingBox();
+      holding = false;
+      for (const release of held.splice(0)) release();
+      await expect(picker.locator(".fit-skel, .pk-cost.skel")).toHaveCount(0);
+      expect(await name.evaluate(el => el.clientWidth), "the long name keeps the same space when the memory size arrives").toBe(cutAt);
+      const bounds = await picker.boundingBox();
+      expect(bounds, "the table fills the skeletons without moving the picker").toEqual(before);
+      await search.fill("qwen");
+      await search.press("ArrowRight");
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("Enter");
+      await expect(picker).toBeHidden();
+      await expect(page.locator("#modelBtn .picker-trigger-ctx")).toHaveText("8k");
+      await page.locator("#modelBtn").click();
+      expect(await picker.boundingBox()).toEqual(bounds);
+    } finally {
+      holding = false;
+      for (const release of held.splice(0)) release();
+    }
   });
-  await open(); await waitReady(page);
-  try {
-    await page.locator("#modelBtn").click();
-    const picker = page.locator("#picker"), search = page.locator("#pkSearch");
-    await expect.poll(() => held.length).toBeGreaterThan(0);
-    await expect(picker).toBeVisible();
-    await expect(search).toBeFocused();
-    await expect(picker.locator(".pk-cost .fit-skel").first()).toBeVisible();
-    const before = await picker.boundingBox();
-    holding = false;
-    for (const release of held.splice(0)) release();
-    await expect(picker.locator(".fit-skel, .pk-cost.skel")).toHaveCount(0);
-    const bounds = await picker.boundingBox();
-    expect(bounds, "the table fills the skeletons without moving the picker").toEqual(before);
-    await search.fill("qwen");
-    await search.press("ArrowRight");
-    await page.keyboard.press("ArrowUp");
-    await page.keyboard.press("Enter");
-    await expect(picker).toBeHidden();
-    await expect(page.locator("#modelBtn .picker-trigger-ctx")).toHaveText("8k");
-    await page.locator("#modelBtn").click();
-    expect(await picker.boundingBox()).toEqual(bounds);
-  } finally {
-    holding = false;
-    for (const release of held.splice(0)) release();
-  }
 });
 
 // Guards the owner's rule that nothing moves, on the picker he reworked: its columns hold through hover and filtering.
