@@ -303,8 +303,11 @@ describe("the time on a user turn", () => {
 });
 
 describe("a thread's title from its first message", () => {
-  it("cuts a long first message at about 46 characters and ends it with an ellipsis", () => {
-    expect(titleFrom("Can you help me plan a week of dinners for a family of four on a budget?")).toBe("Can you help me plan a week of dinners for a f…");
+  it("keeps the full question up to the store limit, without cutting an emoji in half", () => {
+    const question = "Can you help me plan a week of dinners for a family of four on a budget?";
+    expect(titleFrom(question)).toBe(question);
+    expect(titleFrom("x".repeat(500))).toBe("x".repeat(500));
+    expect(titleFrom("x".repeat(498) + "🌳y")).toBe("x".repeat(498) + "…");
     expect(titleFrom("  Can you help me plan\n a week of dinners?  ")).toBe("Can you help me plan a week of dinners?");
     const fits = "Plan a week of dinners for four on a lean budget";
     expect(fits.length).toBe(48);

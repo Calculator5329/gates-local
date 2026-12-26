@@ -208,7 +208,8 @@ export function turnTime(ms: number, now = Date.now()): string {
 
 export function titleFrom(text: string): string {
   const t = text.replace(/\s+/g, " ").trim();
-  return t.length > 48 ? `${t.slice(0, 46)}…` : t;
+  // why: the store accepts 500 UTF-16 units. The sidebar clips only what it displays.
+  return t.length > 500 ? `${t.slice(0, 499).replace(/[\uD800-\uDBFF]$/, "")}…` : t;
 }
 
 export function timeLeft(seconds: number): string {

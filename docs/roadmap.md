@@ -27,6 +27,7 @@ never shows a whisper stop, start or restart.
 - [ ] The fifth attached file lands out of sight in the message box (`composer/attachment-images.tsx`).
 - [ ] Copy on a long code block is only at its top.
 - [ ] A long title is saved cut at 46 letters, so the hover tip is cut too (`format.ts`).
+      *In progress 2026-12-25:* New titles use the existing storage limit, with a check for cuts through an emoji. Previously shortened titles stay as saved.
 - [ ] Export as Markdown leaves out attached files (`thread/threads.ts`).
       *In progress 2026-12-25:* Added file names to the question and a browser check that reads the download.
 - [ ] A reply sits 32 px higher after a reload (`Thread.tsx`).
