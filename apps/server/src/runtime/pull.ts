@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { PullProgress } from "@gates-local/contracts";
 import { RuntimeRefusal } from "./engine.ts";
 import type { KeptPull, KeptPulls } from "./kept-pulls.ts";
@@ -67,6 +66,8 @@ interface Job {
   rate?: number;
   seenBytes: number;
   mostBytes: number;
+  tries: number;
+  retry?: ReturnType<typeof setTimeout>;
   earlierBytes: number;
   ended: boolean;
 }
@@ -167,6 +168,7 @@ export function createPullManager(options: PullManagerOptions): PullManager {
   const end = (job: Job, state: "done" | "error" | "cancelled", next: Partial<PullProgress>) => {
     if (job.ended) return;
     job.ended = true;
+    clearTimeout(job.retry);
     clearTimeout(job.quiet);
     setState(job, { ...next, state });
     if (state === "error") stopped.set(canonicalTag(job.name), job.progress);
@@ -187,7 +189,7 @@ export function createPullManager(options: PullManagerOptions): PullManager {
   };
 
   const sized = (job: Job, size: number | undefined) => {
-    if (running !== job) return;
+    if (job.ended) return;
     if (size === undefined || !Number.isFinite(size) || size <= 0) job.unsized = true;
     else job.size = Math.round(size);
     if (job.progress.state === "downloading" && job.layers.size > 0) progressed(job);
@@ -323,7 +325,7 @@ export function createPullManager(options: PullManagerOptions): PullManager {
     }
   };
 
-  const run = async (job: Job) => {
+  const begin = (job: Job) => {
     address();
     job.rateAt = now();
     setState(job, { state: "downloading", completedBytes: 0 });
@@ -334,33 +336,38 @@ export function createPullManager(options: PullManagerOptions): PullManager {
     } catch {
       sized(job, undefined);
     }
+  };
+
+  const run = async (job: Job) => {
+    if (job.progress.state === "queued") begin(job);
     const short = await options.shortOfRoom?.(job.name, job.controller.signal);
     if (short !== undefined) throw new PullFailure(short, true);
-    for (let tries = 0; ; ) {
-      try {
-        return await request(job);
-      } catch (e) {
-        if (job.ended || !networkFailed(e)) throw e;
-        const { completed } = sums(job);
-        if (completed > job.mostBytes) tries = 0;
-        job.mostBytes = Math.max(job.mostBytes, completed);
-        const delay = (job.mostBytes > 0 ? delays : delays.slice(0, TRIES_BEFORE_DATA))[tries++];
-        if (delay === undefined) throw e;
-        log(`download of ${job.name} tries again in ${delay} ms: ${said(e)}`);
-        wait(job, PULL_RETRYING);
-        await sleep(delay, undefined, { signal: job.controller.signal, ref: false });
-      }
+    if (job.ended) return;
+    try {
+      await request(job);
+    } catch (e) {
+      if (job.ended || !networkFailed(e)) throw e;
+      const { completed } = sums(job);
+      if (completed > job.mostBytes) job.tries = 0;
+      job.mostBytes = Math.max(job.mostBytes, completed);
+      const delay = (job.mostBytes > 0 ? delays : delays.slice(0, TRIES_BEFORE_DATA))[job.tries++];
+      if (delay === undefined) throw e;
+      log(`download of ${job.name} tries again in ${delay} ms: ${said(e)}`);
+      job.retry = setTimeout(() => { job.retry = undefined; next(); }, delay);
+      job.retry.unref();
+      wait(job, PULL_RETRYING);
     }
   };
 
   const next = () => {
     if (running !== undefined) return;
-    const job = queue.shift();
+    const job = queue.find(j => j.retry === undefined);
     if (job === undefined) return;
+    queue.splice(queue.indexOf(job), 1);
     running = job;
     run(job)
       .then(async () => {
-        if (job.ended) return;
+        if (job.ended || job.retry !== undefined) return;
         const total = sums(job).listed || job.progress.totalBytes || job.progress.completedBytes;
         end(job, "done", { completedBytes: total, ...(total > 0 ? { totalBytes: total } : {}) });
         try {
@@ -375,6 +382,7 @@ export function createPullManager(options: PullManagerOptions): PullManager {
         fail(job, reasonFor(e, job.progress.completedBytes > 0));
       })
       .finally(() => {
+        if (!job.ended && job.retry !== undefined) queue.push(job);
         running = undefined;
         next();
       });
@@ -399,6 +407,7 @@ export function createPullManager(options: PullManagerOptions): PullManager {
         rateBytes: 0,
         seenBytes: 0,
         mostBytes: 0,
+        tries: 0,
         earlierBytes: stopped.get(key)?.completedBytes ?? 0,
         ended: false,
       };

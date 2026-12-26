@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: a network retry no longer holds every model behind it
+
+- One download waiting to reconnect could hold up the next one for nearly an hour. While it waits, another model can download. The first keeps its progress and can still be cancelled. Its retry waits for the current transfer to finish.
+
 ## 2026-12-25: restart warnings for downloads and setup
 
 - Restart to update could interrupt picture setup, a picture model download, Ollama installation or a package installation without warning. The confirmation now names that work and explains how to resume a chat model download with Retry. Once a restart is approved, the app blocks new installs.

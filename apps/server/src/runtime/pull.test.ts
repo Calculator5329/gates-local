@@ -480,13 +480,51 @@ describe("the network going away mid-download", () => {
     expect(pushes.at(-1)?.message).toBe("Couldn't reach the download server. Check the network, then try again. The part already downloaded is kept.");
   });
 
-  it("cancel ends the wait, and the next download starts", async () => {
+  it("another download can finish during a network retry wait, with the first still cancellable", async () => {
+    const calls = await partWay([400, 1000], (res, call) => {
+      line(res, call === 0 ? NETWORK_GONE : { status: "success" });
+      res.end();
+    });
+    const pushes: PullProgress[] = [];
+    const m = createPullManager({ baseUrl: () => server?.baseUrl, push: p => pushes.push(p), retryDelaysMs: [60_000] });
+    try {
+      m.pull("big");
+      m.pull("next");
+      await until(() => pushes.some(p => p.name === "next" && p.state === "done"));
+      expect(m.pending()).toEqual([{ name: "big", state: "downloading", completedBytes: 400, totalBytes: 1000, message: PULL_RETRYING }]);
+      expect(m.pull("big").completedBytes).toBe(400);
+      expect(m.cancel("big")).toBe(true);
+      expect(m.pending()).toEqual([]);
+      expect(calls()).toBe(2);
+    } finally { m.stop(); }
+  });
+
+  it("a retry takes its turn after the next transfer and still finishes", async () => {
+    const calls = await partWay([400, 1000, 900], (res, call) => {
+      line(res, call === 0 ? NETWORK_GONE : { status: "success" });
+      res.end();
+    });
+    const done: string[] = [];
+    const m = createPullManager({
+      baseUrl: () => server?.baseUrl, retryDelaysMs: [1],
+      push: p => { if (p.state === "done") done.push(p.name); },
+    });
+    try {
+      m.pull("big");
+      m.pull("next");
+      await until(() => done.length === 2);
+      expect(done).toEqual(["next", "big"]);
+      expect(calls()).toBe(3);
+    } finally { m.stop(); }
+  });
+
+  it("cancel ends the wait without cancelling a later transfer", async () => {
     const calls = await partWay([400], (res) => { line(res, NETWORK_GONE); res.end(); });
     const pushes: PullProgress[] = [];
     const m = createPullManager({ baseUrl: () => server?.baseUrl, push: (p) => pushes.push(p), retryDelaysMs: [60_000] });
     m.pull("big");
     m.pull("next");
-    await until(() => pushes.at(-1)?.message === PULL_RETRYING);
+    await until(() => pushes.some(p => p.name === "big" && p.message === PULL_RETRYING));
     expect(m.cancel("big")).toBe(true);
     await until(() => calls() === 2);
     expect(m.pending().map((p) => p.name)).toEqual(["next"]);
