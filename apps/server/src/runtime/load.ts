@@ -151,7 +151,11 @@ export function createModelLoader(deps: ModelLoaderDeps): ModelLoader {
   const letGoOf = (tag: string) => count(reservations, tag, -1);
 
   const prune = (resident: readonly string[]) => {
-    for (const [tag, numCtx] of record.observe(resident.map((name) => ({ name })))) send({ model: tag, numCtx, state: "unloaded" });
+    const loading = new Set([...notices].map((n) => canonicalTag(n.model)));
+    for (const [tag, numCtx] of record.observe(resident.map((name) => ({ name })))) {
+      // why: Ollama drops the old copy to reload at another context, and that load ends in its own push
+      if (!loading.has(tag)) send({ model: tag, numCtx, state: "unloaded" });
+    }
   };
   const recordLoaded = (model: string, numCtx: number) => {
     for (const [tag, at] of record.loaded(model, numCtx)) send({ model: tag, numCtx: at, state: "unloaded" });

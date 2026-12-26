@@ -6,12 +6,13 @@ import { observeBox } from "../lib/ui/kit/events.ts";
 import { requestFocus } from "../lib/ui/kit/focus.ts";
 import { useNow } from "../lib/ui/kit/now.ts";
 import { booting, rtInfo, unread, usableOf } from "../runtime/words.tsx";
-import { finishedInBurst, modelsIcon, settingsIcon } from "./footer-state.ts";
+import { finishedInBurst, modelsIcon, seenFailures, settingsIcon } from "./footer-state.ts";
 import { describeModel, shortAge, when } from "../lib/words/format.ts";
 import { Icon, type IconId } from "../lib/ui/icons.tsx";
 import { focusComposer } from "../composer/focus.ts";
 import { cancelPendingSettings, closeSettings, closeUsage, leavePictures, leaveSettings, newThread, openSettings, openThread, preloadThread, spareScreenEntry, toggleModels, togglePictures, toggleUsage } from "../lib/session/index.ts";
 import { NA, type Section, getState, overChat, runningThreads, setState, useStore, waitingReplies } from "../lib/store/store.ts";
+import { modelKey } from "../models/pick.ts";
 import { drawsPicture } from "../thread/turn.ts";
 import { PHONE, closePop, closeTip, isTouch, useMedia } from "../lib/ui/ui.tsx";
 import { FootButton, SidebarUpdate } from "../updates/Updates.tsx";
@@ -432,19 +433,20 @@ function SettingsButton() {
   );
 }
 
-// why: a WeakSet, as a new attempt's failure is a new store object and so shows again.
-const seenFailures = new WeakSet<PullProgress>();
+let seenNames: ReadonlySet<string> = new Set();
 
 function ModelsButton() {
   const pulls = useStore((s) => s.pulls);
+  const installed = new Set(useStore((s) => s.models)?.map((m) => modelKey(m.name)));
   const catalog = useStore((s) => (s.catalog === NA ? undefined : s.catalog));
   const inModels = useStore((s) => s.view === "settings" && s.section === "models");
-  const all = Object.values(pulls);
+  // why: Models shows no failure for a model that is here, so the icon points at none
+  const all = Object.values(pulls).filter((p) => p.state !== "error" || !installed.has(modelKey(p.name)));
   // why: a failure on show in Settings › Models is seen, and the icon draws it seen in this render.
-  if (inModels) for (const p of all) if (p.state === "error") seenFailures.add(p);
+  seenNames = seenFailures(seenNames, all, inModels);
   const burst = useRef<readonly PullProgress[]>([]);
   burst.current = finishedInBurst(burst.current, all);
-  const m = modelsIcon(all.filter((p) => p.state !== "error" || !seenFailures.has(p)), (tag) => describeModel(tag, catalog).name, burst.current);
+  const m = modelsIcon(all.filter((p) => p.state !== "error" || !seenNames.has(p.name)), (tag) => describeModel(tag, catalog).name, burst.current);
   return (
     <FootButton
       testId="sidebar.foot.models"

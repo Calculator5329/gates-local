@@ -5,10 +5,12 @@
 // file) held 2252 MiB at 16k while the old estimate said 4.97 GB.
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { GIB, RUNTIME_OVERHEAD_BYTES } from "./constants.ts";
+import { createGpuBaseline } from "./baseline.ts";
+import { GIB, MIB, RUNTIME_OVERHEAD_BYTES } from "./constants.ts";
 import { estimateKvCache, parseArchInfo } from "./estimate.ts";
 import { json, startFakeServer, type FakeServer } from "./fake-http.ts";
-import { checkFit } from "./fit.ts";
+import { checkFit, planLoad } from "./fit.ts";
+import { createFitTable } from "./table.ts";
 import type { NvidiaSmiRunner } from "./types.ts";
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -21,6 +23,9 @@ const card: NvidiaSmiRunner = async (args) => (args[0]?.startsWith("--query-gpu"
 const noCard: NvidiaSmiRunner = async () => {
   throw Object.assign(new Error("spawn nvidia-smi ENOENT"), { code: "ENOENT" });
 };
+
+const small: NvidiaSmiRunner = async (args) => (args[0]?.startsWith("--query-gpu") ? "4096, 2600, 1496\n" : "");
+const memory = (totalGib: number) => async () => `MemTotal: ${Math.round(totalGib * 1024 * 1024)} kB\nMemAvailable: ${4 * 1024 * 1024} kB\n`;
 
 let server: FakeServer | undefined;
 afterEach(async () => {
@@ -62,6 +67,35 @@ describe("gemma4's small files: what the card really holds", () => {
     expect(report.needVramBytes).toBe(FILE_BYTES - TABLE_BYTES + kv + RUNTIME_OVERHEAD_BYTES);
     expect(report.needVramBytes / GIB).toBeCloseTo(3.58, 2);
     expect(report.message).toMatch(/per-layer table \(1\.93 GB\) stays in system memory/);
+  });
+
+  it("a spill is judged with the table in system memory too: 2.6 GB spilled and the 1.8 GB table are more than 2.8 GB", async () => {
+    const s = await e2bRuntime();
+    const plan = (runNvidiaSmi: NvidiaSmiRunner, totalGib: number) => planLoad({ baseUrl: s.baseUrl, model: "gemma4:e2b", numCtx: 16384, runNvidiaSmi, readMeminfo: memory(totalGib), busy: [] });
+    const refused = await plan(small, 5.8);
+    expect(refused.report.verdict).toBe("refuse");
+    expect(refused.offCardBytes).toBe(TABLE_BYTES);
+    // short by what the table takes beyond the room the spill leaves
+    const usableRam = Math.round(5.8 * 1024 * 1024) * 1024 - 3 * GIB;
+    const overflow = refused.report.needVramBytes - (1496 - 512) * MIB;
+    expect(refused.report.shortfallBytes).toBe(overflow + TABLE_BYTES - usableRam);
+    // with memory for both it spills, and the amount said is still the model's own overflow
+    expect((await plan(small, 8)).report).toMatchObject({ verdict: "spills", spillRamBytes: overflow });
+    // on a card that holds the rest, the table is mapped from disk and refuses nothing
+    expect((await plan(card, 3)).report.verdict).toBe("fits");
+  });
+
+  it("the table's card verdict, which the picker shows, counts it too", async () => {
+    const s = await e2bRuntime();
+    const cardAt16k = async (totalGib: number) => {
+      const table = await createFitTable({
+        baseUrl: () => s.baseUrl, fit: { runNvidiaSmi: small, readMeminfo: memory(totalGib), baseline: createGpuBaseline() }, busy: () => [], comfyPid: () => undefined, push: () => undefined, boot: "b",
+        models: async () => [{ name: "gemma4:e2b", downloadBytes: FILE_BYTES, installed: true }],
+      }).get();
+      return table.rows.find((r) => r.numCtx === 16384)?.card?.verdict;
+    };
+    expect(await cardAt16k(4)).toBe("refuse");
+    expect(await cardAt16k(8)).toBe("spills");
   });
 
   it("the verbose answer is asked once per file, and a file without the table never asks it", async () => {

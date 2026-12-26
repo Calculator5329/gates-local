@@ -1,17 +1,18 @@
 // One basis per model in the fit table. Every context of a model is the estimate plus one offset:
 // the loaded copy's measurement minus the estimate at its context when the copy is wholly on the GPU,
-// zero otherwise. A larger context never needs less, and a smaller context of a loaded model is never
+// zero otherwise. Past the loaded context an offset below zero shrinks with the distance. A larger context never needs less, and a smaller context of a loaded model is never
 // refused while the loaded one runs.
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FitTable } from "@gates-local/contracts";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ggufBytes } from "../runtime/gguf-fixture.ts";
-import { llamaRuntime } from "../runtime/llama-engine.ts";
+import { llamaRuntime, type LlamaRuntimeOptions } from "../runtime/llama-engine.ts";
 import { useFolderRuntime } from "../runtime/route.ts";
 import { GIB, MIB } from "./constants.ts";
 import { json, startFakeServer, type FakeServer } from "./fake-http.ts";
+import { runnerVram } from "./gpu.ts";
 import { createFitTable, TABLE_CONTEXTS } from "./table.ts";
 import type { NvidiaSmiRunner } from "./types.ts";
 
@@ -69,6 +70,17 @@ it("the real qwen3.5:9b copy at 16k, wholly on the GPU: its measurement moves ev
   const t = await tableFor(QWEN9, { models: [{ name: QWEN9.name, model: QWEN9.name, size: 5.92e9, size_vram: 5.92e9, context_length: 16384 }] }, card(6926));
   expectRising(t, QWEN9.name);
   expect(rowsOf(t, QWEN9.name).find((r) => r.numCtx === 16384)).toMatchObject({ source: "measured", needVramBytes: 6926 * MIB });
+});
+
+it("a copy that holds less than its estimate: a larger context keeps less of that saving, the further it is from the loaded one", async () => {
+  const cold = rowsOf(await tableFor(QWEN9, { models: [] }, card(0)), QWEN9.name);
+  const estimateAt = (numCtx: number) => cold.find((r) => r.numCtx === numCtx)!.needVramBytes;
+  const mib = Math.ceil((estimateAt(16384) - GIB) / MIB);
+  const saved = estimateAt(16384) - mib * MIB;
+  const t = await tableFor(QWEN9, { models: [{ name: QWEN9.name, model: QWEN9.name, size: mib * MIB, size_vram: mib * MIB, context_length: 16384 }] }, card(mib));
+  expectRising(t, QWEN9.name);
+  const savedAt = (numCtx: number) => estimateAt(numCtx) - rowsOf(t, QWEN9.name).find((r) => r.numCtx === numCtx)!.needVramBytes;
+  expect([8192, 16384, 32768, 65536].map(savedAt)).toEqual([saved, saved, Math.trunc(saved / 2), Math.trunc(saved / 4)]);
 });
 
 it("every fixture, every loaded context, a measurement from 0.8 to 1.3 times its estimate or exactly the weights: need rises with context", async () => {
@@ -158,6 +170,76 @@ it("a model file whose per-layer table stays in system memory: its loaded copy i
     useFolderRuntime(undefined);
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+const NAME = "made-up-24b-Q4_K_M.gguf";
+const PID = 47_000;
+const noCard: NvidiaSmiRunner = async () => { throw Object.assign(new Error("spawn nvidia-smi ENOENT"), { code: "ENOENT" }); };
+// Linux lists every process on the card and its memory: this one is not there, so nothing in use is its own
+const beside: NvidiaSmiRunner = async (args) => (args[0]?.startsWith("--query-gpu") ? "16303, 2202, 14101\n" : "5100, /usr/bin/whisper-server, 2202\n");
+const larger = (t: FitTable) => rowsOf(t, NAME).filter((r) => r.numCtx > 16384).map((r) => [r.numCtx, r.verdict]);
+
+/** The table before and after `NAME`, a file of `gib`, is loaded at 16k on what `smi` reads. */
+async function beforeAndAfter(gib: number, smi: NvidiaSmiRunner, vramOf: LlamaRuntimeOptions["vramOf"] = (pid) => runnerVram(smi, pid), memAvailableBytes = 60e9): Promise<{ cold: FitTable; loaded: FitTable }> {
+  const folder = mkdtempSync(path.join(tmpdir(), "gl-fit-held-"));
+  writeFileSync(path.join(folder, NAME), ggufBytes({ "general.architecture": "fakearch", "fakearch.context_length": 131072 }));
+  // sparse: it has the size and takes no room on the disk
+  truncateSync(path.join(folder, NAME), gib * GIB);
+  const runtime = llamaRuntime({
+    folder: () => folder, binary: () => "/opt/fake/llama-server", flags: () => [], vramOf,
+    launch: async () => ({ pid: PID, baseUrl: "http://127.0.0.1:1", alive: () => true, stop: async () => undefined }),
+  });
+  useFolderRuntime(runtime);
+  const table = () => tableFor({ name: NAME, weights: gib * GIB, show: {} }, { models: [] }, smi, memAvailableBytes, false);
+  try {
+    const cold = await table();
+    await runtime.load(NAME, 16384, new AbortController().signal);
+    return { cold, loaded: await table() };
+  } finally {
+    useFolderRuntime(undefined);
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+/** Windows: the card's own figures, and no memory for any process. */
+const windows = (usedMib: number): NvidiaSmiRunner => async (args) =>
+  args[0]?.startsWith("--query-gpu") ? `16303, ${usedMib}, ${16303 - usedMib}\n` : `${PID}, C:\\fake\\llama-server.exe, [N/A]\n900, C:\\Windows\\dwm.exe, [N/A]\n`;
+
+describe("a loaded model file claims no more of the card than was read", () => {
+  it("with no NVIDIA card it runs in system memory, loaded or not", async () => {
+    const { cold, loaded } = await beforeAndAfter(5, noCard);
+    const said = (t: FitTable) => rowsOf(t, NAME).map((r) => [r.numCtx, r.source, r.verdict, r.words?.mark]);
+    expect(said(loaded), show(loaded)).toEqual(said(cold));
+    expect(rowsOf(loaded, NAME)[1]?.words?.mark).toBe("Runs in system memory, slower");
+  });
+
+  it("a loaded copy's weights are already in the memory read as available, so a larger context gets no second credit for them", async () => {
+    const { cold, loaded } = await beforeAndAfter(8, noCard, undefined, 12e9);
+    expect(larger(cold), show(cold)).toEqual([[32768, "refuse"], [65536, "refuse"]]);
+    expect(larger(loaded), show(loaded)).toEqual(larger(cold));
+  });
+
+  it("a llama-server that is on no card, beside one with room, is said to run in system memory", async () => {
+    const { loaded } = await beforeAndAfter(5, beside);
+    const row = rowsOf(loaded, NAME).find((r) => r.numCtx === 16384)!;
+    expect(row, show(loaded)).toMatchObject({ source: "estimate", verdict: "spills", spillRamBytes: row.needVramBytes });
+  });
+
+  it("a 24 GB file on a 16 GB card that names no holder still spills, at every context", async () => {
+    // the second time the reading of its own share fails, and the card's figures still bound it
+    for (const vramOf of [undefined, async () => Promise.reject(new Error("nvidia-smi broke"))]) {
+      const { loaded } = await beforeAndAfter(24, windows(15_800), vramOf);
+      expect(rowsOf(loaded, NAME).map((r) => [r.source, r.verdict]), show(loaded)).toEqual(TABLE_CONTEXTS.map(() => ["estimate", "spills"]));
+      const row = rowsOf(loaded, NAME).find((r) => r.numCtx === 16384)!;
+      expect(row.spillRamBytes, show(loaded)).toBe(row.needVramBytes - 15_800 * MIB);
+    }
+  });
+
+  it("a file the card has room for fits, by the estimate and never as measured", async () => {
+    const { cold, loaded } = await beforeAndAfter(8, windows(11_000));
+    const at = (t: FitTable) => rowsOf(t, NAME).map((r) => [r.numCtx, r.needVramBytes, r.source]);
+    expect(at(loaded), show(loaded)).toEqual(at(cold));
+    expect(rowsOf(loaded, NAME).find((r) => r.numCtx === 16384), show(loaded)).toMatchObject({ source: "estimate", verdict: "fits", spillRamBytes: 0 });
+  });
 });
 
 it("a model that holds 8k at most has one row, at 8k", async () => {

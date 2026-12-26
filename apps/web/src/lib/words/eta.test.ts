@@ -16,6 +16,10 @@ describe("download time left", () => {
     expect(etaText(p({ completedBytes: 0, totalBytes: 6.6 * GB, bytesPerSecond: 50e6 }))).toBe(`0.0 of 6.1${SP}GB · 50 MB/s · about 3 min left`);
   });
 
+  it("what the download says about itself wins over a made-up speed", () => {
+    expect(etaText(p({ completedBytes: 4.1 * GB, totalBytes: 6.6 * GB, bytesPerSecond: 100e6, message: "Stalled, waiting for data" }))).toBe("Stalled, waiting for data");
+  });
+
   it("labels the phases after the bytes are in instead of a time from download speed", () => {
     expect(etaText(p({ state: "verifying", completedBytes: 6.6 * GB, totalBytes: 6.6 * GB, bytesPerSecond: 90e6 }))).toBe("Verifying the download");
     expect(etaText(p({ completedBytes: 6.6 * GB, totalBytes: 6.6 * GB, bytesPerSecond: 90e6 }))).toBe("Finishing the download");

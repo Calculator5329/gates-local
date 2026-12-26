@@ -140,6 +140,19 @@ it("a first list read while no Ollama answers leaves the list unknown, never emp
   expect(store.getState().models).toBeUndefined();
 });
 
+it("a first list that cannot be read is told apart from one still being read, and the next answer clears it", async () => {
+  const first = defer<Promise<never>>();
+  const { session, store, calls, hydrated } = await boot({ "models.list": () => first.promise, "models.refresh": async () => listed([info(QWEN, true)]) });
+  await vi.waitFor(() => expect(calls).toContain("models.list"));
+  expect(store.getState()).toMatchObject({ models: undefined, modelsFailed: false });
+  first.resolve(Promise.reject(new Error("no answer")));
+  await hydrated();
+  await vi.waitFor(() => expect(store.getState()).toMatchObject({ models: undefined, modelsFailed: true }));
+  await session.recheckRuntime();
+  expect(store.getState().models?.map((m) => m.name)).toEqual([QWEN]);
+  expect(store.getState().modelsFailed).toBe(false);
+});
+
 it("BD-CO-01 Retry on the phone shows a model installed after the first load", async () => {
   const { session, store, hydrated } = await boot({ "models.list": async () => listed([info(QWEN, true)]), "models.refresh": async () => listed([info(QWEN, true), info(GEMMA)]) });
   await hydrated();

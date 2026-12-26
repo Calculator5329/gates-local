@@ -14,6 +14,7 @@ const fakes = vi.hoisted(() => ({
   call: (_method: string, _params: unknown): Promise<unknown> => Promise.reject(new Error("not connected")),
   saved: [] as { name: string; text: Promise<string> }[],
   kept: [] as string[],
+  looks: 0,
 }));
 vi.mock("../composer/Composer.tsx", () => ({ Composer: () => null, CountMenu: () => null, OptsMenu: () => null, PlusMenu: () => null }));
 vi.mock("../lib/ui/ui.tsx", async (original) => ({ ...await original<typeof import("../lib/ui/ui.tsx")>(), Tip: () => null }));
@@ -30,6 +31,7 @@ vi.mock("../lib/ui/kit/async.ts", async (original) => ({
 vi.mock("../lib/session/index.ts", async (original) => ({
   ...await original<typeof import("../lib/session/index.ts")>(),
   call: (method: string, params: unknown) => fakes.call(method, params),
+  lookAgain: () => { fakes.looks++; },
 }));
 
 const SETTINGS: Settings = methodSamples["settings.get"].result;
@@ -46,7 +48,7 @@ let createRoot: typeof import("react-dom/client")["createRoot"];
 beforeEach(async () => {
   installBrowser();
   Object.assign(media, { phone: false, touch: false });
-  Object.assign(fakes, { call: () => Promise.reject(new Error("not connected")), saved: [], kept: [] });
+  Object.assign(fakes, { call: () => Promise.reject(new Error("not connected")), saved: [], kept: [], looks: 0 });
   listeners = new Map();
   const listen = (t: string, l: (e: unknown) => void) => { listeners.set(t, [...listeners.get(t) ?? [], l]); };
   doc = new FakeDocument();
@@ -313,6 +315,18 @@ it("on a phone Settings and Pictures lie over the chat, which stays mounted unde
     await set({ view: "thread" });
     expect(one(".stage")?.getAttribute("inert")).toBeNull();
   }
+});
+
+it("coming back to the window, and opening the model picker, each look at the models again", async () => {
+  await mount(OPEN);
+  expect(fakes.looks).toBe(0);
+  await fire("focus", {});
+  expect(fakes.looks).toBe(1);
+  await set({ pop: { id: "picker", kb: false } });
+  expect(fakes.looks).toBe(2);
+  await set({ pop: { id: "picker", kb: false, ready: true } });
+  await set({ pop: null });
+  expect(fakes.looks, "only the opening looks").toBe(2);
 });
 
 it("an open sheet sits over a scrim that closes it", async () => {

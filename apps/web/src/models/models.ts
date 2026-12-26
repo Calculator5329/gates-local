@@ -1,4 +1,4 @@
-import { type BlockingTurn, type CallOptions, type MemoryState, type MethodName, type ModelInfo, type Params, type Payload, type ResultOf, type RuntimeStatus, type SyncMetadata, type SyncRow, methodSync, pushSync, runtimeUsable } from "@gates-local/contracts";
+import { type BlockingTurn, type CallOptions, type MemoryState, type MethodName, type ModelInfo, type Params, type Payload, type ResultOf, type RuntimeStatus, type SyncMetadata, type SyncRow, WireError, methodSync, pushSync, runtimeUsable } from "@gates-local/contracts";
 import { draftHolds } from "../lib/store/drafts.ts";
 import { type ModelDecision, choosable, modelChoice as pickChoice, modelNameKey } from "./pick.ts";
 import { describeModel, k } from "../lib/words/format.ts";
@@ -40,6 +40,7 @@ export function memoryRefusal(model: string, numCtx: number): string {
 }
 
 const TYPED_LOAD_EVERY_MS = 60_000;
+const LOOK_EVERY_MS = 3000;
 
 export function reconcilePulls(pulls: State["pulls"], pending: ResultOf<"models.pulls"> | typeof NA | undefined): State["pulls"] {
   if (pending === NA || pending === undefined) return pulls;
@@ -91,7 +92,7 @@ export const decided = (d: ModelDecision): Partial<State> => (d.kind === "keep" 
 
 // why: the list and its choice in one update, so no render shows models with none chosen
 const withModels = (models: readonly ModelInfo[]) => (s: State): Partial<State> =>
-  ({ models, pulls: settlePulls(s.pulls, models), ...decided(modelChoice({ ...s, models })) });
+  ({ models, modelsFailed: false, pulls: settlePulls(s.pulls, models), ...decided(modelChoice({ ...s, models })) });
 
 export function createModels({ applyServerEvent, call, probe, act, isNA, restoreSaved, blockingFor, newer }: ModelEffects) {
   async function refreshCatalog(): Promise<void> {
@@ -111,8 +112,26 @@ export function createModels({ applyServerEvent, call, probe, act, isNA, restore
     if (getState().catalog === undefined) void refreshCatalog();
   };
 
+  function listFailed(held: State["models"], error: unknown): void {
+    // why: a read the connection cut is asked again as it comes back
+    if (error instanceof WireError && error.code === "closed") return;
+    // why: another list landed meanwhile, so the one shown is newer than the read that failed
+    applyServerEvent((s) => (s.models === held ? { modelsFailed: true } : {}));
+  }
+
   async function refreshModels(): Promise<void> {
-    await call("models.refresh", {}, { onResult: listLanded }).catch(() => undefined);
+    const held = getState().models;
+    await call("models.refresh", {}, { onResult: listLanded }).catch((e: unknown) => listFailed(held, e));
+  }
+
+  let lookedAt = Number.NEGATIVE_INFINITY;
+
+  // why: a model pulled in a terminal is pushed by nothing, so the window looks when it is looked at
+  function lookAgain(): void {
+    const now = performance.now();
+    if (!chatReady(getState()) || now - lookedAt < LOOK_EVERY_MS) return;
+    lookedAt = now;
+    void refreshModels();
   }
 
   let refusal: string | null = null;
@@ -186,6 +205,7 @@ export function createModels({ applyServerEvent, call, probe, act, isNA, restore
   }
 
   async function recheckRuntime(): Promise<void> {
+    applyServerEvent((s) => (s.models === undefined ? { modelsFailed: false } : {}));
     const landed = { onResult: (runtime: RuntimeStatus, sync: SyncMetadata | undefined) => { if (newer(RUNTIME, sync)) applyServerEvent({ runtime }); } };
     const asked = getState().unavailable["runtime.retry"]
       ? call("runtime.discover", {}, landed)
@@ -231,6 +251,6 @@ export function createModels({ applyServerEvent, call, probe, act, isNA, restore
       });
   }
 
-  return { listLanded, refreshModels, refreshCatalog,
+  return { listLanded, listFailed, refreshModels, lookAgain, refreshCatalog,
     pickModel, typedInComposer, pull, cancelPull, removeModel, recheckRuntime, runtimeChanged, modelsChanged, pullChanged, loadChanged };
 }

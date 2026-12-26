@@ -121,6 +121,8 @@ export interface State {
   readonly fileToken: string | null;
   readonly runtime: RuntimeStatus | undefined;
   readonly models: readonly ModelInfo[] | undefined;
+  // why: the last read of the list failed, so `models` is what an earlier one said, or nothing yet
+  readonly modelsFailed: boolean;
   readonly threads: readonly Thread[];
   readonly messages: Readonly<Record<string, readonly Message[]>>;
   readonly turns: Readonly<Record<string, LiveTurn>>;
@@ -212,6 +214,7 @@ const initial: State = {
   fileToken: null,
   runtime: undefined,
   models: undefined,
+  modelsFailed: false,
   threads: [],
   messages: {},
   turns: {},

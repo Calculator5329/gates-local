@@ -51,7 +51,11 @@ export function createRuntimeHandlers(deps: RuntimeHandlerDeps) {
     "models.suggested": () => suggestedList(chatList()),
     "models.estimate": ({ name, numCtx }) =>
       estimateTyped({ ...(deps.lookup ? { lookup: deps.lookup } : {}), ...(deps.fit ? { fit: deps.fit } : {}) }, name, numCtx, AbortSignal.timeout(10_000)),
-    "models.pulls": () => deps.pulls.pending(),
+    "models.pulls": () => {
+      // why: a model that got installed another way has no failed download to show
+      for (const m of deps.catalog.current() ?? []) deps.pulls.forget(m.name);
+      return deps.pulls.listed();
+    },
     "models.pull": ({ name }) => {
       ready();
       return deps.pulls.pull(name);

@@ -219,6 +219,7 @@ export function timeLeft(seconds: number): string {
 
 export function etaText(p: PullProgress, { speed = true }: { speed?: boolean } = {}): string {
   if (p.state === "verifying") return "Verifying the download";
+  if (p.state === "downloading" && p.message !== undefined) return p.message;
   const total = p.totalBytes;
   if (total && p.completedBytes >= total) return "Finishing the download";
   // external: Ollama names a pull's files one by one; the total is unknown till then

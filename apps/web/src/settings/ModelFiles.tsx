@@ -3,7 +3,6 @@ import type { SettingsPatch } from "@gates-local/contracts";
 import { folderDialog, refreshModels, updateSettings } from "../lib/session/index.ts";
 import { NA, type State, getState, useStore } from "../lib/store/store.ts";
 import { Icon } from "../lib/ui/icons.tsx";
-import { useDocumentEvent } from "../lib/ui/kit/events.ts";
 import { Status } from "../lib/ui/settings-controls.tsx";
 import { Row, useAct } from "../lib/ui/settings-ui.tsx";
 
@@ -24,7 +23,6 @@ export function ModelFiles() {
   const folder = current?.modelFilesFolder;
   // oxlint-disable-next-line gates/effect-needs-reason -- files can be added to the folder while the app runs, so opening this row reads the models again
   useEffect(() => { if (folder !== undefined) void refreshModels(); }, [folder]);
-  useDocumentEvent("focus", () => { if (folder !== undefined) void refreshModels(); }, { on: "window" });
   if (current === undefined || locked) return null;
   const save = async (patch: SettingsPatch): Promise<string | null> => {
     const mark = { models: getState().models };

@@ -56,3 +56,15 @@ it("SN-16 thread retries always offer Try again, which shows the conversation ag
   expect(boundary.state).toEqual({ error: null, retried: true });
   expect(renderToStaticMarkup(boundary.render())).toBe("<p>Conversation</p>");
 });
+
+it("names what went wrong in one line, with the rest left to Copy error", () => {
+  const boundary = new ErrorBoundary({ scope: "thread", children: null });
+  const failed = new Error("Saved message could not render");
+  failed.stack = "Error: Saved message could not render\n    at Message (thread.js:12:3)";
+  boundary.state = { ...ErrorBoundary.getDerivedStateFromError(failed), retried: false };
+  const html = renderToStaticMarkup(boundary.render());
+  expect(html).toContain("Error: Saved message could not render");
+  expect(html).not.toContain("thread.js");
+  boundary.state = { error: "x".repeat(500), retried: false };
+  expect(renderToStaticMarkup(boundary.render())).toContain(`>${"x".repeat(159)}…<`);
+});

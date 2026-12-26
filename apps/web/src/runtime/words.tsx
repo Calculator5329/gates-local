@@ -1,10 +1,11 @@
 import { type ReactNode, useState } from "react";
 import { isModelFile, runtimeUsable, type RuntimeStatus } from "@gates-local/contracts";
 import { canChat } from "../models/pick.ts";
+import { useAfter } from "../lib/ui/kit/flash.ts";
 import { useNow } from "../lib/ui/kit/now.ts";
 import { NBSP, etaText, gb } from "../lib/words/format.ts";
 import { recheckRuntime } from "../lib/session/index.ts";
-import { NA, type State } from "../lib/store/store.ts";
+import { NA, type State, useStore } from "../lib/store/store.ts";
 import { stalledNow } from "./install-stall.ts";
 
 export type Rt = "ready" | "installing" | "starting" | "missing" | "wrong" | "stopped" | "error" | "offline";
@@ -20,6 +21,17 @@ export function unread(s: Pick<State, "runtime">): boolean {
 export const searching = (s: Pick<State, "runtime">): boolean => s.runtime?.state === "starting" && s.runtime.owner !== "app";
 
 export const CONNECTING = "Connecting…";
+export const STILL_CONNECTING = "Still connecting";
+export const SLOW_MS = 10_000;
+
+export function useStillConnecting(waiting: boolean): string | undefined {
+  const slow = useAfter(SLOW_MS, waiting ? "connect" : null);
+  const elsewhere = useStore((s) => s.unavailable["runtime.retry"] === true);
+  if (!slow) return undefined;
+  return elsewhere ? "Check that Gates Local is open on the computer." : "If this stays, close Gates Local and open it again.";
+}
+
+export const reloadWindow = (): void => window.location.reload();
 
 // why: the server sends no start time for a look, so it counts from when this place first showed it
 export function Looked() {
@@ -93,6 +105,9 @@ export function installWords(i: InstallSize | undefined): string | undefined {
 }
 
 export { stalledNow } from "./install-stall.ts";
+
+export const OWN_STOPPED = "Ollama stopped";
+export const OWN_STOPPED_BODY = "Retry starts it again.";
 
 export const STALLED = "Download stalled";
 
@@ -197,7 +212,7 @@ export function rtInfo(s: RtSource): { dot: string; text: ReactNode; tip: string
     case "wrong":
       return { dot: "err", text: <b>{PORT_TAKEN_SHORT}</b>, tip: `Something other than Ollama answers on port ${port}.` };
     case "stopped":
-      return { dot: "warn", text: <b>Ollama stopped</b>, tip: own === "" ? `Nothing answers on port ${port}. Start Ollama, then retry.` : `${own} It starts when Gates Local opens.` };
+      return { dot: "warn", text: <b>Ollama stopped</b>, tip: own === "" ? `Nothing answers on port ${port}. Start Ollama, then retry.` : `${own} Retry in Settings › Runtime starts it again.` };
     case "error":
       return { dot: "err", text: <b>{failWords(s.runtime?.failure).title}</b>, tip: "Open Settings › Runtime for details and Retry." };
     case "offline":

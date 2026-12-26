@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { json, startFakeServer, type FakeServer } from "../fit/fake-http.ts";
 import { ChatWireError, RuntimeRefusal, type ChatPart } from "./engine.ts";
+import type { RunnerVram } from "../fit/gpu.ts";
 import { writeGguf } from "./gguf-fixture.ts";
 import { FOLDER_FILE_REMOVE, NO_BINARY, llamaChatBody, llamaRuntime, openAiMessages, startArgs } from "./llama-engine.ts";
 import type { LaunchRequest, Launched } from "./llama-process.ts";
@@ -73,7 +74,7 @@ afterEach(async () => {
   runtimes = [];
 });
 
-function engine(script: { current: Script }, overrides: { binary?: string | undefined; flags?: readonly string[]; vram?: number } = {}) {
+function engine(script: { current: Script }, overrides: { binary?: string | undefined; flags?: readonly string[]; vram?: RunnerVram } = {}) {
   const fake = fakeLauncher(script);
   const runtime = llamaRuntime({
     folder: () => folder,
@@ -182,6 +183,22 @@ describe("one process at a time", () => {
     expect([fake.starts.length, fake.stops()]).toEqual([3, 2]);
     expect(fake.starts[2]?.args.slice(0, 4)).toEqual(["-m", path.join(folder, PLAIN), "--mmproj", path.join(folder, "pair", "mmproj-made-up.gguf")]);
     expect((await runtime.ps()).models.map((m) => m.name)).toEqual([PLAIN]);
+  });
+
+  it("a copy nobody measured holds at most its file and what the card has in use, and says it is a ceiling", async () => {
+    const fileBytes = statSync(path.join(folder, THINKER)).size;
+    const psWith = async (vram?: RunnerVram) => {
+      const { runtime } = engine({ current: thinkingReply }, vram === undefined ? {} : { vram });
+      await runtime.load(THINKER, 8192, new AbortController().signal);
+      const [entry] = (await runtime.ps()).models;
+      expect((await runtime.listLoaded())[0]?.sizeVramBytes).toBe(entry?.size_vram);
+      return [entry?.size_vram, entry?.vramAtMost];
+    };
+    expect(await psWith({ atMost: 100 })).toEqual([100, true]);
+    expect(await psWith({ atMost: 9e9 })).toEqual([fileBytes, true]);
+    expect(await psWith()).toEqual([fileBytes, true]);
+    expect(await psWith(0)).toEqual([0, undefined]);
+    expect(await psWith(3e9)).toEqual([3e9, undefined]);
   });
 
   it("refuses to swap models while the running one is still replying", async () => {

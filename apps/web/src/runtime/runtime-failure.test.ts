@@ -253,6 +253,32 @@ describe("a stalled engine download is one reading: the first window, the banner
   });
 });
 
+const settings = { defaultNumCtx: 16384, thinking: true, theme: "dark", tools: true, imageGen: true } as const;
+
+it("the app's own Ollama that ends mid-session says it stopped and that Retry starts it again, on the banner and the first window", async () => {
+  const p = await places({ state: "stopped", owner: "none", baseUrl: "http://127.0.0.1:11435", detail: "The app's Ollama exited with SIGKILL. Retry starts it again. Log: /x" }, text, { settings: { ...settings, runtimeMode: "app" } });
+  for (const where of ["banner", "first"]) {
+    expect(p[where], where).toContain("Ollama stopped");
+    expect(p[where], where).toContain("Retry starts it again.");
+    expect(p[where], where).not.toMatch(/when Gates Local opens|localhost|SIGKILL/);
+  }
+});
+
+it("an Ollama the person runs that ends says to start it, with Retry", async () => {
+  const p = await places({ state: "stopped", owner: "none", baseUrl: "http://127.0.0.1:11434" }, text, { settings: { ...settings, runtimeMode: "system" } });
+  for (const where of ["banner", "first"]) expect(p[where], where).toMatch(/Start Ollama, then (press )?retry/i);
+});
+
+it("with no Ollama installed the banner's first button is the app's own copy, where it can run one", async () => {
+  const missing = { state: "missing", owner: "none", baseUrl: "http://127.0.0.1:11434" } as const;
+  const html = (await places(missing, (h) => h, { settings: { ...settings, runtimeMode: "system" } }))["banner"] ?? "";
+  expect(html).toMatch(/btn primary"[^>]*>Use Gates Local&#x27;s Ollama/);
+  expect(html.match(/btn primary/g)).toHaveLength(1);
+  const none = (await places({ ...missing, noAppCopy: true }, (h) => h, { settings: { ...settings, runtimeMode: "system" } }))["banner"] ?? "";
+  expect(none).not.toContain("Use Gates Local");
+  expect(none).toMatch(/btn primary"[^>]*>Retry/);
+});
+
 it("a start that failed still says Ollama didn't start", async () => {
   const p = await places(exited);
   for (const [where, words] of Object.entries(p)) {

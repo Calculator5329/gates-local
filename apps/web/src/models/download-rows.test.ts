@@ -389,3 +389,47 @@ it("a model that joins the catalog after the rows are grouped comes at the end, 
   });
   expect(groups().slice(0, 2)).toEqual([["Recommended", ["a:1"]], ["Also available", ["b:1", "c:1", "0new:1"]]]);
 });
+
+const failed = (name: string, message: string): PullProgress => ({ name, state: "error", completedBytes: GIB, message });
+const failedRow = (name: string) => all((el) => el.getAttribute("data-failed") === name)[0] ?? null;
+const FULL = "Not enough disk space. Free some, then try again.";
+it("a download that failed before the page opened says why on its row, until it is asked for again", async () => {
+  await mountTab({ catalog: [entry("a:1", false)], fitTable: tableOf([fitOf("a:1", "fits")]), pulls: { "a:1": failed("a:1", FULL) } });
+  expect(errorOf("a:1")).toBe(FULL);
+  expect(failedRow("a:1"), "said once").toBeNull();
+  calls.pull.fn = (name) => { store.setState({ pulls: { [name]: { name, state: "queued", completedBytes: 0 } } }); return Promise.resolve(null); };
+  await fire(offered(), "onClick");
+  expect(errorOf("a:1")).toBeNull();
+});
+
+it("a failed name that is not on offer has its own row, with its reason, a retry and a way to dismiss it", async () => {
+  const asked: string[] = [], dismissed: string[] = [];
+  calls.pull.fn = (name) => { asked.push(name); return Promise.resolve(null); };
+  calls.cancel.fn = (name) => { dismissed.push(name); return Promise.resolve(null); };
+  await mountTab({ catalog: [entry("a:1", false), entry("big:1", false)], fitTable: tableOf([fitOf("a:1", "fits"), fitOf("big:1", "refuse")]), pulls: { "me/odd:7b": failed("me/odd:7b", "Interrupted when Gates Local closed."), "big:1": failed("big:1", FULL) } });
+  expect(failedRow("me/odd:7b")?.textContent).toContain("Interrupted when Gates Local closed.");
+  expect(failedRow("big:1")?.textContent, "one too big for this computer is folded away, so it is said here").toContain(FULL);
+  await fire(byTestId("models.failed.retry", failedRow("me/odd:7b")!), "onClick");
+  expect(asked).toEqual(["me/odd:7b"]);
+  await fire(byTestId("models.failed.dismiss", failedRow("me/odd:7b")!), "onClick");
+  expect(dismissed).toEqual(["me/odd:7b"]);
+});
+
+it("a failed name the box below holds is said there alone, and a model installed since has no failure to show", async () => {
+  await mountTab({ catalog: [], pulls: { "me/odd:7b": failed("me/odd:7b", FULL) } });
+  await type("me/odd:7b");
+  expect(failedRow("me/odd:7b")).toBeNull();
+  expect(all((el) => el.classList.includes("act-err")).map((el) => el.textContent)).toEqual([FULL]);
+  await type("other:1");
+  expect(failedRow("me/odd:7b")).not.toBeNull();
+  await update({ models: [{ name: "me/odd:7b", digest: "d", sizeBytes: 1, modifiedAt: "2026-11-01T00:00:00Z", capabilities: ["completion"] }] as unknown as import("../lib/store/store.ts").State["models"] });
+  expect(failedRow("me/odd:7b")).toBeNull();
+});
+
+it("a download with no data coming says so in place of its speed and time", async () => {
+  const p: PullProgress = { ...downloading("a:1", GIB), message: "Stalled, waiting for data" };
+  store.setState({ catalog: [entry("a:1", false)] });
+  act(() => root.render(createElement(view.DownloadingRow, { p })));
+  const words = all((el) => el.classList.includes("dl-status")).map((el) => el.textContent);
+  expect(new Set(words)).toEqual(new Set(["Stalled, waiting for data"]));
+});

@@ -43,8 +43,19 @@ export function rowOf(s: { readonly fitTable: FitTable | undefined; readonly mod
 
 export const answers = (table: FitTable | undefined): table is FitTable => table !== undefined && table.memory.kind !== "unreadable" && table.rows.length > 0;
 
-export type RowPhase = "fresh" | "checking" | "none";
-export const phaseOf = (table: FitTable | undefined, fit: TableFit | undefined): RowPhase => fit !== undefined ? "fresh" : answers(table) ? "none" : "checking";
+export type RowPhase = "fresh" | "checking" | "none" | "unreadable";
+export function phaseOf(table: FitTable | undefined, fit: TableFit | undefined): RowPhase {
+  if (fit !== undefined) return "fresh";
+  if (table?.memory.kind === "unreadable") return "unreadable";
+  return answers(table) ? "none" : "checking";
+}
+
+// why: matches the server's words for a driver newer than the loaded module (fit/gpu.ts)
+export const unreadWords = (detail: string): string =>
+  /driver was updated/i.test(detail) ? "The graphics driver was updated. Restart the computer." : "If it stays this way, restart the computer.";
+
+export const unreadDetail = (table: FitTable | undefined): string | undefined =>
+  table?.memory.kind === "unreadable" ? table.memory.detail : undefined;
 
 export const stopsChat = (fit: TableFit | undefined): boolean => (fit?.stops.length ?? 0) > 0;
 

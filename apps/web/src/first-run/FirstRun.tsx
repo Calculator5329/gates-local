@@ -1,13 +1,14 @@
 import { type ReactNode, useState } from "react";
 import type { CatalogEntry } from "@gates-local/contracts";
-import { suggestedOf } from "../picker/picker-models.ts";
-import { recommendedEntry } from "../runtime/first-offer.ts";
-import { CONNECTING, INSTALL_TITLE, Looked, PORT_TAKEN, PORT_TAKEN_BODY, STALLED, booting, canUseOwn, failWhy, failWords, installStep, installWords, ownCopyNote, portOf, rtOf, underTitle, unread, useInstallStall, usableOf } from "../runtime/words.tsx";
+import { downloadFirst } from "../runtime/first-download.ts";
+import { recommendedEntry, runsAt } from "../runtime/first-offer.ts";
+import { CONNECTING, INSTALL_TITLE, Looked, OWN_STOPPED, OWN_STOPPED_BODY, PORT_TAKEN, PORT_TAKEN_BODY, SLOW_MS, STALLED, STILL_CONNECTING, booting, canUseOwn, failWhy, failWords, installStep, installWords, ownCopyNote, portOf, reloadWindow, rtOf, underTitle, unread, useInstallStall, useStillConnecting, usableOf } from "../runtime/words.tsx";
 import { DlButton, canCancelPull } from "../models/ModelDownloads.tsx";
 import { type Verdict, aGpu, ctxFor, describeModel, etaText, gb, k, needHow, noGpu, verdictOf } from "../lib/words/format.ts";
 import { Icon } from "../lib/ui/icons.tsx";
-import { type RowPhase, phaseOf, rowOf } from "../fit/fit-table.ts";
-import { finishFirstRun, firstPull, openSettings, pull, cancelPull, recheckRuntime } from "../lib/session/index.ts";
+import { checkMemoryAgain } from "../fit/check-again.ts";
+import { type RowPhase, phaseOf, rowOf, unreadDetail, unreadWords } from "../fit/fit-table.ts";
+import { finishFirstRun, firstPull, openSettings, cancelPull, recheckRuntime } from "../lib/session/index.ts";
 import { NA, type State, useStore } from "../lib/store/store.ts";
 import { canChat, chatBlockedReason, chatModels, pickedModel } from "../models/pick.ts";
 import { focusComposer } from "../composer/focus.ts";
@@ -38,20 +39,20 @@ function startChat(): void {
 
 // why: the first message queues while the model downloads, and the model button shows its progress
 function downloadAndChat(name: string): void {
-  void pull(name);
+  downloadFirst(name);
   startChat();
 }
 
 const pendingWord = (phase: RowPhase): string => (phase === "checking" ? "Checking…" : "Couldn't check");
 
-function RecCard({ tag, have, entry, children }: { tag: string; have: boolean; entry?: CatalogEntry | undefined; children?: ReactNode }) {
+function RecCard({ tag, have, entry, size, children }: { tag: string; have: boolean; entry?: CatalogEntry | undefined; size?: number | undefined; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const catalog = useStore((s) => (s.catalog === NA ? undefined : s.catalog));
   const info = useStore((s) => s.models?.find((m) => m.name === tag));
   const cpu = useStore((s) => noGpu(s.gpu));
-  const ctx = useStore((s) => ctxFor(s.numCtx, s.models, tag));
-  const fit = useStore((s) => rowOf(s, tag));
-  const phase = useStore((s) => phaseOf(s.fitTable, rowOf(s, tag)));
+  const ctx = useStore((s) => ctxFor(size ?? s.numCtx, s.models, tag));
+  const fit = useStore((s) => rowOf(s, tag, size));
+  const phase = useStore((s) => phaseOf(s.fitTable, rowOf(s, tag, size)));
   const v = fit ? verdictOf(fit) : undefined;
   const d = describeModel(tag, catalog);
   return (
@@ -112,18 +113,25 @@ const rtOfState = (s: State) => rtOf(s);
 
 function NoModels() {
   const [cancelled, setCancelled] = useState(false);
-  const entry = useStore(recommendedEntry);
+  const offered = useStore(recommendedEntry);
+  const [kept, keep] = useState<string>();
+  const drawn = useStore((s) => (s.catalog === NA ? undefined : s.catalog?.find((c) => c.name === kept)));
+  // why: a memory check that lands late changes the verdict, never the model under the pointer
+  const entry = drawn ?? offered;
+  if (entry !== undefined && entry.name !== kept) keep(entry.name);
+  const checked = useStore((s) => s.catalog !== NA && s.catalog?.some((c) => c.fit !== undefined) === true);
   const catalogNA = useStore((s) => s.catalog === NA);
   const pullNA = useStore((s) => s.unavailable["models.pull"] === true);
-  const example = useStore((s) => suggestedOf(s)?.example);
   const canCancel = useStore(canCancelPull);
   const active = useStore(firstPull);
   const p = useStore((s) => (active === undefined ? undefined : s.pulls[active]));
   const cpu = useStore((s) => noGpu(s.gpu));
-  const fresh = useStore(s => entry === undefined ? undefined : rowOf(s, entry.name));
+  const size = useStore((s) => (entry === undefined ? undefined : runsAt(s, entry.name)));
+  const fresh = useStore(s => entry === undefined ? undefined : rowOf(s, entry.name, size));
+  const unreadable = useStore((s) => unreadDetail(s.fitTable));
   const st = "\u00A0";
   const tooOld = useStore((s) => chatBlockedReason(s.models, undefined));
-  const sub = tooOld ?? (fresh === undefined ? undefined : foundWords(verdictOf(fresh), cpu).sub);
+  const sub = tooOld ?? (fresh !== undefined ? foundWords(verdictOf(fresh), cpu).sub : unreadable === undefined ? undefined : unreadWords(unreadable));
   if (active !== undefined && p !== undefined) {
     return (
       <Shell st={st} title="Downloading your first model" sub={sub}>
@@ -153,20 +161,24 @@ function NoModels() {
       </Shell>
     );
   }
-  if (entry === undefined || pullNA) {
+  if (pullNA || catalogNA) {
     return (
-      <Shell st={st} title={pullNA ? "No model installed yet" : "Download your first model"}>
-        <p className="fr-note na">
-          {pullNA || catalogNA ? "Gates Local can't download models from here. " : ""}
-          On the computer, download one with Ollama{example === undefined ? "" : <>, for example <span className="mono">ollama pull {example}</span></>}, then press Retry.
-        </p>
+      <Shell st={st} title="No model installed yet">
+        <p className="fr-note na">Gates Local can't download models from here. On the computer, download one in Gates Local, then press Retry.</p>
         <Cta label="Retry" onGo={() => void recheckRuntime()} />
       </Shell>
     );
   }
+  if (entry === undefined) {
+    return (
+      <Shell st={st} title="Download your first model" sub={checked ? "This computer has too little memory for the suggested models. A smaller one may run." : undefined}>
+        <Cta label="Choose a model" onGo={() => openSettings("models", true)} link="Retry" onLink={() => void recheckRuntime()} />
+      </Shell>
+    );
+  }
   return (
-    <Shell st={st} title="Download your first model" sub={sub}>
-      <RecCard tag={entry.name} have={false} entry={entry} />
+    <Shell st={st} title="Download your first model" sub={sub} why={unreadable}>
+      <RecCard tag={entry.name} have={false} entry={entry} size={size} />
       {cancelled ? (
         <>
           <Cta
@@ -217,8 +229,14 @@ function Found() {
   const cpu = useStore((s) => noGpu(s.gpu));
   const fresh = useStore(s => rowOf(s, tag));
   const phase = useStore(s => phaseOf(s.fitTable, rowOf(s, tag)));
-  const words = fresh !== undefined ? foundWords(verdictOf(fresh), cpu) : { title: phase === "checking" ? "Checking memory" : "Couldn't check memory" };
-  const dot = fresh === undefined ? (phase === "checking" ? "run" : "warn") : fresh.verdict === "refuse" ? "err" : "ok";
+  const unreadable = useStore((s) => (fresh === undefined ? unreadDetail(s.fitTable) : undefined));
+  const [asking, ask] = useState(false);
+  const retry = () => {
+    ask(true);
+    void checkMemoryAgain().finally(() => ask(false));
+  };
+  const words = fresh !== undefined ? foundWords(verdictOf(fresh), cpu) : { title: phase === "checking" ? "Checking memory" : "Couldn't check memory", ...(unreadable === undefined ? {} : { sub: unreadWords(unreadable) }) };
+  const dot = fresh === undefined ? (phase === "checking" || asking ? "run" : "warn") : fresh.verdict === "refuse" ? "err" : "ok";
   return (
     <Shell
       st={
@@ -229,11 +247,14 @@ function Found() {
       }
       title={words.title}
       sub={words.sub}
+      why={unreadable}
       wait
     >
       {tag !== undefined ? <RecCard tag={tag} have /> : null}
       {fresh?.verdict === "refuse" ? (
         <Cta label="Choose a model" onGo={() => finishFirstRun("models")} link="Start chatting anyway" onLink={startChat} />
+      ) : unreadable !== undefined ? (
+        <Cta label="Retry" onGo={retry} link="Start chatting" onLink={startChat} />
       ) : (
         <Cta label="Start chatting" onGo={startChat} link="Change defaults in Settings" onLink={() => finishFirstRun("general")} />
       )}
@@ -248,7 +269,7 @@ function NoOllama() {
   const failure = useStore((s) => s.runtime?.failure);
   const note = useStore(ownCopyNote);
   const computerOnly = useStore((s) => s.unavailable["runtime.retry"] === true);
-  const useOwn = useStore(canUseOwn) && rt === "wrong";
+  const useOwn = useStore(canUseOwn) && (rt === "wrong" || rt === "missing");
   const own = note !== "";
   const around = own ? `${note} ` : "";
   const port = portOf(baseUrl);
@@ -256,7 +277,7 @@ function NoOllama() {
     rt === "wrong"
       ? [PORT_TAKEN, "Ollama", PORT_TAKEN_BODY]
       : rt === "stopped"
-        ? ["Ollama is stopped", "Ollama", own ? `${around}It starts when Gates Local opens; press Retry to check again.` : "Start Ollama, then press Retry."]
+        ? [own ? OWN_STOPPED : "Ollama is stopped", "Ollama", own ? OWN_STOPPED_BODY : "Start Ollama, then press Retry."]
         : rt === "error"
           ? [failWords(failure).title, "Ollama", underTitle(detail, failure)]
           : ["Ollama isn't installed", "Ollama", `${around}${computerOnly ? "On the computer, install" : "Install"} Ollama from ollama.com, then press Retry.`];
@@ -278,12 +299,34 @@ function NoOllama() {
       ) : (
         <Cta label="Retry" onGo={() => void recheckRuntime()} link="Settings" onLink={() => finishFirstRun("runtime")} />
       )}
+      {rt === "wrong" || computerOnly ? null : (
+        <p className="fr-note">
+          Or use{" "}
+          <button type="button" className="link" data-testid="first-run.model-files" onClick={() => finishFirstRun("runtime")}>
+            a folder of model files
+          </button>{" "}
+          you already have.
+        </p>
+      )}
     </Shell>
   );
 }
 
 function Connecting() {
-  return <Shell st={<span className="dot run" />} title={CONNECTING} />;
+  const stuck = useStillConnecting(true);
+  return (
+    <Shell st={<span className="dot run" />} title={stuck === undefined ? CONNECTING : STILL_CONNECTING} sub={stuck}>
+      {stuck === undefined ? null : <Cta label="Reload window" onGo={reloadWindow} />}
+    </Shell>
+  );
+}
+
+function NoList() {
+  return (
+    <Shell st={<><span className="dot warn" />Ollama</>} title="Couldn't list your models">
+      <Cta label="Retry" onGo={() => void recheckRuntime()} link="Settings" onLink={() => finishFirstRun("runtime")} />
+    </Shell>
+  );
 }
 
 export { installStep, installWords };
@@ -294,7 +337,9 @@ function Waiting({ installing }: { installing: boolean }) {
   const { stalled, words, retry } = useInstallStall(installing ? install : undefined);
   const own = useStore((s) => s.runtime?.state === "starting" && s.runtime.owner === "app");
   const next = useStore(recommendedEntry);
+  const unlisted = useAfter(SLOW_MS, useStore((s) => rtOf(s) === "ready") ? "list" : null);
   if (none) return <Connecting />;
+  if (unlisted) return <NoList />;
   return (
     <Shell
       st={
@@ -336,7 +381,8 @@ function inHand(s: State): boolean {
   if (chatBlockedReason(s.models, undefined) !== undefined || s.unavailable["models.pull"] === true) return true;
   if (s.catalog === undefined) return false;
   const tag = screenModel(s);
-  if (tag === undefined) return true;
+  // why: a list read before the runtime answered carries no fit and no pick; the next one does
+  if (tag === undefined) return s.catalog === NA || s.models?.some(canChat) === true || s.catalog.some((c) => c.fit !== undefined);
   return phaseOf(s.fitTable, rowOf(s, tag)) !== "checking";
 }
 
@@ -357,6 +403,7 @@ export function FirstRun() {
   if (!placeholders && !left) setLeft(true);
   if (placeholders) return <FirstRunLoading />;
   if (known) return !shown && !ready && !waited ? <Connecting /> : models.some(canChat) ? <Found /> : <NoModels />;
+  if (rt === "offline") return <Connecting />;
   if (rt === "missing" || rt === "stopped" || rt === "wrong" || rt === "error") return <NoOllama />;
   return <Waiting installing={rt === "installing"} />;
 }

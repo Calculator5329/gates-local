@@ -12,7 +12,7 @@ vi.mock("../lib/store/store.ts", () => ({
   useStore: (fn: (s: unknown) => unknown) => fn(store.state),
   setState: () => undefined,
 }));
-vi.mock("../lib/session/index.ts", () => Object.fromEntries(["leaveSettings", "pull", "cancelPull", "updateSettings", "removeModel"].map((name) => [name, () => undefined])));
+vi.mock("../lib/session/index.ts", () => Object.fromEntries(["leaveSettings", "pull", "cancelPull", "updateSettings", "removeModel", "recheckRuntime"].map((name) => [name, () => undefined])));
 vi.mock("../fit/FitPanel.tsx", () => ({ shortGpu: (name: string) => name }));
 
 const { ModelsPage } = await import("./Models.tsx");
@@ -188,6 +188,36 @@ describe("Models on a computer with no supported GPU", () => {
     // an offered row says it by its mark's name alone (decisions 11 and 19)
     expect(empty).toContain('aria-label="Runs in system memory, slower: ');
     expect(empty).toContain('aria-label="Download Qwen 3.5 4B, 5.0 GB"');
+  });
+});
+
+const words = (html: string) => html.replace(/<[^>]+>/g, "").replaceAll("&#x27;", "'");
+const none = (over: object) => render(noGpuComputer({ models: undefined, modelsFailed: false, conn: { kind: "open" }, ...over }));
+
+describe("Models with no list, or an old one", () => {
+  const RETRY = /<button[^>]*data-testid="models\.list\.retry"[^>]*>Retry<\/button>/;
+
+  it("says Ollama is stopped and offers Retry, never that it is still checking", () => {
+    const html = none({ runtime: { state: "stopped", owner: "none", baseUrl: "http://127.0.0.1:11434" } });
+    expect(words(html)).toContain("Ollama isn't running.");
+    expect(words(html)).not.toContain("Checking which models");
+    expect(html).toMatch(RETRY);
+  });
+
+  it("tells a read still running from one that failed", () => {
+    const reading = none({ runtime: { state: "ready" } });
+    expect(words(reading)).toContain("Checking which models are installed…");
+    expect(reading).not.toMatch(RETRY);
+    const failed = none({ runtime: { state: "ready" }, modelsFailed: true });
+    expect(words(failed)).toContain("Couldn't read installed models.");
+    expect(failed).toMatch(RETRY);
+  });
+
+  it("keeps the rows of a list it could not read again, and says so once", () => {
+    const html = render(noGpuComputer({ modelsFailed: true }));
+    expect(html).toContain('data-dm="qwen3.5:4b"');
+    expect(words(html).match(/This list may be out of date\./g)).toHaveLength(1);
+    expect(html).toMatch(/data-testid="models\.list\.retry-old"[^>]*>Retry</);
   });
 });
 

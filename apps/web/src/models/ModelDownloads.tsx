@@ -37,22 +37,28 @@ export function usePendingDownloads() {
   return Object.values(pulls).filter((p) => pendingDownload(p, models));
 }
 
+function RowName({ tag }: { tag: string }) {
+  const n = nameOf(tag, useStore(catalogOf));
+  if (n.id === undefined) return <span className="mp-nmn">{n.text}</span>;
+  const [head, tail] = splitTail(n.text);
+  return <span className="mp-tag"><span className="mp-h">{head}</span>{tail ? <span className="mp-t">{tail}</span> : null}</span>;
+}
+
 export function DownloadingRow({ p }: { p: PullProgress }) {
   const catalog = useStore(catalogOf);
   const n = nameOf(p.name, catalog);
-  const [head, tail] = splitTail(n.text);
   const bytes = p.totalBytes ?? catalog?.find((c) => c.name === p.name)?.downloadBytes;
   const size = bytes === undefined ? "Size pending" : sizeText(bytes);
   const state = p.state === "done" ? "Finishing download" : "Downloading";
   const [err, run] = useAct();
   const canCancel = useStore(canCancelPull);
-  const detail = <span className="prog-l dl-status"><span role={err ? "alert" : undefined} className={err ? "dl-error" : undefined}>{err ?? etaText(p)}</span></span>;
+  const detail = <span className="prog-l dl-status"><span role={err ? "alert" : undefined} className={err ? "dl-error" : undefined}>{err ?? p.message ?? etaText(p)}</span></span>;
   return (
     <div className="mp-row mp-dling" data-pull={p.name}>
       <div className="mp-nm">
         <div className="mp-l1">
           <MakerMark tag={p.name} />
-          {n.id ? <span className="mp-tag"><span className="mp-h">{head}</span>{tail ? <span className="mp-t">{tail}</span> : null}</span> : <span className="mp-nmn">{n.text}</span>}
+          <RowName tag={p.name} />
         </div>
         {n.purpose ? <div className="mp-p">{detail}</div> : n.id === undefined ? null : <div className="mp-p"><PathText path={n.id} shown={shortTag(n.id)} /></div>}
         <div className="mp-meta">
@@ -87,7 +93,61 @@ export function DownloadingRow({ p }: { p: PullProgress }) {
 interface DownloadActions {
   start(name: string): Promise<boolean>;
   error(name: string): ActionResult;
+  dismiss?(name: string): void;
 }
+
+function Dismiss({ name, onDismiss }: { name: string; onDismiss: () => void }) {
+  const can = useStore(canCancelPull);
+  if (!can) return null;
+  return (
+    <button type="button" className="mp-kebab" data-testid="models.failed.dismiss" aria-label={`Dismiss the failed download of ${name}`} data-tip="Dismiss" onClick={() => { closeTip(); onDismiss(); }}>
+      <Icon id="x" />
+    </button>
+  );
+}
+
+function FailedRow({ p, onRetry, onDismiss }: { p: PullProgress; onRetry: (() => void) | undefined; onDismiss: () => void }) {
+  const name = nameOf(p.name, useStore(catalogOf)).text;
+  return (
+    <div className="mp-row" data-failed={p.name} aria-label={name}>
+      <div className="mp-nm">
+        <div className="mp-l1">
+          <MakerMark tag={p.name} />
+          <RowName tag={p.name} />
+        </div>
+        <div role="alert" className="act-err dl-error">{p.message ?? "The download failed."}</div>
+      </div>
+      <span className="mp-sz" />
+      <span className="mp-fitc" />
+      <span className="mp-get-a">
+        {onRetry === undefined ? null : (
+          <button type="button" className="btn outline mp-mbtn" data-testid="models.failed.retry" aria-label={`Download ${name} again`} onClick={onRetry}>
+            <Icon id="download" cls="s14" />
+            <span className="mp-get-w">Retry</span>
+          </button>
+        )}
+        <Dismiss name={name} onDismiss={onDismiss} />
+      </span>
+    </div>
+  );
+}
+
+// why: also drawn alone where nothing can be downloaded (the phone), so the reason is still said
+export function FailedDownloads({ failures, onRetry, onDismiss = (name) => void cancelPull(name) }: {
+  failures: readonly PullProgress[];
+  onRetry?: (name: string) => void;
+  onDismiss?: (name: string) => void;
+}) {
+  if (failures.length === 0) return null;
+  return (
+    <div className="mp-card mp-typed" data-testid="models.list.failed">
+      {failures.map((p) => <FailedRow key={p.name} p={p} onRetry={onRetry && (() => onRetry(p.name))} onDismiss={() => onDismiss(p.name)} />)}
+    </div>
+  );
+}
+
+export const failedPulls = (s: Pick<State, "pulls" | "models" | "catalog">): PullProgress[] =>
+  Object.values(s.pulls).filter((p) => p.state === "error" && installation(s, downloadKey(p.name)) === undefined);
 
 // external: Ollama's pull progress has no total until it knows a layer's size
 const pctOf = (p: PullProgress) => (p.totalBytes ? Math.min(100, Math.round((p.completedBytes / p.totalBytes) * 100)) : 0);
@@ -156,7 +216,7 @@ function OfferedRow({ c, report, actions }: { c: CatalogEntry; report: FitReport
           <MakerMark tag={c.name} />
           <span className="mp-nmn">{name}</span>
         </div>
-        <div className="mp-p dl-status">{err ? <span role="alert" className="dl-error">{err}</span> : c.purpose}</div>
+        {err ? <div role="alert" className="act-err dl-error">{err}</div> : <div className="mp-p dl-status">{c.purpose}</div>}
         <div className="mp-meta">
           <span>{size}</span>
           <span aria-hidden="true">·</span>
@@ -168,8 +228,9 @@ function OfferedRow({ c, report, actions }: { c: CatalogEntry; report: FitReport
       <span className="mp-get-a">
         <button type="button" className="btn outline mp-mbtn" data-testid="models.offered.download" aria-label={`Download ${name}, ${size}`} onClick={() => void actions.start(c.name)}>
           <Icon id="download" cls="s14" />
-          <span className="mp-get-w">Download</span>
+          <span className="mp-get-w">{err ? "Retry" : "Download"}</span>
         </button>
+        {err && actions.dismiss ? <Dismiss name={name} onDismiss={() => actions.dismiss?.(c.name)} /> : null}
       </span>
     </div>
   );
@@ -201,7 +262,7 @@ function BigRow({ c, report }: { c: CatalogEntry; report: FitReport }) {
 
 type Typed = { key: string; numCtx: number; estimate: ModelEstimate | undefined };
 
-export function CustomPull({ actions, numCtx }: { actions: DownloadActions; numCtx: number }) {
+export function CustomPull({ actions, numCtx, onName }: { actions: DownloadActions; numCtx: number; onName?: (tag: string) => void }) {
   const [name, setName] = useState("");
   const [typed, setTyped] = useState<Typed>();
   const [menu, setMenu] = useState(false);
@@ -263,7 +324,7 @@ export function CustomPull({ actions, numCtx }: { actions: DownloadActions; numC
         )
       }
     >
-      <input className="inp" placeholder={typedExample === undefined ? "Model name" : `Model name, e.g. ${typedExample}`} aria-label="Model name" data-testid="models.custom.name" value={name} onChange={(e) => setName(e.target.value)}
+      <input className="inp" placeholder={typedExample === undefined ? "Model name" : `Model name, e.g. ${typedExample}`} aria-label="Model name" data-testid="models.custom.name" value={name} onChange={(e) => { setName(e.target.value); onName?.(pullName(e.target.value)); }}
         onKeyDown={(e) => { if (e.key === "Enter" && tag !== "") { e.preventDefault(); void lookUp(); } }} />
       <div className="dl-typed-a" ref={box} data-testid="models.custom.actions" onKeyDown={(e) => menu && walk(e, box.current, "[role=menuitem]", closeMenu)}>
         <DlButton
@@ -295,7 +356,7 @@ export function CustomPull({ actions, numCtx }: { actions: DownloadActions; numC
   );
 }
 
-const installation = (s: State, key: string) => (s.models ?? []).find(m => downloadKey(m.name) === key) ??
+const installation = (s: Pick<State, "models" | "catalog">, key: string) => (s.models ?? []).find(m => downloadKey(m.name) === key) ??
   (s.catalog !== NA && s.catalog?.some(c => c.installed && downloadKey(c.name) === key) ? true : undefined);
 
 function GroupsPlaceholder({ rows, first, head }: { rows: number; first: number; head: ReactNode }) {
@@ -353,15 +414,16 @@ export function Catalog({ hidden, live, head, others: sayOthers, filter, typed, 
   shownAbove: number;
 }) {
   const measureShown = useStore((s) => s.measures !== NA && s.unavailable["models.measure"] !== true);
-  const [attempts, setAttempts] = useState<Record<string, { error: ActionResult | undefined; from: State["pulls"]; pulls: State["pulls"]; installed: ReturnType<typeof installation>; start: boolean }>>({});
+  const [attempts, setAttempts] = useState<Record<string, { error: ActionResult | undefined; pulls: State["pulls"]; installed: ReturnType<typeof installation>; start: boolean }>>({});
   const run = async (name: string, action: Promise<ActionResult>, start = false) => {
     const key = downloadKey(name), snapshot = getState();
-    const attempt: (typeof attempts)[string] = { error: undefined, from: snapshot.pulls, pulls: snapshot.pulls, installed: installation(snapshot, key), start };
+    const attempt: (typeof attempts)[string] = { error: undefined, pulls: snapshot.pulls, installed: installation(snapshot, key), start };
     setAttempts(s => ({ ...s, [key]: attempt }));
     const error = await action;
     setAttempts(s => s[key] === attempt ? { ...s, [key]: { ...attempt, error, pulls: getState().pulls } } : s);
     return error === null;
   };
+  const [boxed, setBoxed] = useState("");
   const catalog = useStore((s) => s.catalog);
   const models = useStore(s => s.models), pulls = useStore(s => s.pulls);
   const numCtx = useStore((s) => s.numCtx);
@@ -390,10 +452,17 @@ export function Catalog({ hidden, live, head, others: sayOthers, filter, typed, 
     },
     error: name => {
       const key = downloadKey(name), attempt = attempts[key];
-      if (!attempt || retired(key, attempt)) return null;
-      // why: the server can accept a download and fail it a moment later, saying why in a push
-      const failed = Object.entries(pulls).find(([n, p]) => downloadKey(n) === key && p.state === "error" && attempt.from[n] !== p)?.[1];
-      return attempt.error ?? failed?.message ?? null;
+      const tried = attempt !== undefined && !retired(key, attempt);
+      if (tried && attempt.error) return attempt.error;
+      const failed = Object.values(pulls).find((p) => p.state === "error" && downloadKey(p.name) === key);
+      // why: a failed retry of a model that is here is said; an old failure is over once it is here
+      if (failed === undefined || (!tried && installation(getState(), key) !== undefined)) return null;
+      return failed.message ?? "The download failed.";
+    },
+    dismiss: name => {
+      const key = downloadKey(name);
+      setAttempts(({ [key]: _gone, ...rest }) => rest);
+      for (const p of Object.values(pulls)) if (p.state === "error" && downloadKey(p.name) === key) void cancelPull(p.name);
     },
   };
   const report = (c: CatalogEntry) => rowOf({ fitTable: table, models, numCtx }, c.name);
@@ -428,9 +497,12 @@ export function Catalog({ hidden, live, head, others: sayOthers, filter, typed, 
   if ((drewTwo || (!holding && rec.length > 0)) && slot !== numCtx) setSlot(numCtx);
   const keep = !holding && rec.length === 0 && slot === numCtx;
   const more = [...rows(groups.other), ...list.filter(c => !known.has(c.name) && !refuses(c))];
+  const offered = new Set([...rec, ...more].map(c => downloadKey(c.name)));
+  const failures = catalog === undefined ? [] : failedPulls({ pulls, models, catalog }).filter(p => !offered.has(downloadKey(p.name)) && downloadKey(p.name) !== boxed);
   const big = holding ? [] : list.filter(refuses);
   const others = sayOthers && table?.memory.kind === "gpu" ? table.memory.others : undefined;
   const q = filter.toLowerCase();
+  const failedShown = failures.filter((p) => p.name.toLowerCase().includes(q));
   const matches = (c: CatalogEntry) => q === "" || labelOf(c).toLowerCase().includes(q) || c.name.toLowerCase().includes(q);
   const recShown = rec.filter(matches), moreShown = more.filter(matches), bigShown = big.filter(matches);
   const card = measureShown ? "mp-card ms" : "mp-card";
@@ -456,10 +528,11 @@ export function Catalog({ hidden, live, head, others: sayOthers, filter, typed, 
       ) : null}
       {!holding && recShown.length > 0 ? section("Recommended", recShown, true) : null}
       {!holding && moreShown.length > 0 ? section("Also available", moreShown, recShown.length === 0) : null}
-      {q !== "" && !holding && shownAbove + recShown.length + moreShown.length + bigShown.length === 0 ? <p className="mp-quiet">No model matches “{filter}”.</p> : null}
+      {q !== "" && !holding && shownAbove + recShown.length + moreShown.length + bigShown.length + failedShown.length === 0 ? <p className="mp-quiet">No model matches “{filter}”.</p> : null}
       {others && list.length > 0 ? <p className="na dl-others">{othersLine(others)}</p> : null}
-      <Grp title="Something else"><CustomPull actions={actions} numCtx={numCtx} /></Grp>
+      <Grp title="Something else"><CustomPull actions={actions} numCtx={numCtx} onName={(tag) => setBoxed(downloadKey(tag))} /></Grp>
       {typed}
+      <FailedDownloads failures={failedShown} onRetry={(name) => void actions.start(name)} onDismiss={actions.dismiss} />
       {bigShown.length > 0 ? (
         <details className="grp dl-bigs">
           <summary className="grp-h" data-testid="models.download.too-big">

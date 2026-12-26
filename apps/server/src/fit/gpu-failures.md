@@ -2,6 +2,9 @@
 
 `readNvidiaSmi` owns classification for fit and status. Output-based absence
 needs two agreeing reads, 250 ms apart; disagreement stays unreadable.
+Once proved, the next check within 60 s that reads the same absence is the
+second agreeing read, so a dead driver costs one read a check. Any other
+answer forgets it, and a card that answers is used on that same check.
 Only these failures of the GPU memory query can mean no usable NVIDIA GPU
 and zero VRAM:
 
@@ -44,8 +47,12 @@ status both apply `gpuReadingConflict` and use the same refusal sentence.
 ENOENT is never contradicted by resident GPU bytes: those bytes may belong
 to an AMD or Intel card that nvidia-smi cannot read. Plans with no NVIDIA
 reading stop no reply or image runtime to reclaim VRAM that was not measured.
-On a machine without a GPU the check uses available system memory as read
-and does not yet count memory another loaded model would give back.
-This changes the existing refusal rather than adding a new admission rule.
+On a machine without a GPU the check never counts less system memory than the
+computer has less 1 GiB, so what another loaded model holds refuses nothing.
+A model file's llama-server holds nothing on a card when there is no NVIDIA
+card, as before it loads. Where nvidia-smi gives no memory for its process
+(every process on Windows) the app knows only a ceiling, what the card has in
+use beyond the processes that are measured, and judges the copy by its
+estimate, never as measured.
 The fit still measures free memory before a load; nothing sets `num_gpu`
 or manages any occupant process.

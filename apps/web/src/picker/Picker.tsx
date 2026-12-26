@@ -5,8 +5,9 @@ import { type KeyboardEvent, useRef, useState } from "react";
 import type { ContextSize, FitTable, ModelInfo } from "@gates-local/contracts";
 import { CONTEXT_SIZES, type SlowReason, type Verdict, ctxFor, gb, k, needBasis, noGpu, shownNeed as needText, slowReason, verdictOf } from "../lib/words/format.ts";
 import { markWhole } from "../models/MemoryMark.tsx";
+import { StaleList, Unlisted } from "../models/unlisted.tsx";
 import { openFit } from "../fit/fit-actions.ts";
-import { answers, canPick, cardFit, cardLine, fitFor, refusedNow, stopsChat } from "../fit/fit-table.ts";
+import { answers, canPick, cardFit, cardLine, fitFor, phaseOf, refusedNow, stopsChat } from "../fit/fit-table.ts";
 import { MakerMark } from "../models/MakerMark.tsx";
 import { ModelSpeed, speedWords } from "../models/model-speed.tsx";
 import { Icon } from "../lib/ui/icons.tsx";
@@ -15,7 +16,7 @@ import { usePopover } from "../lib/ui/kit/popover.ts";
 import { pickerEntry } from "./picker-entry.ts";
 import { activeEntry, contextRuler, makerGroups, makerOf, pickerEntries, suggestedOf, type Maker } from "./picker-models.ts";
 import { focusComposer } from "../composer/focus.ts";
-import { openSettings, pickModel, refreshModels, setContext, updateSettings } from "../lib/session/index.ts";
+import { openSettings, pickModel, setContext, updateSettings } from "../lib/session/index.ts";
 import { NA, type State, getState, useStore } from "../lib/store/store.ts";
 import { FitSkel, PHONE, closePop, closeTip, esc, isTouch, openTip, tabStops, useMedia } from "../lib/ui/ui.tsx";
 
@@ -49,8 +50,13 @@ export function ContextMemory({ v, cpu, frees = false, ready = true, notNow = fa
 
 function memoryLine(table: FitTable | undefined, whole: number | undefined) {
   if (!table) return <span aria-busy="true"><FitSkel w="120px" /></span>;
+  if (table.memory.kind === "unreadable") return null;
   return cardLine(table.memory, whole);
 }
+
+// why: with no reading nothing is refused; a send says it if the GPU still cannot be read by then
+const canTake = (table: FitTable | undefined, tag: string, numCtx: number): boolean =>
+  phaseOf(table, undefined) === "unreadable" || canPick(cardFit(fitFor(table, tag, numCtx)));
 
 function saveContext(s: State, size: ContextSize): void {
   const saved = s.settings === NA ? undefined : s.settings?.defaultNumCtx;
@@ -64,8 +70,10 @@ export function Picker() {
   const pullNA = useStore(s => s.unavailable["models.pull"] === true);
   const catalogRaw = useStore(s => s.catalog);
   const makers = useStore(s => suggestedOf(s)?.makers);
+  const stale = useStore(s => s.modelsFailed);
   const table = useStore(s => s.fitTable);
-  const answered = answers(table);
+  const blind = table?.memory.kind === "unreadable" ? table.memory.detail : undefined;
+  const answered = answers(table) || blind !== undefined;
   const pulls = useStore(s => s.pulls);
   const numCtx = useStore(s => s.numCtx);
   const selected = useStore(s => s.model);
@@ -86,7 +94,7 @@ export function Picker() {
     const r = fitOf(tag, c);
     return r ? verdictOf(r) : undefined;
   };
-  const pickable = (tag: string, c = numCtx) => canPick(fitOf(tag, c));
+  const pickable = (tag: string, c = numCtx) => canTake(table, tag, ctxFor(c, models, tag));
   const notNow = (tag: string, c = numCtx) => refusedNow(fitFor(table, tag, ctxFor(c, models, tag)));
   const rows: Row[] = pickerEntries(models, pulls, catalog, selected).map(({ pull, ...entry }) => ({ ...entry, v: report(entry.tag),
     ...pull ? { downloading: pull.totalBytes ? Math.round(pull.completedBytes / pull.totalBytes * 100) : 0, frees: false, notNow: false } : { frees: stopsChat(fitOf(entry.tag)), notNow: notNow(entry.tag), slow: slowReason(fitOf(entry.tag)?.slowNow) } }));
@@ -118,7 +126,7 @@ export function Picker() {
   function finish(row: Row, c?: ContextSize) {
     const chosenCtx = c ?? CONTEXT_SIZES.find(n => n === ctxFor(numCtx, models, row.tag)) ?? numCtx;
     const now = getState();
-    if (row.downloading !== undefined || !canPick(cardFit(fitFor(now.fitTable, row.tag, ctxFor(chosenCtx, now.models, row.tag))))) return;
+    if (row.downloading !== undefined || !canTake(now.fitTable, row.tag, ctxFor(chosenCtx, now.models, row.tag))) return;
     closeTip(); setContext(chosenCtx); pickModel(row.tag); closePop();
     if (c !== undefined) saveContext(now, c);
     focusComposer();
@@ -202,9 +210,11 @@ export function Picker() {
               <span className="vh" id={`pk-facts-${i}`}>{facts(r)}</span>
               <button className="pk-favorite" data-testid="models.picker.favorite" aria-label={`${favorites.includes(r.tag) ? "Unfavorite" : "Favorite"} ${r.label}`} aria-pressed={favorites.includes(r.tag)} onClick={() => toggleFavorite(r.tag)}><Icon id="star" /></button>
             </div>)}
-            {visible.length === 0 ? <div className="pk-empty">{models === undefined ? <>Couldn't read installed models. <button type="button" className="co-act" data-testid="models.picker.retry" onClick={() => void refreshModels()}>Retry</button></> : group === "favorites" && !q ? "No favorites yet. Star a model to keep it here." : "No installed model matches."}</div> : null}
+            {visible.length === 0 ? <div className="pk-empty">{models === undefined ? <Unlisted testId="models.picker.retry" /> : rows.length === 0 ? models.length === 0 ? "No models yet." : "No installed model can chat." : group === "favorites" && !q ? "No favorites yet. Star a model to keep it here." : "No installed model matches."}</div> : null}
           </div>
           {filtered.length > limit && q === "" ? <button className="pk-more" data-testid="models.picker.more" onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "Show more"}</button> : null}
+          {models !== undefined && stale ? <p className="pk-help"><StaleList testId="models.picker.retry-old" /></p> : null}
+          {blind === undefined ? null : <p className="pk-help" data-testid="models.picker.no-reading">{blind}</p>}
         </div>
       </div>
       <section className="pk-context" aria-label="Context length">

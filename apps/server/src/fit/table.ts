@@ -36,6 +36,7 @@ export interface FitTableDeps {
   readonly comfyPid: () => number | undefined;
   readonly push: (table: FitTable) => void;
   readonly boot?: string;
+  readonly againMs?: number;
   readonly log?: (line: string) => void;
 }
 
@@ -52,15 +53,16 @@ function memoryOf(gpu: GpuSnapshot, margin: number, baseline: GpuBaseline | unde
   return { kind: "gpu", freeBytes: gpu.freeBytes, usableBytes: Math.max(0, usable), totalBytes: gpu.totalBytes, ...(gpu.gpuCount > 1 ? { gpuCount: gpu.gpuCount } : {}), ...(others ? { others } : {}) };
 }
 
-async function rowsFrom(deps: FitTableDeps, baseUrl: string, r: Readings, models: readonly TableModel[], own: readonly number[] = []): Promise<TableRow[]> {
+async function rowsFrom(deps: FitTableDeps, baseUrl: string, r: Readings, models: readonly TableModel[], own: readonly number[] = []): Promise<{ rows: TableRow[]; missed: string[] }> {
   const rows: TableRow[] = [];
+  const missed = new Set<string>();
   const busy = deps.busy();
   const baseline = deps.fit?.baseline;
   const margins = deps.fit?.margins ? { margins: deps.fit.margins } : {};
   // why: who holds the card besides the runtime is worked out once for every row.
   let holders: GpuOccupant[] | undefined;
   const holdersNow = () => (holders ??= holdersOf(r.gpu.tenants, r.gpu.usedBytes, { image: (t) => own.includes(t.pid) || /comfy/i.test(t.processName) }).holders);
-  const cardOf = (row: TableRow): TableRow => {
+  const cardOf = (row: TableRow, offCardBytes: number | undefined): TableRow => {
     // why: with no card to read, the runner's own list having this model on one is the measurement.
     const listed = r.gpu.gpuCount === 0 ? r.ps.models.filter((m) => isCopyOf(m, row.model) && m.size_vram > 0) : [];
     if (listed.some((m) => m.context_length === row.numCtx) && row.words !== undefined) {
@@ -75,6 +77,7 @@ async function rowsFrom(deps: FitTableDeps, baseUrl: string, r: Readings, models
       gpu: r.gpu,
       memTotalBytes: r.memTotalBytes,
       freeVramBytes: row.freeVramBytes,
+      ...(offCardBytes === undefined ? {} : { offCardBytes }),
       ...margins,
     });
     // why: the card holds it and right now it spills, so name who is in the way.
@@ -100,7 +103,7 @@ async function rowsFrom(deps: FitTableDeps, baseUrl: string, r: Readings, models
         const row = entry.installed
           ? await planWith({ ...deps.fit, baseUrl, model: entry.name, numCtx, busy }, r).then((plan) => {
               const planned = rowOf(plan.report, plan.stop);
-              return onCard ? cardOf(planned) : planned;
+              return onCard ? cardOf(planned, plan.offCardBytes) : planned;
             })
           : rowOf(
               estimateBeforeDownload({
@@ -118,12 +121,16 @@ async function rowsFrom(deps: FitTableDeps, baseUrl: string, r: Readings, models
         sizes.add(row.numCtx);
         rows.push(row);
       } catch (e) {
+        missed.add(entry.name);
         deps.log?.(`fit table: ${entry.name} at ${numCtx}: ${(e as Error).message}`);
       }
     }
   }
-  return rows;
+  return { rows, missed: [...missed] };
 }
+
+const loadKey = (load: ModelLoad): string => `${load.numCtx} ${load.model}`;
+const CHECK_AGAIN_MS = 5000;
 
 export function createFitTable(deps: FitTableDeps): FitTableSource {
   const boot = deps.boot ?? randomUUID();
@@ -136,9 +143,19 @@ export function createFitTable(deps: FitTableDeps): FitTableSource {
   let reuseNext: boolean | undefined;
   // why: said once, as the table rebuilds every second or so while the app fetches its runtime.
   let lastFailure: string | undefined;
-  const openLoadNoticesByModel = new Map<string, number>();
+  const openLoads = new Map<string, number>();
+  let loadsOpened = 0;
+  let askedAgainFor = "";
   const now = deps.fit?.now ?? Date.now;
   const unreadable = (seqNow: number, detail: string): FitTable => ({ reading: { boot, seq: seqNow, measuredAt: now() }, memory: { kind: "unreadable", detail }, rows: [] });
+
+  const checkAgain = (missed: readonly string[]) => {
+    const key = missed.join("\n");
+    if (key === askedAgainFor) return;
+    askedAgainFor = key;
+    // why: nothing else asks for a row whose check failed; once, so a broken model costs one look
+    if (key !== "") setTimeout(() => trigger(), deps.againMs ?? CHECK_AGAIN_MS).unref();
+  };
 
   const build = async (): Promise<FitTable> => {
     const at = ++seq;
@@ -152,15 +169,20 @@ export function createFitTable(deps: FitTableDeps): FitTableSource {
       const own = comfyPid === undefined ? [] : [comfyPid];
       deps.fit?.baseline?.observe(r.gpu, own);
       const memory = memoryOf(r.gpu, margin, deps.fit?.baseline, own, r.memTotalBytes);
-      const rows = await rowsFrom(deps, baseUrl, r, await deps.models(), own);
+      const { rows, missed } = await rowsFrom(deps, baseUrl, r, await deps.models(), own);
       lastFailure = undefined;
+      checkAgain(missed);
       return { reading: { boot, seq: at, measuredAt: r.gpu.measuredAt }, memory, rows };
     } catch (e) {
       const failure = (e as Error).message;
       if (failure !== lastFailure) deps.log?.(`fit table: ${failure}`);
       lastFailure = failure;
       // why: nvidia-smi and the runtime disagree, so neither the memory line nor a row can be trusted.
-      if (e instanceof FitError && e.code === "gpu-unreadable") return unreadable(at, e.message);
+      if (e instanceof FitError && e.code === "gpu-unreadable") return unreadable(at, failure);
+      if (baseUrl !== undefined) {
+        checkAgain(["every model"]);
+        return unreadable(at, failure);
+      }
       try {
         const gpu = await readGpu(deps.fit?.runNvidiaSmi ?? defaultNvidiaSmi, now, undefined, reuseGpuMs);
         return { reading: { boot, seq: at, measuredAt: gpu.measuredAt }, memory: memoryOf(gpu, margin, undefined, []), rows: [] };
@@ -170,9 +192,9 @@ export function createFitTable(deps: FitTableDeps): FitTableSource {
     }
   };
 
-  const publish = (table: FitTable) => {
+  const publish = (table: FitTable, loadsBefore: number) => {
     // why: a load opened while this build read, so memory was filling under it; its end builds again.
-    if (openLoadNoticesByModel.size > 0) return;
+    if (openLoads.size > 0 || loadsOpened !== loadsBefore) return;
     last = table;
     const content = JSON.stringify([table.memory, table.rows]);
     if (content === lastPushed) return;
@@ -189,9 +211,10 @@ export function createFitTable(deps: FitTableDeps): FitTableSource {
       again = true;
       return building;
     }
+    const loadsBefore = loadsOpened;
     building = build()
       .then((table) => {
-        publish(table);
+        publish(table, loadsBefore);
         return table;
       })
       .finally(() => {
@@ -205,7 +228,7 @@ export function createFitTable(deps: FitTableDeps): FitTableSource {
   };
 
   const kick = () => {
-    if (openLoadNoticesByModel.size === 0) void run();
+    if (openLoads.size === 0) void run();
   };
   const trigger = (reuseGpu = false) => {
     reuseNext = (reuseNext ?? true) && reuseGpu;
@@ -214,19 +237,21 @@ export function createFitTable(deps: FitTableDeps): FitTableSource {
 
   return {
     get: async () => {
-      if (last !== undefined) return last;
+      if (last !== undefined && last.memory.kind !== "unreadable") return last;
       reuseNext = false;
       return await run();
     },
     changed: (options) => trigger(options?.afterPlan === true),
     load(load) {
-      const open = openLoadNoticesByModel.get(load.model) ?? 0;
+      const key = loadKey(load);
+      const open = openLoads.get(key) ?? 0;
       if (load.state === "loading") {
-        openLoadNoticesByModel.set(load.model, open + 1);
+        loadsOpened++;
+        openLoads.set(key, open + 1);
         return;
       }
-      if (open > 1) openLoadNoticesByModel.set(load.model, open - 1);
-      else openLoadNoticesByModel.delete(load.model);
+      if (open > 1) openLoads.set(key, open - 1);
+      else openLoads.delete(key);
       trigger();
     },
   };

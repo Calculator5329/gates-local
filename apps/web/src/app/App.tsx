@@ -21,7 +21,7 @@ import { UpdateNote } from "../updates/UpdateNote.tsx";
 import { Dialog, DialogHead } from "../lib/ui/Panel.tsx";
 import { measureScreen, picturesScreen, usageScreen } from "./screen-loaders.ts";
 import { MeasureTitle } from "../measure/MeasureLive.tsx";
-import { call, cancelPendingSettings, closeUsage, deleteThread, leavePictures, leaveSettings, pictures, togglePictures, newThread, onScreenPop, openSettings, openThread, preloadThread, renameThread, threadFromHash, threadMarkdown, waitForThreadDeletion } from "../lib/session/index.ts";
+import { call, cancelPendingSettings, closeUsage, deleteThread, leavePictures, leaveSettings, lookAgain, pictures, togglePictures, newThread, onScreenPop, openSettings, openThread, preloadThread, renameThread, threadFromHash, threadMarkdown, waitForThreadDeletion } from "../lib/session/index.ts";
 import { NA, type Section, type State, getState, overChat, setState, useStore } from "../lib/store/store.ts";
 import { useDraft } from "../lib/store/drafts.ts";
 import { syncWindowTitle } from "./titlebar.ts";
@@ -43,7 +43,12 @@ function forgetSectionList(view: State["view"]): void {
 
 // why: started once by the entry, so a change from any path in lib/session is heard
 export function watchApp(): () => void {
-  const stops = [watch(titleNow, syncWindowTitle), watch((s) => s.view, forgetSectionList)];
+  const stops = [
+    watch(titleNow, syncWindowTitle),
+    watch((s) => s.view, forgetSectionList),
+    // why: a terminal beside the window can pull a model with no focus coming back to it
+    watch((s) => s.pop?.id === "picker", (open) => { if (open) lookAgain(); }),
+  ];
   return () => {
     for (const stop of stops) stop();
   };
@@ -442,6 +447,7 @@ export function App() {
   useDocumentEvent("touchend", onTouchEnd, { passive: true });
   useDocumentEvent("mousedown", onMouseDown);
   useDocumentEvent("resize", onResize, { on: "window" });
+  useDocumentEvent("focus", () => lookAgain(), { on: "window" });
   useDocumentEvent("hashchange", onHash, { on: "window" });
   // why: the drawer hears a Back before the screens do
   useDocumentEvent("popstate", onDrawerPop, { on: "window" });

@@ -26,6 +26,15 @@ export interface ModelsIcon {
 
 const active = (p: PullProgress) => p.state === "queued" || p.state === "downloading" || p.state === "verifying";
 
+const percent = (p: PullProgress) => (p.totalBytes ? `${Math.floor((p.completedBytes / p.totalBytes) * 100)}%` : "Starting");
+
+// why: by name, as a reconnect lists the same failure again as a new object
+export function seenFailures(seen: ReadonlySet<string>, pulls: readonly PullProgress[], looking: boolean): Set<string> {
+  const failed = new Set(pulls.filter((p) => p.state === "error").map((p) => p.name));
+  const tried = new Set(pulls.filter(active).map((p) => p.name));
+  return new Set([...[...seen].filter((name) => !tried.has(name)), ...(looking ? failed : [])]);
+}
+
 // why: the tip is a name and a short status; the sizes and the reason are on the download's row
 function status(p: PullProgress): string {
   switch (p.state) {
@@ -35,8 +44,12 @@ function status(p: PullProgress): string {
       return "Checking";
     case "error":
       return "Download failed";
+    case "downloading":
+      // why: the server words a download only while no data comes, and then a percent stands still
+      if (p.message !== undefined) return "Stalled";
+      return percent(p);
     default:
-      return p.totalBytes ? `${Math.floor((p.completedBytes / p.totalBytes) * 100)}%` : "Starting";
+      return percent(p);
   }
 }
 

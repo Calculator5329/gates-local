@@ -8,7 +8,7 @@ import { measureOf } from "../measure/measures.ts";
 import { NA, type State, chatReady, setState, useStore } from "../lib/store/store.ts";
 import { Status } from "../lib/ui/settings-controls.tsx";
 import { Row } from "../lib/ui/settings-ui.tsx";
-import { FitSkel } from "../lib/ui/ui.tsx";
+import { FitSkel, Skel } from "../lib/ui/ui.tsx";
 export { openFit } from "./fit-actions.ts";
 import { FIT_DOT } from "../models/models-rules.ts";
 
@@ -45,12 +45,25 @@ function occName(o: GpuOccupant): { nm: string; small: string } {
 const swOf = (o: GpuOccupant, i: number) => (o.kind === "whisper" ? "sw-whisper" : i % 2 === 0 ? "sw-occ" : "sw-other");
 const occupantKey = (o: GpuOccupant) => JSON.stringify([o.kind, o.label, o.protected]);
 
+const OTHER: GpuOccupant = { kind: "unknown", label: "Not attributed to a process", bytes: 0, protected: true };
+
+// why: a desktop's many small programs would each read 0.0 GB; together they join the Other row
+function listedOccupants(occupants: readonly GpuOccupant[]): GpuOccupant[] {
+  const small = occupants.filter((o) => o.kind !== "chat-model" && r1(o.bytes) === 0);
+  if (small.length === 0) return [...occupants];
+  const listed = occupants.filter((o) => !small.includes(o));
+  const other = listed.find((o) => o.kind === "unknown") ?? OTHER;
+  const joined = { ...other, bytes: other.bytes + small.reduce((sum, o) => sum + o.bytes, 0) };
+  if (r1(joined.bytes) === 0) return listed;
+  return other === OTHER ? [...listed, joined] : listed.map((o) => (o === other ? joined : o));
+}
+
 function MemoryBar({ gpu, name, loaded }: { gpu: GpuStatus; name: string; loaded: boolean }) {
   const tot = r1(gpu.totalBytes ?? 0);
   if (tot <= 0) return null;
   // why: every segment is what the card reading measured; this model is the one drawn as the chat
   const own = loaded ? gpu.occupants.find((o) => o.kind === "chat-model" && o.label === name) : undefined;
-  const occ = gpu.occupants.filter((o) => o !== own);
+  const occ = listedOccupants(gpu.occupants.filter((o) => o !== own));
   const counts = new Map<string, number>();
   const parts = occ.map(o => {
     const identity = occupantKey(o), n = counts.get(identity) ?? 0;
@@ -234,15 +247,22 @@ function SettingsBody({ model, title, head, action }: { model: string; title: st
   const fit = gpuRaw === undefined ? undefined : cardFit(fitFor(table, model, ctx));
   const tps = useStore((s) => tpsText(measureOf(s, model)?.tokensPerSecond));
   // why: the chip and the Details sentence read this one verdict, so they cannot disagree
+  const waiting = fit === undefined && gpu?.vendor !== "unreadable" && (table === undefined || gpuRaw === undefined);
   const slow = cpu || fit === undefined || verdictOf(fit).k === "no" ? undefined : slowReason(fit.slowNow, tps);
   return (
     <>
       {gpuNotice === undefined ? null : <div className="fp-n fp-note">{gpuNotice}</div>}
       <Row label={title} {...(gpuNotice === undefined && head !== "" ? { desc: head } : {})}>
-        {fit === undefined ? gpu?.vendor === "unreadable" ? null : table && gpuRaw !== undefined ? <span className="fp-n">{`No ${memory} reading for ${name}.`}</span> : <span className="fp-n" aria-busy="true"><FitSkel w="120px" /></span> : <FitLine r={fit} size={ctx} slow={slow} />}
+        {waiting ? <span className="fp-n" aria-busy="true"><FitSkel w="120px" /></span> : fit === undefined ? gpu?.vendor === "unreadable" ? null : <span className="fp-n">{`No ${memory} reading for ${name}.`}</span> : <FitLine r={fit} size={ctx} slow={slow} />}
         {action}
       </Row>
-      {fit === undefined ? null : (
+      {waiting ? (
+        <div aria-busy="true">
+          <div className="upd-more fp-more" data-skel="" aria-hidden="true">
+            <summary><Icon id="right" cls="s14" /><Skel w="48px" /></summary>
+          </div>
+        </div>
+      ) : fit === undefined ? null : (
         <details className="upd-more fp-more">
           <summary data-testid="models.fit-panel.details">
             <Icon id="right" cls="s14" />

@@ -4,7 +4,7 @@ import { copyText } from "../lib/ui/copy.ts";
 import { verdictOf } from "../lib/words/format.ts";
 import { Icon } from "../lib/ui/icons.tsx";
 import { type TableFit, rowOf } from "../fit/fit-table.ts";
-import { Catalog, DownloadingRow, TableHeadRow, othersLine, othersOf, usePendingDownloads } from "./ModelDownloads.tsx";
+import { Catalog, DownloadingRow, FailedDownloads, TableHeadRow, failedPulls, othersLine, othersOf, usePendingDownloads } from "./ModelDownloads.tsx";
 import { cardDefault, makeDefault, removeModelAndMoveDefault, savedDefault } from "./models-actions.ts";
 import {
   type ModelName,
@@ -25,6 +25,7 @@ import { canChat, modelKey, notForChat, pickedModel } from "./pick.ts";
 import { pickerLabel, pickerLabels } from "../picker/picker-models.ts";
 import { MakerMark } from "./MakerMark.tsx";
 import { MemoryMark, SlowLine } from "./MemoryMark.tsx";
+import { StaleList, Unlisted } from "./unlisted.tsx";
 import { ModelSpeed } from "./model-speed.tsx";
 import { MeasureCells, MeasureFail, MeasureMeta, canMeasure, useMeasureItem } from "../measure/ModelMeasure.tsx";
 import { measureOf } from "../measure/measures.ts";
@@ -113,9 +114,12 @@ export function ModelsPage() {
 // why: a row keeps its place for the visit, so pressing Download moves nothing
 function ModelsList() {
   const models = useStore((s) => s.models);
+  const stale = useStore((s) => s.modelsFailed);
   const catalog = useStore(catalogOf);
   const canDownload = useStore((s) => s.unavailable["models.pull"] !== true);
   const downloads = usePendingDownloads();
+  const pulls = useStore((s) => s.pulls);
+  const offered = useStore((s) => s.catalog);
   const { rows, def } = useInstalledRows();
   const [filter, setFilter] = useState("");
   const [removing, setRemoving] = useState<{ row: InstalledRow; back: HTMLElement | null } | null>(null);
@@ -138,7 +142,7 @@ function ModelsList() {
         <Fail err={note.text} />
       </div>
     ) : null;
-  if (models === undefined || placed === undefined) return <p className="mp-quiet">Checking which models are installed…</p>;
+  if (models === undefined || placed === undefined) return <p className="mp-quiet"><Unlisted testId="models.list.retry" /></p>;
   const shownDef = settingsNA ? undefined : def;
   const q = filter.trim().toLowerCase();
   const matches = (r: Row) => q === "" || r.display.toLowerCase().includes(q) || r.name.toLowerCase().includes(q);
@@ -172,7 +176,7 @@ function ModelsList() {
         </div>
       ) : null}
       {top.length > 0 && others ? <p className="mp-others">{othersLine(others)}</p> : null}
-      {top.length > 0 ? <div className="mp-foot">{sizeText(total)} on disk</div> : null}
+      {top.length > 0 || stale ? <div className="mp-foot">{top.length > 0 ? <span>{sizeText(total)} on disk</span> : null}{stale ? <span><StaleList testId="models.list.retry-old" /></span> : null}</div> : null}
       {canDownload ? (
         <Catalog
           hidden={placed.top}
@@ -183,7 +187,12 @@ function ModelsList() {
           typed={typed.length > 0 ? <div className={`${card} mp-typed`} data-testid="models.list.typed">{typed.map(view)}</div> : null}
           shownAbove={topShown.length + typed.length}
         />
-      ) : q !== "" && topShown.length === 0 ? <p className="mp-quiet">No model matches “{filter.trim()}”.</p> : null}
+      ) : (
+        <>
+          <FailedDownloads failures={failedPulls({ pulls, models, catalog: offered })} />
+          {q !== "" && topShown.length === 0 ? <p className="mp-quiet">No model matches “{filter.trim()}”.</p> : null}
+        </>
+      )}
       {removing ? (
         <RemoveDialog
           row={removing.row}

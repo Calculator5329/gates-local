@@ -497,6 +497,32 @@ describe("what the next thing may ask to leave: every resident model no running 
     expect(loader.appLoadedModels()).toEqual([]);
   });
 
+  it("a look at Ollama while a model reloads at another context does not call it unloaded: the load goes on to ready", async () => {
+    let holding = false;
+    const hold = deferred();
+    const ps: { name: string; context_length: number }[] = [];
+    const s = await fakeOllama([], [], {
+      "GET /api/ps": (_b, res) => json(res, 200, { models: ps.map((m) => ({ ...m, size: 1, size_vram: 1 })) }),
+      "POST /api/generate": async (body, res) => {
+        const { model, options } = body as { model: string; options: { num_ctx: number } };
+        ps.splice(0);
+        if (options.num_ctx === 32768) { holding = true; await hold.promise; }
+        ps.push({ name: model, context_length: options.num_ctx });
+        json(res, 200, { model, response: "", done: true, done_reason: "load" });
+      },
+    });
+    const pushes: ModelLoad[] = [];
+    const loader = loaderFor(s, pushes);
+    await loader.load("a:1b", 16384);
+    const reload = loader.load("a:1b", 32768);
+    await until(() => holding);
+    expect(await loader.residentModels()).toEqual([]);
+    hold.release();
+    await reload;
+    expect(pushes.map((p) => `${p.state} ${p.numCtx}`)).toEqual(["loading 16384", "ready 16384", "loading 32768", "ready 32768"]);
+    expect(loader.appLoadedModels()).toEqual(["a:1b"]);
+  });
+
   it("in an Ollama that holds one model, a load asks the app's old model to leave first and pushes it unloaded", async () => {
     const s = await fakeOllama([]);
     const pushes: ModelLoad[] = [];

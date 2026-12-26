@@ -2,14 +2,15 @@ import * as S from "effect/Schema";
 import { UNREPORTED_MAX_CONTEXT } from "../fit/constants.ts";
 import { reportedContextLength } from "../fit/estimate.ts";
 import { offCardBytesOf } from "../fit/off-card.ts";
-import type { PsResponse, ShowResponse, TagsResponse, TensorsResponse } from "../fit/ollama.ts";
+import type { RunnerVram } from "../fit/gpu.ts";
+import type { ShowResponse, TagsResponse, TensorsResponse } from "../fit/ollama.ts";
 import { FitError } from "../fit/types.ts";
 import { sendMark } from "../chat/send-times.ts";
 import { boundedModelSettings } from "../settings/turn.ts";
-import { ChatWireError, RuntimeRefusal, type ChatPart, type ChatRequest, type ChatWireMessage, type FolderRuntime } from "./engine.ts";
+import { ChatWireError, RuntimeRefusal, type ChatPart, type ChatRequest, type ChatWireMessage, type FolderRuntime, type HeldModels } from "./engine.ts";
 import { chatTemplateOf, modelInfoOf, quantizationOf, readGgufHeader, templateCapabilities, type GgufHeader } from "./gguf.ts";
 import type { Launched, Launcher } from "./llama-process.ts";
-import { isModelFileName, listModelFiles, type ModelFile } from "./model-files.ts";
+import { isModelFileName, listModelFiles, type HeaderReader, type ModelFile } from "./model-files.ts";
 import type { LoadedModel, ModelInfo } from "./types.ts";
 import { describe, postStream, streamLines } from "./wire.ts";
 
@@ -18,8 +19,8 @@ export interface LlamaRuntimeOptions {
   readonly binary: () => string | undefined;
   readonly flags: (model: string) => readonly string[];
   readonly launch: Launcher;
-  // why: unknown memory reads as the whole file, which refuses rather than overfills
-  readonly vramOf?: (pid: number) => Promise<number | undefined>;
+  // why: a ceiling, or no answer at all, is never taken for a measurement
+  readonly vramOf?: (pid: number) => Promise<RunnerVram | undefined>;
   readonly fetch?: typeof fetch;
   readonly log?: (line: string) => void;
 }
@@ -102,7 +103,7 @@ function parsedArguments(text: string, log: (line: string) => void): Record<stri
     const value: unknown = JSON.parse(text);
     if (typeof value === "object" && value !== null && !Array.isArray(value)) return value as Record<string, unknown>;
   } catch {}
-  log(`llama-server tool call arguments were not a JSON object: ${text.slice(0, 200)}`);
+  log(`llama-server tool call arguments were not a JSON object (${text.length} characters)`);
   return {};
 }
 
@@ -139,14 +140,14 @@ export function llamaRuntime(options: LlamaRuntimeOptions): FolderRuntime {
 
   const files = async (): Promise<ModelFile[]> => {
     const folder = options.folder();
-    return folder === undefined ? [] : listModelFiles(folder);
+    return folder === undefined ? [] : listModelFiles(folder, headerOf);
   };
   const fileOf = async (model: string): Promise<ModelFile> => {
     const found = (await files()).find((f) => f.name === model);
     if (found === undefined) throw new FitError("model-not-found", `${model} is not in the models folder`);
     return found;
   };
-  const headerOf = (file: ModelFile): Promise<GgufHeader> => {
+  const headerOf: HeaderReader = (file) => {
     const stamp = `${file.sizeBytes}:${file.modifiedAt}`;
     const known = headers.get(file.file);
     if (known?.stamp === stamp) return known.header;
@@ -156,11 +157,6 @@ export function llamaRuntime(options: LlamaRuntimeOptions): FolderRuntime {
     return header;
   };
   const live = (): Running | undefined => (running?.launched.alive() === true ? running : undefined);
-  const heldBytes = async (now: Running): Promise<number> => {
-    const pid = now.launched.pid;
-    const measured = pid === undefined ? undefined : await options.vramOf?.(pid).catch(() => undefined);
-    return measured ?? now.file.sizeBytes;
-  };
 
   const stopNow = async (): Promise<void> => {
     wake();
@@ -242,10 +238,18 @@ export function llamaRuntime(options: LlamaRuntimeOptions): FolderRuntime {
     return Math.max(0, now.file.sizeBytes - (offCard ?? 0));
   };
 
+  const heldBy = async (now: Running): Promise<{ size: number; size_vram: number; vramAtMost?: true }> => {
+    const pid = now.launched.pid;
+    const [size, read] = await Promise.all([copyBytes(now), pid === undefined ? undefined : options.vramOf?.(pid).catch(() => undefined)]);
+    if (typeof read === "number") return { size, size_vram: read };
+    return { size, size_vram: Math.min(size, read?.atMost ?? size), vramAtMost: true };
+  };
+
   const listLoaded = async (): Promise<LoadedModel[]> => {
     const now = live();
     if (now === undefined) return [];
-    return [{ name: now.model, sizeBytes: await copyBytes(now), sizeVramBytes: await heldBytes(now), contextLength: now.numCtx }];
+    const held = await heldBy(now);
+    return [{ name: now.model, sizeBytes: held.size, sizeVramBytes: held.size_vram, contextLength: now.numCtx }];
   };
 
   const tags = async (): Promise<TagsResponse> => ({ models: (await files()).map((f) => ({ name: f.name, model: f.name, size: f.sizeBytes, digest: `file:${f.sizeBytes}:${f.modifiedAt}` })) });
@@ -260,10 +264,10 @@ export function llamaRuntime(options: LlamaRuntimeOptions): FolderRuntime {
 
   const tensors = async (model: string): Promise<TensorsResponse> => ({ tensors: [...(await headerOf(await fileOf(model))).tensors] });
 
-  const ps = async (): Promise<PsResponse> => {
+  const ps = async (): Promise<HeldModels> => {
     const now = live();
     if (now === undefined) return { models: [] };
-    return { models: [{ name: now.model, model: now.model, size: await copyBytes(now), size_vram: await heldBytes(now), context_length: now.numCtx }] };
+    return { models: [{ name: now.model, model: now.model, ...(await heldBy(now)), context_length: now.numCtx, mapped: true }] };
   };
 
   async function* chat(req: ChatRequest): AsyncGenerator<ChatPart, void, undefined> {

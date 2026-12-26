@@ -169,6 +169,34 @@ describe("model catalog refresh", () => {
     await catalog.refresh();
     expect(tagCalls()).toBe(4);
   });
+
+  it("a list read while only the folder answered is not handed out again once Ollama answers", async () => {
+    let folderOnly = true;
+    fake.tags = [gemma];
+    const catalog = catalogFor(() => fake.baseUrl, { minIntervalMs: 60_000, retryMs: 0, folderOnly: () => folderOnly });
+    expect((await catalog.refresh()).models.map((m) => m.name)).toEqual(["gemma3:4b"]);
+    fake.tags = [gemma, qwen];
+    folderOnly = false;
+    expect((await catalog.refresh()).models.map((m) => m.name)).toEqual(["gemma3:4b", "qwen3:8b"]);
+  });
+
+  it("a read that Ollama comes up beside lands once, with Ollama's models in it", async () => {
+    let folderOnly = true;
+    fake.tags = [gemma, qwen];
+    const heard: string[][] = [];
+    let asked = 0;
+    const catalog = catalogFor(() => fake.baseUrl, {
+      minIntervalMs: 60_000, retryMs: 0, folderOnly: () => folderOnly,
+      pick: async () => {
+        if (asked++ === 0) folderOnly = false;
+        return undefined;
+      },
+    });
+    catalog.onChange((models) => heard.push(models.map((m) => m.name)));
+    await catalog.refresh();
+    expect(asked, "the list was read again after the change").toBe(2);
+    expect(heard).toEqual([["gemma3:4b", "qwen3:8b"]]);
+  });
 });
 
 /** The models a fake server was asked to show, in order. */

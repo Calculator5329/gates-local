@@ -133,7 +133,7 @@ const modelsSession = createModels({ applyServerEvent,
   call, probe, act, isNA, restoreSaved,
   blockingFor, newer,
 });
-export const { refreshModels, pickModel, typedInComposer, pull, cancelPull, removeModel, recheckRuntime } = modelsSession;
+export const { refreshModels, lookAgain, pickModel, typedInComposer, pull, cancelPull, removeModel, recheckRuntime } = modelsSession;
 export const estimateModel = (name: string, numCtx: number) => call("models.estimate", { name, numCtx }).catch(() => undefined);
 
 const settingsSession = createSettings({ applyServerEvent, authority: applyServerEvent.settings, sync: () => connection.sync, act, applyTheme, applyAccent });
@@ -234,9 +234,11 @@ async function hydrateWith(
   const listModels = batched(rowOf(methodSync("models.list")));
   const suggestedRead = batched(SUGGESTED);
   const memoryRead = batched(MEMORY);
+  const heldModels = getState().models;
   const [status, listed, threads, snapshot, pendingPulls, suggested, memory, replies] = await Promise.all([
     call("runtime.status", {}, { onResult: (_, sync) => statusRead.arrived(sync) }),
-    call("models.list", {}, { onResult: (list, sync) => { listRuntime.arrived(sync); listModels.arrived(sync, answered(list.runtime)); } }).catch(() => undefined),
+    call("models.list", {}, { onResult: (list, sync) => { listRuntime.arrived(sync); listModels.arrived(sync, answered(list.runtime)); } })
+      .catch((e: unknown) => { modelsSession.listFailed(heldModels, e); return undefined; }),
     call("threads.list", {}, { onResult: threadSession.listArrived }),
     // why: a refused settings read fails the bootstrap, so its retry backs off instead of resetting
     call("settings.get", {}, { onResult: settingsSession.acceptSettings }),
@@ -255,7 +257,7 @@ async function hydrateWith(
     const withSettings = settings === NA || settings === undefined ? { settings } : settingsPatch(s, settings, true);
     const held = memory === NA || memory === undefined || !memoryRead.lands() ? {} : { memory, ...(s.threadId === null && !s.newChatPicked ? { newChatResident: residentChat({ memory }) } : {}) };
     const pulls = pendingPulls === NA ? reconcilePulls(s.pulls, pendingPulls) : s.pulls;
-    const next: State = { ...s, suggested: suggestedRead.lands() || suggested === NA ? suggested ?? s.suggested : s.suggested, runtime: runtime ?? s.runtime, models: models ?? s.models, pulls: settlePulls(pulls, models ?? s.models), ...withSettings, ...held };
+    const next: State = { ...s, suggested: suggestedRead.lands() || suggested === NA ? suggested ?? s.suggested : s.suggested, runtime: runtime ?? s.runtime, models: models ?? s.models, modelsFailed: models === undefined && s.modelsFailed, pulls: settlePulls(pulls, models ?? s.models), ...withSettings, ...held };
     return { ...next, ...decided(modelChoice(next)), ...(served && s.view === "firstrun" ? { view: "new" as const } : {}) };
   });
   if (settings !== NA && settings !== undefined) settingsSession.seedContext();

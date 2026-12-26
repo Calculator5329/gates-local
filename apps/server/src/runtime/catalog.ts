@@ -1,6 +1,7 @@
 import type { CatalogEntry, FitReport, ModelEstimate } from "@gates-local/contracts";
 import { estimateBeforeDownload, judge, surveyFit, type FitDeps, type FitSurvey } from "../fit/fit.ts";
 import { defaultMeminfo, defaultNvidiaSmi, GPU_REUSE_MS, readGpu, readMemory } from "../fit/gpu.ts";
+import { TABLE_CONTEXTS } from "../fit/table.ts";
 import type { RegistryLookup } from "./registry-size.ts";
 import type { SettingsReader } from "../settings/store.ts";
 import { canonicalTag, curated, curatedModels, modelLabel, OWN_MODEL_PURPOSE } from "./recommended.ts";
@@ -16,7 +17,6 @@ export interface CatalogDeps {
   readonly log?: (line: string) => void;
 }
 
-
 const withFit = (entry: Omit<CatalogEntry, "fit" | "recommended">, fit: FitReport | undefined): CatalogEntry => ({
   ...entry,
   recommended: false,
@@ -26,8 +26,10 @@ const withFit = (entry: Omit<CatalogEntry, "fit" | "recommended">, fit: FitRepor
 const preDownload = (c: Pick<CatalogEntry, "name" | "downloadBytes">, numCtx: number, survey: FitSurvey, fit: CatalogDeps["fit"]): FitReport =>
   estimateBeforeDownload({ model: c.name, numCtx, downloadBytes: c.downloadBytes, gpu: survey.gpu, memTotalBytes: survey.memTotalBytes, ...(fit?.margins ? { margins: fit.margins } : {}) });
 
-const onCard = (r: FitReport, survey: FitSurvey, fit: CatalogDeps["fit"]): FitReport =>
-  judge("card", { model: r.model, numCtx: r.numCtx, needBytes: r.needVramBytes, gpu: survey.gpu, memTotalBytes: survey.memTotalBytes, freeVramBytes: r.freeVramBytes, ...(fit?.margins ? { margins: fit.margins } : {}) });
+const onCard = (r: FitReport, survey: FitSurvey, fit: CatalogDeps["fit"]): FitReport => {
+  const offCardBytes = survey.offCardBytes.get(r.model);
+  return judge("card", { model: r.model, numCtx: r.numCtx, needBytes: r.needVramBytes, gpu: survey.gpu, memTotalBytes: survey.memTotalBytes, freeVramBytes: r.freeVramBytes, ...(offCardBytes === undefined ? {} : { offCardBytes }), ...(fit?.margins ? { margins: fit.margins } : {}) });
+};
 
 export type CatalogModel = Omit<CatalogEntry, "fit" | "recommended">;
 
@@ -63,14 +65,26 @@ export async function buildCatalog(deps: CatalogDeps): Promise<CatalogEntry[]> {
   if (survey) deps.fit?.baseline?.observe(survey.gpu);
 
   const entries = models.map((m) => withFit(m, m.installed ? survey?.reports.get(m.name) : survey && preDownload(m, numCtx, survey, deps.fit)));
-  if (survey === undefined) return entries;
+  if (survey === undefined) return baseUrl === undefined ? entries : withFirstModel(entries, () => undefined);
   const tier = tierFor({ gpuCount: survey.gpu.gpuCount, gpuTotalBytes: survey.gpu.totalBytes, systemTotalBytes: survey.memTotalBytes });
   const s = survey;
   const judged = entries.map((e) => (e.installed && e.fit !== undefined ? { ...e, fit: onCard(e.fit, s, deps.fit) } : e));
-  return markRecommended(judged, numCtx, tier).map((e, i) => {
+  const marked = markRecommended(judged, numCtx, tier).map((e, i) => {
     const own = entries[i]?.fit;
     return own === undefined ? e : { ...e, fit: own };
   });
+  const sizes = [...new Set([numCtx, ...TABLE_CONTEXTS])].filter((c) => c <= numCtx).toSorted((a, b) => b - a);
+  return withFirstModel(marked, (e) => sizes.map((c) => preDownload(e, c, s, deps.fit)).find((f) => f.verdict !== "refuse") ?? e.fit);
+}
+
+// why: with no model here and no pick for this computer, first run would have nothing to press
+function withFirstModel(entries: CatalogEntry[], fitOf: (entry: CatalogEntry) => FitReport | undefined): CatalogEntry[] {
+  if (entries.some((e) => e.installed || e.recommended)) return entries;
+  const smallest = entries.toSorted((a, b) => a.downloadBytes - b.downloadBytes)[0];
+  if (smallest === undefined) return entries;
+  const fit = fitOf(smallest);
+  if (fit?.verdict === "refuse") return entries;
+  return entries.map((e) => (e === smallest ? { ...withFit(e, fit), recommended: true, rank: 0 } : e));
 }
 
 export interface EstimateDeps {

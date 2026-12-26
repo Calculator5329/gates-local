@@ -1,14 +1,25 @@
 import type { ServerResponse } from "node:http";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import type { PullProgress } from "@gates-local/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { json, startFakeServer, type FakeServer } from "../fit/fake-http.ts";
-import { PULL_STOPPED_MESSAGE, createPullManager, plainPullError } from "./pull.ts";
+import { DOWNLOADS_FILE, keptPulls } from "./kept-pulls.ts";
+import { PULL_INTERRUPTED, PULL_RETRYING, PULL_STALLED, PULL_STOPPED_MESSAGE, createPullManager, plainPullError } from "./pull.ts";
+import { removeDir, tmpDir } from "./test-fakes.ts";
 
 let server: FakeServer | undefined;
+const folders: string[] = [];
 afterEach(async () => {
   await server?.close();
   server = undefined;
+  for (const dir of folders.splice(0)) removeDir(dir);
 });
+const dataFolder = () => {
+  const dir = tmpDir("pulls");
+  folders.push(dir);
+  return dir;
+};
 
 const line = (res: ServerResponse, v: unknown) => res.write(`${JSON.stringify(v)}\n`);
 const tick = () => new Promise((r) => setTimeout(r, 5));
@@ -190,7 +201,7 @@ describe("models.pull", () => {
     m.stop();
   });
 
-  it("R-10: stop() ends the running and the queued downloads with a terminal push each", async () => {
+  it("R-10: a runtime switch ends the running and the queued downloads as failed, each saying why", async () => {
     server = await startFakeServer({
       "POST /api/pull": async (_b, res) => {
         res.writeHead(200);
@@ -204,11 +215,12 @@ describe("models.pull", () => {
     m.pull("b");
     await until(() => pushes.some((p) => p.name === "a" && p.completedBytes === 100));
     m.stop();
-    await until(() => pushes.filter((p) => p.state === "cancelled").length === 2);
+    await until(() => pushes.filter((p) => p.state === "error").length === 2);
     const last = (name: string) => pushes.filter((p) => p.name === name).at(-1);
-    expect(last("a")).toMatchObject({ state: "cancelled", message: PULL_STOPPED_MESSAGE });
-    expect(last("b")).toMatchObject({ state: "cancelled", message: "Download stopped because the runtime changed." });
+    expect(last("a")).toMatchObject({ state: "error", message: PULL_STOPPED_MESSAGE });
+    expect(last("b")).toMatchObject({ state: "error", message: "Download stopped because the runtime changed." });
     expect(m.pending()).toEqual([]);
+    expect(m.listed().map((p) => p.name)).toEqual(["a", "b"]);
   });
 
   it("ends in error with Ollama's message in plain words", async () => {
@@ -228,8 +240,8 @@ describe("models.pull", () => {
     m.pull("big:70b");
     await until(() => pushes.filter((p) => p.state === "error").length === 2);
     const errors = pushes.filter((p) => p.state === "error");
-    expect(errors[0]).toMatchObject({ name: "nope:1b", message: 'Ollama has no model named "nope:1b". Check the name in the Ollama library.' });
-    expect(errors[1]?.message).toMatch(/^Not enough disk space to download big:70b/);
+    expect(errors[0]).toMatchObject({ name: "nope:1b", message: "Ollama has no model with this name. Check the name in the Ollama library." });
+    expect(errors[1]?.message).toBe("Not enough disk space. Free some, then try again. The part already downloaded is kept.");
     expect(errors[1]?.completedBytes).toBe(10);
   });
 
@@ -293,8 +305,208 @@ describe("models.pull", () => {
   });
 });
 
-describe("plainPullError", () => {
-  it("keeps an unrecognised message, prefixed with what failed", () => {
-    expect(plainPullError("m", " unexpected EOF ")).toBe("Downloading m failed: unexpected EOF");
+/** A pull that sends `sent` bytes of 1000 and then does what `then` says; the calls are counted. */
+const partWay = async (sent: readonly number[], then: (res: ServerResponse, call: number) => void | Promise<void>) => {
+  let calls = 0;
+  server = await startFakeServer({
+    "POST /api/pull": async (_b, res) => {
+      const call = calls++;
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      const completed = sent[call] ?? sent.at(-1) ?? 0;
+      if (completed > 0) line(res, { status: "pulling aa", digest: "sha256:aa", total: 1000, completed });
+      await then(res, call);
+    },
   });
+  return () => calls;
+};
+const hang = () => new Promise<void>((r) => setTimeout(r, 10_000));
+const NETWORK_GONE = { error: 'max retries exceeded: Get "https://registry.ollama.ai/v2/": dial tcp: lookup registry.ollama.ai: no such host' };
+
+describe("a download that ended before it was done", () => {
+  it("is listed with its reason until it is asked for again or dismissed", async () => {
+    await partWay([400], (res) => { line(res, { error: "write /m/blobs/sha256-aa-partial: no space left on device" }); res.end(); });
+    const pushes: PullProgress[] = [];
+    const m = createPullManager({ baseUrl: () => server?.baseUrl, push: (p) => pushes.push(p) });
+    m.pull("big");
+    await until(() => m.listed()[0]?.state === "error");
+    expect(m.listed()).toEqual([{ name: "big", state: "error", completedBytes: 400, totalBytes: 1000, message: expect.stringContaining("Not enough disk space") }]);
+    expect(m.pending(), "nothing is running, so an update has nothing to wait for").toEqual([]);
+    m.pull("big");
+    expect(m.listed().map((p) => p.state)).toEqual(["downloading"]);
+    await until(() => m.listed()[0]?.state === "error");
+    expect(m.cancel("big")).toBe(true);
+    expect(m.listed()).toEqual([]);
+    expect(pushes.at(-1)).toMatchObject({ name: "big", state: "cancelled" });
+  });
+
+  it("closing the app keeps it for the next start as interrupted; one the person cancelled is not kept", async () => {
+    await partWay([400], hang);
+    const dataDir = dataFolder();
+    const open = () => createPullManager({ baseUrl: () => server?.baseUrl, push: () => undefined, kept: keptPulls(dataDir) });
+    const m = open();
+    m.pull("big");
+    m.pull("next");
+    m.pull("unwanted");
+    m.cancel("unwanted");
+    await until(() => m.pending()[0]?.completedBytes === 400);
+    m.stop("closing");
+    const again = open();
+    expect(again.pending()).toEqual([]);
+    expect(again.listed()).toEqual([
+      { name: "big", state: "error", completedBytes: 400, totalBytes: 1000, message: PULL_INTERRUPTED },
+      { name: "next", state: "error", completedBytes: 0, message: PULL_INTERRUPTED },
+    ]);
+    expect(again.cancel("big")).toBe(true);
+    expect(again.cancel("next")).toBe(true);
+    expect(open().listed()).toEqual([]);
+  });
+
+  it("a crash with no goodbye still leaves it named on the next start", async () => {
+    await partWay([400], hang);
+    const dataDir = dataFolder();
+    const m = createPullManager({ baseUrl: () => server?.baseUrl, push: () => undefined, kept: keptPulls(dataDir) });
+    m.pull("big");
+    const next = createPullManager({ baseUrl: () => undefined, push: () => undefined, kept: keptPulls(dataDir) });
+    expect(next.listed()).toMatchObject([{ name: "big", state: "error", message: PULL_INTERRUPTED }]);
+    m.stop();
+  });
+
+  it("a downloads file the app cannot read is moved aside, never written over", () => {
+    const dataDir = dataFolder();
+    const file = path.join(dataDir, DOWNLOADS_FILE);
+    writeFileSync(file, "{ not json");
+    expect(keptPulls(dataDir).read()).toEqual([]);
+    expect(existsSync(file)).toBe(false);
+    const aside = readdirSync(dataDir).find((f) => f.startsWith(`${DOWNLOADS_FILE}.unreadable-`));
+    expect(readFileSync(path.join(dataDir, aside ?? "none"), "utf8")).toBe("{ not json");
+  });
+});
+
+describe("a download with no data coming", () => {
+  it("says it is stalled instead of a speed, once, and goes back to a speed when data comes", async () => {
+    const sent = { step: 0 };
+    server = await startFakeServer({
+      "POST /api/pull": async (_b, res) => {
+        res.writeHead(200);
+        const at = (completed: number) => line(res, { status: "pulling aa", digest: "sha256:aa", total: 1000, completed });
+        for (const n of [100, 200, 300]) { at(n); await new Promise((r) => setTimeout(r, 10)); }
+        while (sent.step === 0) { at(300); await tick(); }
+        for (let n = 310; sent.step === 1; n++) { at(n); await new Promise((r) => setTimeout(r, 10)); }
+        res.end();
+      },
+    });
+    const pushes: PullProgress[] = [];
+    const m = createPullManager({ baseUrl: () => server?.baseUrl, push: (p) => pushes.push(p), intervalMs: 5, stallMs: 80 });
+    m.pull("big");
+    await until(() => pushes.at(-1)?.message !== undefined && pushes.at(-1)?.completedBytes === 300);
+    expect(pushes.at(-1)).toEqual({ name: "big", state: "downloading", completedBytes: 300, totalBytes: 1000, message: PULL_STALLED });
+    const stalledAt = pushes.length;
+    for (let i = 0; i < 10; i++) await tick();
+    expect(pushes, "the same count again is not news").toHaveLength(stalledAt);
+    sent.step = 1;
+    await until(() => pushes.at(-1)?.bytesPerSecond !== undefined);
+    expect(pushes.at(-1)?.message).toBeUndefined();
+    sent.step = 2;
+    m.stop();
+  });
+
+  it("the part already on disk is not counted as speed when a download carries on", async () => {
+    let t = 0;
+    server = await startFakeServer({
+      "POST /api/pull": async (_b, res) => {
+        res.writeHead(200);
+        for (const completed of [9_000_000, 9_000_100, 9_000_200]) {
+          t += 1000;
+          line(res, { status: "pulling aa", digest: "sha256:aa", total: 10_000_000, completed });
+          await tick();
+        }
+        line(res, { status: "success" });
+        res.end();
+      },
+    });
+    const pushes: PullProgress[] = [];
+    createPullManager({ baseUrl: () => server?.baseUrl, push: (p) => pushes.push(p), now: () => t }).pull("big");
+    await until(() => pushes.at(-1)?.state === "done");
+    expect(Math.max(...pushes.map((p) => p.bytesPerSecond ?? 0))).toBe(100);
+  });
+});
+
+describe("the network going away mid-download", () => {
+  it("tries again on its own, saying so, and carries on when it comes back", async () => {
+    const calls = await partWay([400, 0, 700], (res, call) => {
+      line(res, call < 2 ? NETWORK_GONE : { status: "success" });
+      res.end();
+    });
+    const pushes: PullProgress[] = [];
+    const m = createPullManager({ baseUrl: () => server?.baseUrl, push: (p) => pushes.push(p), retryDelaysMs: [5, 5] });
+    m.pull("big");
+    await until(() => pushes.at(-1)?.state === "done");
+    expect(calls()).toBe(3);
+    expect(pushes.filter((p) => p.state === "error")).toEqual([]);
+    expect(pushes).toContainEqual({ name: "big", state: "downloading", completedBytes: 400, totalBytes: 1000, message: PULL_RETRYING });
+  });
+
+  it("gives up after its tries bring nothing new, and new data gives it all of them back", async () => {
+    const calls = await partWay([100, 100, 200, 200], (res) => { line(res, NETWORK_GONE); res.end(); });
+    const pushes: PullProgress[] = [];
+    const m = createPullManager({ baseUrl: () => server?.baseUrl, push: (p) => pushes.push(p), retryDelaysMs: [1, 1] });
+    m.pull("big");
+    await until(() => pushes.at(-1)?.state === "error");
+    expect(calls(), "two tries bring nothing after 200 bytes").toBe(5);
+    expect(pushes.at(-1)?.message).toBe("Couldn't reach the download server. Check the network, then try again. The part already downloaded is kept.");
+  });
+
+  it("cancel ends the wait, and the next download starts", async () => {
+    const calls = await partWay([400], (res) => { line(res, NETWORK_GONE); res.end(); });
+    const pushes: PullProgress[] = [];
+    const m = createPullManager({ baseUrl: () => server?.baseUrl, push: (p) => pushes.push(p), retryDelaysMs: [60_000] });
+    m.pull("big");
+    m.pull("next");
+    await until(() => pushes.at(-1)?.message === PULL_RETRYING);
+    expect(m.cancel("big")).toBe(true);
+    await until(() => calls() === 2);
+    expect(m.pending().map((p) => p.name)).toEqual(["next"]);
+    m.stop();
+  });
+
+  it("Ollama itself going is named as Ollama, not the network, and is not tried again", async () => {
+    const calls = await partWay([400], async (res) => { await tick(); res.destroy(); });
+    const pushes: PullProgress[] = [];
+    const m = createPullManager({ baseUrl: () => server?.baseUrl, push: (p) => pushes.push(p), retryDelaysMs: [1] });
+    m.pull("cut");
+    await until(() => pushes.at(-1)?.state === "error");
+    expect(pushes.at(-1)?.message).toBe("Ollama stopped answering. Try again once it is running.");
+    expect(calls()).toBe(1);
+    await server?.close();
+    m.pull("refused");
+    await until(() => pushes.at(-1)?.name === "refused" && pushes.at(-1)?.state === "error");
+    expect(pushes.at(-1)?.message).toBe("Ollama stopped answering. Try again once it is running.");
+  });
+});
+
+it("a model the drive has no room for is refused with the numbers, and nothing is asked of Ollama", async () => {
+  const calls = await partWay([400], hang);
+  const pushes: PullProgress[] = [];
+  const m = createPullManager({ baseUrl: () => server?.baseUrl, push: (p) => pushes.push(p), shortOfRoom: async (name) => (name === "big" ? "Needs 16.0 GB free; 5.0 GB is free on this drive." : undefined) });
+  m.pull("big");
+  await until(() => pushes.at(-1)?.state === "error");
+  expect(pushes.at(-1)).toEqual({ name: "big", state: "error", completedBytes: 0, message: "Needs 16.0 GB free; 5.0 GB is free on this drive." });
+  expect(calls()).toBe(0);
+  m.pull("small");
+  await until(() => calls() === 1);
+  m.stop();
+});
+
+describe("plainPullError", () => {
+  it.each([
+    ["pull model manifest: Get \"https://registry.ollama.ai/v2/\": dial tcp 1.2.3.4:443: i/o timeout", "Couldn't reach the download server. Check the network, then try again."],
+    ["max retries exceeded: unexpected EOF", "Couldn't reach the download server. Check the network, then try again."],
+    ["read tcp 10.0.0.2:5->1.2.3.4:443: read: connection reset by peer", "Couldn't reach the download server. Check the network, then try again."],
+    ["context deadline exceeded", "Couldn't reach the download server. Check the network, then try again."],
+    ["pull model manifest: 503: upstream", "Couldn't reach the download server. Check the network, then try again."],
+    ["pull model manifest: 412: The model you are attempting to pull requires a newer version of Ollama.", "This model needs a newer Ollama."],
+    ["open /m/blobs/sha256-aa-partial: permission denied", "Ollama can't write to its models folder."],
+    ["digest mismatch, file must be downloaded again: want sha256:a, got sha256:b", "The download was damaged. Try again."],
+    [" something odd ", "Download failed: something odd"],
+  ])("%s", (raw, words) => { expect(plainPullError(raw)).toBe(words); });
 });

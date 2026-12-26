@@ -7,7 +7,7 @@ import type { FitReport } from "../fit/types.ts";
 import { cached, procListeningPids, readGpuStatus, systemdMainPid } from "../fit/gpu-status.ts";
 import { createGpuWatcher, type GpuWatcher } from "../fit/gpu-watch.ts";
 import { answerHoldsOne } from "../fit/one-model.ts";
-import { countRunnerPid, defaultNvidiaSmi, forgetGpuReadings, readGpu } from "../fit/gpu.ts";
+import { countRunnerPid, defaultNvidiaSmi, forgetGpuReadings, readGpu, runnerVram } from "../fit/gpu.ts";
 import { llamaLogFile, ownedLlamaFile } from "@gates-local/runtime-files/paths";
 import { llamaRuntime } from "./llama-engine.ts";
 import { processLauncher, stopLeftover } from "./llama-process.ts";
@@ -25,7 +25,9 @@ import { createModelLoader, type ModelLoader } from "./load.ts";
 import { createModelCatalog, listLoaded, type ModelCatalog } from "./models.ts";
 import { canChat, pickChatModel } from "./pick.ts";
 import { probe } from "./probe.ts";
+import { keptPulls } from "./kept-pulls.ts";
 import { createPullManager, type PullManager } from "./pull.ts";
+import { shortOfRoom } from "./pull-space.ts";
 import { canonicalTag, curated, modelLabel } from "./recommended.ts";
 import { registryLookup, registrySize } from "./registry-size.ts";
 import { createOllamaRuntime, DEFAULT_EXTERNAL_BASE_URL, type RuntimeOptions } from "./runtime.ts";
@@ -97,7 +99,7 @@ export async function createModelServices(options: ModelServicesOptions): Promis
     binary: () => settings.get().llamaServerPath,
     flags: (model) => settings.get().modelSettings?.[canonicalTag(model)]?.flags ?? [],
     launch: processLauncher({ stateFile: llamaState, logFile: llamaLogFile(options.dataDir), log }),
-    vramOf: async (pid) => (await readGpu(runNvidiaSmi)).tenants.find((t) => t.pid === pid)?.usedBytes,
+    vramOf: (pid) => runnerVram(runNvidiaSmi, pid),
     log,
   });
   useFolderRuntime(folder);
@@ -124,6 +126,7 @@ export async function createModelServices(options: ModelServicesOptions): Promis
   useOllamaWhen(() => !folderOnly());
   const catalog = createModelCatalog(() => runtime.baseUrl(), {
     minIntervalMs: MODELS_REFRESH_MIN_MS,
+    folderOnly,
     pick: async (models, baseUrl) => {
       if (!models.some(canChat)) return undefined;
       const { defaultModel, defaultNumCtx } = settings.get();
@@ -213,6 +216,13 @@ export async function createModelServices(options: ModelServicesOptions): Promis
       if (known !== undefined || options.modelRegistry === undefined) return known;
       return registrySize(name, signal, { registry: options.modelRegistry });
     },
+    shortOfRoom: async (name, signal) => {
+      // why: only the app's own Ollama says where its models go; another one's drive is unknown
+      const { modelsDir } = runtime.status();
+      if (modelsDir === undefined || options.modelRegistry === undefined) return undefined;
+      return shortOfRoom({ name, modelsDir, signal, registry: options.modelRegistry });
+    },
+    kept: keptPulls(options.dataDir, log),
     onDone: async () => {
       await catalog.refresh({ force: true });
     },
@@ -284,7 +294,7 @@ export async function createModelServices(options: ModelServicesOptions): Promis
     },
     async close({ stopRuntime }) {
       forgetHoldsOne();
-      pulls?.stop();
+      pulls?.stop("closing");
       gpu.stop();
       catalog.stop();
       // why: the app started this llama-server, so it goes with the app whatever happens to Ollama

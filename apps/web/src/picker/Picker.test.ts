@@ -5,7 +5,7 @@ import { fitWords, withNow, type FitRow } from "@gates-local/contracts";
 
 const mock = vi.hoisted(() => ({ state: undefined as unknown }));
 vi.mock("../lib/store/store.ts", () => ({ NA: "na", chatReady: () => true, useStore: (fn: (s: unknown) => unknown) => fn(mock.state), getState: () => mock.state, setState: () => undefined, streamingHere: () => false }));
-vi.mock("../lib/session/index.ts", () => Object.fromEntries(["pickModel", "pull", "openSettings", "setContext", "firstPull", "sendsBeforeReady", "refreshModels"].map(name => [name, () => undefined])));
+vi.mock("../lib/session/index.ts", () => Object.fromEntries(["pickModel", "pull", "openSettings", "setContext", "firstPull", "sendsBeforeReady", "recheckRuntime"].map(name => [name, () => undefined])));
 const { Picker, ContextMemory } = await import("./Picker.tsx");
 
 /** The picker for one installed model; `tabled`: the first fit table has arrived. */
@@ -25,6 +25,12 @@ function markup(tabled = true, over: Record<string, unknown> = {}) {
 }
 /** The memory figure under the context bar. */
 const caption = (html: string) => /class="pk-cost-caption"><span>([^<]*)</.exec(html)?.[1];
+/** What stands where the rows would be. */
+function empty(over: Record<string, unknown>) {
+  markup();
+  mock.state = { ...(mock.state as object), models: undefined, modelsFailed: false, conn: { kind: "open" }, runtime: { state: "ready" }, ...over };
+  return (/<div class="pk-empty">([\s\S]*?)<\/div>/.exec(renderToStaticMarkup(createElement(Picker)))?.[1] ?? "").replaceAll("&#x27;", "'");
+}
 describe("approved model picker", () => {
   it("before the first table every fit value is a skeleton, with no Fits, tint or settled tooltip", () => {
     const html = markup(false);
@@ -78,13 +84,34 @@ describe("approved model picker", () => {
     expect(html).toContain('data-tip="Whisper in the way"');
   });
   // Council climb-025 Q16: "Couldn't read installed models." left nothing to press.
+  const RETRY = /<button[^>]*data-testid="models\.picker\.retry"[^>]*>Retry<\/button>/;
   it("an installed list it could not read offers Retry beside the words", () => {
+    const html = empty({ modelsFailed: true });
+    expect(html).toContain("Couldn't read installed models.");
+    expect(html).toMatch(RETRY);
+  });
+  it("a first read still running says so, with no failure and nothing to press", () => {
+    expect(empty({})).toBe("Checking which models are installed…");
+    expect(empty({ runtime: undefined })).toBe("Checking which models are installed…");
+    expect(empty({ runtime: { state: "starting", owner: "app" } })).toBe("Starting Ollama…");
+  });
+  it("with Ollama stopped it names that, whatever the read before it did", () => {
+    const html = empty({ runtime: { state: "stopped", owner: "none" }, modelsFailed: true });
+    expect(html).toContain("Ollama isn't running.");
+    expect(html).toMatch(RETRY);
+  });
+  it("with nothing installed it says so, not that nothing matches", () => {
+    expect(empty({ models: [] })).toBe("No models yet.");
+    expect(empty({ models: [{ name: "embed:1b", digest: "e", sizeBytes: 1, modifiedAt: "", capabilities: ["embedding"] }] })).toBe("No installed model can chat.");
+  });
+  it("a list it could not read again keeps its rows and says so once under them", () => {
     markup();
-    mock.state = { ...(mock.state as object), models: undefined };
+    mock.state = { ...(mock.state as object), modelsFailed: true };
     const html = renderToStaticMarkup(createElement(Picker));
-    const empty = /<div class="pk-empty">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
-    expect(empty.replaceAll("&#x27;", "'")).toContain("Couldn't read installed models.");
-    expect(empty).toMatch(/<button[^>]*data-testid="models\.picker\.retry"[^>]*>Retry<\/button>/);
+    expect(html).toContain('data-m="milo-e4b-v4:latest"');
+    expect(html.match(/This list may be out of date\./g)).toHaveLength(1);
+    expect(html).toMatch(/data-testid="models\.picker\.retry-old"[^>]*>Retry</);
+    expect(html).not.toContain("read installed models");
   });
   it("offers Show more only when more models are installed than the list shows (owner 2026-11-21)", () => {
     expect(markup()).not.toContain("models.picker.more");

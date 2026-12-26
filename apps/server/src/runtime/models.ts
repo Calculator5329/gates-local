@@ -30,6 +30,7 @@ export type ModelCatalogOptions = {
   timeoutMs?: number;
   minIntervalMs?: number;
   now?: () => number;
+  folderOnly?: () => boolean;
   pick?: (models: readonly ModelInfo[], baseUrl: string) => Promise<ChatPick | undefined>;
   pickKey?: () => string;
   retryMs?: number;
@@ -54,6 +55,8 @@ export function createModelCatalog(baseUrl: () => string | undefined, options: n
   const timeoutMs = opts.timeoutMs ?? 5000;
   const minIntervalMs = opts.minIntervalMs ?? 0;
   const now = opts.now ?? Date.now;
+  const folderOnly = opts.folderOnly ?? (() => false);
+  let readFolderOnly = false;
   let models: ModelInfo[] | undefined;
   let last: { at: number; url: string | undefined; result: Promise<Refreshed> } | undefined;
   const listeners = new Set<Listener<readonly ModelInfo[]>>();
@@ -116,12 +119,16 @@ export function createModelCatalog(baseUrl: () => string | undefined, options: n
 
   const unchanged = (): Refreshed => ({ models: models ?? [], changed: false });
   const fetchNow = async (url: string | undefined): Promise<Refreshed> => {
+    const alone = folderOnly();
     const listed = url ? await listModels(url, timeoutMs, capabilities, () => stopped) : [];
     if (stopped) return unchanged();
     const picked = url ? await withPick(listed, url) : { models: listed, settled: true };
     const next = picked.models;
     // why: fetches for one runtime never overlap, so the last to settle here is the newest
     if (stopped || baseUrl() !== url) return unchanged();
+    // why: Ollama came up or went while this read ran, so its list is not what is there now
+    if (folderOnly() !== alone) return fetchNow(url);
+    readFolderOnly = alone;
     const changed = models === undefined || key(models) !== key(next);
     models = next;
     scheduleRetry(url, picked.settled && !next.some(capabilitiesUnknown));
@@ -155,7 +162,7 @@ export function createModelCatalog(baseUrl: () => string | undefined, options: n
       if (stopped) return Promise.resolve(unchanged());
       const url = baseUrl();
       const force = how?.force === true;
-      if (!force && last !== undefined && last.url === url && now() - last.at < minIntervalMs) return last.result;
+      if (!force && last !== undefined && last.url === url && readFolderOnly === folderOnly() && now() - last.at < minIntervalMs) return last.result;
       const running = inFlight.get(url);
       const waiting = queued.get(url);
       if (waiting !== undefined && (force || running === undefined)) return waiting;

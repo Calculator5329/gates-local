@@ -17,17 +17,30 @@ export function manifestUrl(name: string, registry: string = OLLAMA_REGISTRY): s
   return undefined;
 }
 
-export function manifestBytes(manifest: unknown): number | undefined {
-  if (typeof manifest !== "object" || manifest === null) return undefined;
-  const { layers, config } = manifest as { layers?: unknown; config?: unknown };
-  if (!Array.isArray(layers) || layers.length === 0) return undefined;
-  let total = 0;
-  for (const part of [...layers, config]) {
-    const size = typeof part === "object" && part !== null ? (part as { size?: unknown }).size : undefined;
-    if (typeof size === "number" && Number.isFinite(size) && size >= 0) total += size;
-  }
-  return total > 0 ? Math.round(total) : undefined;
+export interface ManifestPart {
+  readonly digest: string;
+  readonly size: number;
 }
+
+function manifestParts(manifest: unknown): ManifestPart[] {
+  if (typeof manifest !== "object" || manifest === null) return [];
+  const { layers, config } = manifest as { layers?: unknown; config?: unknown };
+  if (!Array.isArray(layers) || layers.length === 0) return [];
+  const parts: ManifestPart[] = [];
+  for (const part of [...layers, config]) {
+    if (typeof part !== "object" || part === null) continue;
+    const { size, digest } = part as { size?: unknown; digest?: unknown };
+    if (typeof size === "number" && Number.isFinite(size) && size >= 0) parts.push({ digest: typeof digest === "string" ? digest : "", size });
+  }
+  return parts;
+}
+
+const partsBytes = (parts: readonly ManifestPart[]): number | undefined => {
+  const total = parts.reduce((sum, p) => sum + p.size, 0);
+  return total > 0 ? Math.round(total) : undefined;
+};
+
+export const manifestBytes = (manifest: unknown): number | undefined => partsBytes(manifestParts(manifest));
 
 export interface RegistrySizeOptions {
   readonly registry?: string;
@@ -35,7 +48,7 @@ export interface RegistrySizeOptions {
   readonly timeoutMs?: number;
 }
 
-export type RegistryLookup = { readonly kind: "size"; readonly bytes: number } | { readonly kind: "missing" } | { readonly kind: "unreadable" };
+export type RegistryLookup = { readonly kind: "size"; readonly bytes: number; readonly parts?: readonly ManifestPart[] } | { readonly kind: "missing" } | { readonly kind: "unreadable" };
 
 export async function registryLookup(name: string, signal: AbortSignal, options: RegistrySizeOptions = {}): Promise<RegistryLookup> {
   const url = manifestUrl(name, options.registry);
@@ -47,8 +60,9 @@ export async function registryLookup(name: string, signal: AbortSignal, options:
     });
     if (res.status === 404) return { kind: "missing" };
     if (!res.ok) return { kind: "unreadable" };
-    const bytes = manifestBytes(await res.json());
-    return bytes === undefined ? { kind: "unreadable" } : { kind: "size", bytes };
+    const parts = manifestParts(await res.json());
+    const bytes = partsBytes(parts);
+    return bytes === undefined ? { kind: "unreadable" } : { kind: "size", bytes, parts };
   } catch {
     return { kind: "unreadable" };
   }

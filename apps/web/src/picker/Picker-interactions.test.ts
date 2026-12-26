@@ -82,8 +82,8 @@ const rowStates = (tree: unknown) => [
   ...nodes(tree).filter(n => n.props["role"] === "option").map(n => ({ key: `row ${String(n.props["data-m"])}`, aria: n.props["aria-disabled"], busy: n.props["aria-busy"], native: undefined })),
   ...nodes(tree).filter(n => n.props["role"] === "radio").map(n => ({ key: `context ${String(n.props["data-ctx"])}`, aria: n.props["aria-disabled"], busy: n.props["aria-busy"], native: n.props["disabled"] })),
 ];
-// An empty table (built before the runtime was up) or an unreadable one reads as no table.
-const noAnswer = { "no table": () => undefined, "an empty table": () => table(), "an unreadable table": () => { table(); (probe.state.fitTable as { memory: unknown }).memory = { kind: "unreadable", detail: "x" }; } };
+// An empty table (built before the runtime was up) reads as no table.
+const noAnswer = { "no table": () => undefined, "an empty table": () => table() };
 for (const [what, set] of Object.entries(noAnswer)) {
   it(`with ${what}, every row and context row says it cannot be picked yet, keeps its look and focus, and a choice applies nothing`, () => {
     set();
@@ -101,6 +101,21 @@ for (const [what, set] of Object.entries(noAnswer)) {
     expect(probe.context).not.toHaveBeenCalled();
   });
 }
+
+it("with the GPU unreadable a model can still be picked, at a size too, and the reason is said once", () => {
+  const detail = "The NVIDIA driver was updated and needs a restart. Restart the computer.";
+  table();
+  (probe.state.fitTable as { memory: unknown }).memory = { kind: "unreadable", detail };
+  const tree = render();
+  for (const r of rowStates(tree)) expect(r, r.key).toMatchObject({ aria: r.native === true, busy: undefined });
+  expect(find(tree, p => p["data-testid"] === "models.picker.need").props.children).toBe("–");
+  expect(nodes(tree).filter(n => n.props.children === detail)).toHaveLength(1);
+  expect(find(tree, p => p["data-testid"] === "models.picker.card").props.children).toBeNull();
+  call(select(tree), "onClick");
+  expect(probe.pick).toHaveBeenCalledExactlyOnceWith(tag);
+  call(find(render(), p => p["data-ctx"] === 8192), "onClick");
+  expect(probe.pick).toHaveBeenCalledTimes(2);
+});
 
 it("the same row is pickable in the frame the table arrives, with no remount", () => {
   const before = render();

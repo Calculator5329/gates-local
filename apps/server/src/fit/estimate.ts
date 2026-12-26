@@ -24,6 +24,18 @@ function numArray(value: unknown): number[] | undefined {
   return out.every((v) => v !== undefined) ? (out as number[]) : undefined;
 }
 
+// external: llama.cpp gives these a pattern of its own when the file lists none: every Nth layer full, the rest sliding. Ollama's files say "gptoss" where llama.cpp's say "gpt-oss".
+const FULL_LAYER_EVERY: ReadonlyMap<string, number> = new Map([["gemma3", 6], ["gpt-oss", 2], ["gptoss", 2]]);
+
+function slidingLayers(arch: string, blockCount: number, listed: unknown): boolean[] | undefined {
+  if (Array.isArray(listed)) return listed.map((v) => v === true);
+  const usual = FULL_LAYER_EVERY.get(arch);
+  // why: a pattern this app does not know is counted as full layers, never as less than it needs
+  if (usual === undefined) return undefined;
+  const every = num(listed) ?? usual;
+  return every < 1 ? undefined : Array.from({ length: blockCount }, (_, i) => (i + 1) % every !== 0);
+}
+
 export function parseArchInfo(model: string, modelInfo: Readonly<Record<string, unknown>> | undefined): ArchInfo {
   const info = modelInfo ?? {};
   const arch = info["general.architecture"];
@@ -66,8 +78,7 @@ export function parseArchInfo(model: string, modelInfo: Readonly<Record<string, 
   }
 
   const slidingWindow = num(get("attention.sliding_window"));
-  const patternRaw = get("attention.sliding_window_pattern");
-  const swaPattern = Array.isArray(patternRaw) ? patternRaw.map((v) => v === true) : undefined;
+  const swaPattern = slidingLayers(arch, blockCount, get("attention.sliding_window_pattern"));
   const keyLengthSwa = num(get("attention.key_length_swa"));
   const valueLengthSwa = num(get("attention.value_length_swa"));
 
@@ -93,14 +104,15 @@ export interface KvEstimate {
 export function estimateKvCache(arch: ArchInfo, numCtx: number, bytesPerElement = KV_BYTES_PER_ELEMENT): KvEstimate {
   let bytes = 0;
   let layers = 0;
+  const window = arch.slidingWindow ?? 0;
   for (let i = 0; i < arch.blockCount; i++) {
     const heads = arch.headCountKv[i] ?? 0;
     if (heads <= 0) continue;
     layers++;
-    const swa = arch.slidingWindow !== undefined && arch.swaPattern?.[i] === true;
+    const swa = window > 0 && arch.swaPattern?.[i] === true;
     const k = swa ? (arch.keyLengthSwa ?? arch.keyLength) : arch.keyLength;
     const v = swa ? (arch.valueLengthSwa ?? arch.valueLength) : arch.valueLength;
-    const windowAndOneBatch = (arch.slidingWindow ?? 0) + SWA_BATCH_TOKENS;
+    const windowAndOneBatch = window + SWA_BATCH_TOKENS;
     const tokens = swa ? Math.min(numCtx, windowAndOneBatch) : numCtx;
     bytes += heads * (k + v) * tokens * bytesPerElement;
   }

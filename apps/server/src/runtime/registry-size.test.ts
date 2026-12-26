@@ -43,7 +43,7 @@ describe("a model's whole download size", () => {
     });
     const signal = new AbortController().signal;
     const registry = { registry: server.baseUrl };
-    expect(await registryLookup("gemma4:26b", signal, registry)).toEqual({ kind: "size", bytes: 110 });
+    expect(await registryLookup("gemma4:26b", signal, registry)).toMatchObject({ kind: "size", bytes: 110 });
     expect(await registryLookup("gone", signal, registry)).toEqual({ kind: "missing" });
     expect(await registryLookup("ollama run gemma4", signal, registry)).toEqual({ kind: "missing" });
     expect(await registryLookup("busy", signal, registry)).toEqual({ kind: "unreadable" });

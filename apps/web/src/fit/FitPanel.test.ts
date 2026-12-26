@@ -64,6 +64,17 @@ it("waits for the GPU reading before showing a row, so Details never grows when 
   expect(html).not.toContain("couldn't read the GPU");
 });
 
+it("the closed Details line has its room while the fit is on its way, and only then", () => {
+  const gpu: GpuStatus = { vendor: "nvidia", name: "RTX", totalBytes: 16e9, freeBytes: 12e9, occupants: [], systemMemoryAvailableBytes: 16e9, measuredAt: 1 };
+  const held = /<div aria-busy="true"><div class="upd-more fp-more" data-skel="" aria-hidden="true"><summary>/;
+  expect(panel(gpu, false)).toMatch(held);
+  // a table with no row for this model: there will be no Details to hold room for
+  expect(panel(gpu, true)).not.toMatch(held);
+  expect(panel({ ...gpu, vendor: "unreadable", detail }, false)).not.toMatch(held);
+  bar(false);
+  expect(renderToStaticMarkup(createElement(GpuMemory))).not.toMatch(held);
+});
+
 const WHISPER: GpuOccupant = { kind: "whisper", label: "whisper", bytes: 2e9, protected: false };
 /** The memory bar and its legend for "chat" on a 16 GB card beside Whisper, `loaded` or not; `occupants` as the card reading lists them. */
 const bar = (loaded: boolean, occupants: readonly GpuOccupant[] = loaded ? [{ kind: "chat-model", label: "chat", bytes: 5e9, protected: false }, WHISPER] : [WHISPER], freeBytes = 12e9): string => {
@@ -89,6 +100,18 @@ it("the bar is the card reading: another loaded chat model is drawn, and free is
   const rows = legendRows(bar(false, [{ kind: "chat-model", label: "Gemma 4", bytes: 6e9, protected: false }, WHISPER], 8e9));
   expect(rows).toContain("Gemma 4 chat model 5.6 GB");
   expect(rows).toContain("Currently free 7.5 GB");
+});
+
+const app = (label: string, bytes: number): GpuOccupant => ({ kind: "other-app", label, bytes, protected: true });
+it("programs that would read 0.0 GB are not listed; together they are Other once they come to 0.1 GB", () => {
+  const quiet = bar(false, [WHISPER, app("clock", 20 * 1024 ** 2), app("notes", 20 * 1024 ** 2)]);
+  expect(legendRows(quiet)).toEqual(["Whisper speech-to-text 1.9 GB", "Currently free 11.2 GB"]);
+  // the lock line explains a lock that is on screen, and these had the only ones
+  expect(quiet).not.toContain("A lock means");
+  expect(legendRows(bar(false, [WHISPER, ...["a", "b", "c", "d"].map((n) => app(n, 40 * 1024 ** 2))]))).toEqual(["Whisper speech-to-text 1.9 GB", "Other 0.2 GB", "Currently free 11.2 GB"]);
+  // the reading's own Other row takes them in: never two rows of one name
+  const unknown: GpuOccupant = { kind: "unknown", label: "Not attributed to a process", bytes: 1024 ** 3, protected: true };
+  expect(legendRows(bar(false, [unknown, app("clock", 40 * 1024 ** 2), app("notes", 40 * 1024 ** 2)]))).toEqual(["Other 1.1 GB", "Currently free 11.2 GB"]);
 });
 
 /** A finished reply from "chat" that started at `startedAt` and showed its first word at `firstTokenAt`. */

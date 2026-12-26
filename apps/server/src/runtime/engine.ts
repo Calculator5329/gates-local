@@ -1,5 +1,5 @@
 import type { ModelMessage } from "@gates-local/harness";
-import type { PsResponse, ShowResponse, TagsResponse, TensorsResponse } from "../fit/ollama.ts";
+import type { PsEntry, ShowResponse, TagsResponse, TensorsResponse } from "../fit/ollama.ts";
 import type { TurnSettings } from "../settings/turn.ts";
 import type { LoadedModel, ModelInfo } from "./types.ts";
 
@@ -54,6 +54,12 @@ export class ChatWireError extends Error {
   }
 }
 
+// external: llama.cpp maps a model's file, and mapped memory already counts as available; nvidia-smi may give no memory for its process, which leaves only a ceiling.
+export type HeldEntry = PsEntry & { readonly vramAtMost?: true; readonly mapped?: true };
+export interface HeldModels {
+  readonly models: readonly HeldEntry[];
+}
+
 export interface ModelRuntime {
   readonly kind: RuntimeKind;
   readonly baseUrl: string;
@@ -63,7 +69,7 @@ export interface ModelRuntime {
   tags(signal?: AbortSignal): Promise<TagsResponse>;
   show(model: string, signal?: AbortSignal): Promise<ShowResponse>;
   tensors(model: string, signal?: AbortSignal): Promise<TensorsResponse>;
-  ps(signal?: AbortSignal): Promise<PsResponse>;
+  ps(signal?: AbortSignal): Promise<HeldModels>;
   load(model: string, numCtx: number, signal: AbortSignal): Promise<void>;
   unload(model: string, signal: AbortSignal): Promise<boolean>;
   chat(request: ChatRequest): AsyncGenerator<ChatPart, void, undefined>;

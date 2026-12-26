@@ -1,6 +1,6 @@
 // Settings › Runtime › Model files mounted for real (react-dom on the fake DOM). The count of files
 // found is only said once a read of the models after the last save has landed; until then the row
-// says it is looking. Opening the row and coming back to the window each ask for a fresh read.
+// says it is looking. Opening the row asks for a fresh read; coming back to the window is the app's to hear.
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -88,17 +88,15 @@ it("an empty folder says none were found and promises nothing about files that a
   act(() => root.render(null));
 });
 
-it("opening the row and coming back to the window each ask for a fresh read of the models", async () => {
+it("opening the row asks for a fresh read of the models, and leaves coming back to the window to the app", async () => {
   await mount();
-  expect(calls.refresh).toHaveLength(1);
   await act(async () => { for (const fn of listeners.get("focus") ?? []) fn({}); });
-  expect(calls.refresh).toHaveLength(2);
+  expect(calls.refresh).toHaveLength(1);
   act(() => root.render(null));
 });
 
-it("with no folder set, opening Settings and coming back to the window read nothing", async () => {
+it("with no folder set, opening Settings reads nothing", async () => {
   await mount({});
-  await act(async () => { for (const fn of listeners.get("focus") ?? []) fn({}); });
   expect(calls.refresh).toHaveLength(0);
   act(() => root.render(null));
 });

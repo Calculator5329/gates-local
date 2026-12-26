@@ -2,11 +2,16 @@
 // pull, with no click: the person already chose to set up, and a second ask would only wait.
 // Anyone else (an Ollama that was already there, a model already on disk, a download already
 // running, a fit check still reading) is left to the offer and its button.
-import { afterEach, expect, it } from "vitest";
+import { afterAll, afterEach, expect, it, vi } from "vitest";
 import { methodSamples } from "@gates-local/contracts/testing";
 import type { RuntimeStatus } from "@gates-local/contracts";
-import { type State, getState, setState, subscribe } from "../lib/store/store.ts";
-import { watchFirstModel } from "./first-model.ts";
+import type { State } from "../lib/store/store.ts";
+
+vi.stubGlobal("window", {});
+vi.stubGlobal("matchMedia", () => ({ matches: false }));
+const { getState, setState, subscribe } = await import("../lib/store/store.ts");
+const { watchFirstModel } = await import("./first-model.ts");
+afterAll(() => { vi.unstubAllGlobals(); });
 
 const initial = getState();
 const catalog = methodSamples["models.catalog"].result.map((c, i) => ({ ...c, installed: false, recommended: i === 0, rank: i }));
@@ -49,6 +54,13 @@ it("waits for the fit check, so a model the card cannot hold is never the one st
   setState({ runtime: ready });
   expect(pulled, "the fit check has not answered").toEqual([]);
   setState({ fitTable: fit() });
+  expect(pulled).toEqual([offered.name]);
+});
+
+it("a GPU that cannot be read does not hold it back: the server's pick for that computer starts", () => {
+  const pulled = watch({ runtime: installing, fitTable: undefined });
+  setState({ runtime: ready });
+  setState({ fitTable: { ...fit()!, memory: { kind: "unreadable", detail: "nvidia-smi timed out" }, rows: [] } });
   expect(pulled).toEqual([offered.name]);
 });
 

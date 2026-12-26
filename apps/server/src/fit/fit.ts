@@ -11,7 +11,8 @@ import type { GpuBaseline } from "./baseline.ts";
 import { effectiveNumCtx, estimateNeed, parseArchInfo, reportedContextLength, type EstimateOptions } from "./estimate.ts";
 import { formatBytes, formatGb } from "./format.ts";
 import { defaultMeminfo, defaultNvidiaSmi, gpuReadingConflict, readGpu, readMemory, untilAborted } from "./gpu.ts";
-import { findLoaded, isCopyOf, sameModel, type PsEntry, type PsResponse, type ShowResponse, type TagsResponse } from "./ollama.ts";
+import { findLoaded, isCopyOf, sameModel, type PsEntry, type ShowResponse, type TagsResponse } from "./ollama.ts";
+import type { HeldEntry, HeldModels } from "../runtime/engine.ts";
 import { runtimeAt } from "../runtime/route.ts";
 import { hasPerLayerTable, offCardBytes } from "./off-card.ts";
 import { holdsOneAt } from "./one-model.ts";
@@ -31,11 +32,15 @@ export type TotalReport = Omit<FitReport, "needVramBytes"> & { readonly needVram
 
 export const estimatedNeed = (need: NeedEstimate): TotalNeed => need.totalBytes as TotalNeed;
 
-// why: every context of one model moves by the same offset, so a larger one never needs less.
+// why: need still rises with context, since a saving only shrinks past the loaded one
 export const offsetNeed = (need: NeedEstimate, offset: number): TotalNeed => Math.max(need.weightsBytes, need.totalBytes + offset) as TotalNeed;
 
+// why: a saving measured at one context says less about one far above it; an excess is kept whole
+const offsetAt = (offset: number, loadedCtx: number, numCtx: number): number => (offset < 0 && numCtx > loadedCtx ? Math.trunc(offset * (loadedCtx / numCtx)) : offset);
+
 // external: Ollama can leave weights it maps from disk for the processor out of /api/ps size, so size_vram >= size alone does not prove a copy is wholly on the GPU.
-export function measuredNeed(entry: PsEntry, runnerBytes: number | undefined, weightsBytes: number): TotalNeed | undefined {
+export function measuredNeed(entry: HeldEntry, runnerBytes: number | undefined, weightsBytes: number): TotalNeed | undefined {
+  if (entry.vramAtMost === true) return undefined;
   const held = Math.max(entry.size_vram, runnerBytes ?? 0);
   const whollyOnGpu = entry.size_vram >= entry.size && held >= weightsBytes;
   return whollyOnGpu ? (held as TotalNeed) : undefined;
@@ -66,6 +71,7 @@ export interface DecideInput {
   margins?: Margins;
   measuredAt: number;
   note?: string;
+  offCardBytes?: number;
 }
 
 export type FitBasis = FitWords["basis"];
@@ -96,6 +102,7 @@ export interface JudgeInput {
   margins?: Margins;
   note?: string;
   onCard?: boolean;
+  offCardBytes?: number;
 }
 
 export function judge(basis: FitBasis, input: JudgeInput): FitReport {
@@ -114,6 +121,7 @@ export function judge(basis: FitBasis, input: JudgeInput): FitReport {
     measuredAt: input.gpu.measuredAt,
     ...(input.margins || cards.extraBytes > 0 ? { margins: cards.margins } : {}),
     ...(note === "" ? {} : { note }),
+    ...(input.offCardBytes === undefined ? {} : { offCardBytes: input.offCardBytes }),
   });
   return worded(report, basis, input.gpu, input.onCard === true);
 }
@@ -121,7 +129,9 @@ export function judge(basis: FitBasis, input: JudgeInput): FitReport {
 export function decideFit(input: DecideInput): FitReport {
   const margins = input.margins ?? DEFAULT_MARGINS;
   const usableVram = Math.max(0, input.freeVramBytes - margins.vramMarginBytes);
-  const usableRam = Math.max(0, input.memAvailableBytes - margins.ramMarginBytes);
+  const offCard = input.offCardBytes ?? 0;
+  // why: a table kept off the card fills system memory beside the spill, so the spill gets the rest
+  const usableRam = Math.max(0, input.memAvailableBytes - margins.ramMarginBytes - offCard);
   const head =
     `${input.model} at num_ctx ${input.numCtx} needs ${formatGb(input.needBytes)} (estimate); ` +
     `VRAM usable ${formatGb(usableVram)} (${formatGb(input.freeVramBytes)} free minus ${formatGb(margins.vramMarginBytes)} margin)` +
@@ -138,7 +148,7 @@ export function decideFit(input: DecideInput): FitReport {
     return { ...base, verdict: "fits", spillRamBytes: 0, message: `${head}: fits.` };
   }
   const overflow = input.needBytes - usableVram;
-  const ramNote = `RAM usable for spill ${formatGb(usableRam)} (${formatGb(input.memAvailableBytes)} available minus ${formatGb(margins.ramMarginBytes)} margin)`;
+  const ramNote = `RAM usable for spill ${formatGb(usableRam)} (${formatGb(input.memAvailableBytes)} available minus ${formatGb(margins.ramMarginBytes)} margin${offCard > 0 ? ` and the ${formatGb(offCard)} table` : ""})`;
   if (overflow <= usableRam) {
     return {
       ...base,
@@ -206,13 +216,14 @@ export interface FitCheck {
   gpu?: GpuSnapshot;
   memAvailableBytes?: number;
   estimate?: NeedEstimate;
+  offCardBytes?: number;
 }
 
 export interface Readings {
   gpu: GpuSnapshot;
   memAvailableBytes: number;
   memTotalBytes: number;
-  ps: PsResponse;
+  ps: HeldModels;
   tags: TagsResponse;
   shows: Map<string, Promise<ShowResponse>>;
 }
@@ -220,7 +231,7 @@ export interface Readings {
 export async function takeReadings(deps: FitDeps): Promise<Readings> {
   const now = deps.now ?? Date.now;
   const { signal } = deps;
-  const [gpu, { availableBytes: memAvailableBytes, totalBytes: memTotalBytes }, ps, tags] = await untilAborted(
+  const [gpu, { availableBytes: memAvailableBytes, totalBytes: memTotalBytes }, listed, tags] = await untilAborted(
     Promise.all([
       readGpu(deps.runNvidiaSmi ?? defaultNvidiaSmi, now, signal, deps.reuseGpuMs),
       readMemory(deps.readMeminfo ?? defaultMeminfo, signal),
@@ -229,6 +240,8 @@ export async function takeReadings(deps: FitDeps): Promise<Readings> {
     ]),
     signal,
   );
+  // why: a copy nobody measured holds no more than the whole card has in use
+  const ps = { models: listed.models.map((m) => (m.vramAtMost === true ? { ...m, size_vram: Math.min(m.size_vram, gpu.usedBytes) } : m)) };
   const conflict = gpuReadingConflict(gpu.unavailableDetail, ps.models.map(model => model.size_vram));
   if (conflict !== undefined) throw new FitError("gpu-unreadable", conflict);
   return { gpu, memAvailableBytes, memTotalBytes, ps, tags, shows: new Map() };
@@ -247,7 +260,7 @@ export function showOf(deps: FitDeps, r: Readings, model: string): Promise<ShowR
 }
 
 export async function fitWithReadings(deps: FitDeps, model: string, requested: number, r: Readings): Promise<FitCheck> {
-  const loaded = findLoaded(r.ps, model);
+  const loaded = r.ps.models.find((m) => isCopyOf(m, model));
   const tag = r.tags.models.find((m) => sameModel(m.name, model));
   // external: an Ollama that leaves context_length out of /api/ps may hold the copy at a smaller context, so only a copy listed at this num_ctx is measured.
   const measured = (numCtx: number, weights = tag?.size ?? 0): FitCheck | undefined => {
@@ -275,16 +288,19 @@ export async function fitWithReadings(deps: FitDeps, model: string, requested: n
   const atLoaded = loaded && loadedCtx !== undefined ? needAt(model, loadedCtx, weights, show.model_info, deps.estimate).need : undefined;
   const measuredLoaded = loaded && atLoaded ? measuredNeed(loaded, runnerBytes, weights) : undefined;
   const offset = measuredLoaded === undefined || atLoaded === undefined ? 0 : measuredLoaded - atLoaded.totalBytes;
-  const need = offsetNeed(estimate.need, offset);
+  const need = offsetNeed(estimate.need, offsetAt(offset, loadedCtx ?? numCtx, numCtx));
 
   // why: loaded at this num_ctx it runs as it is, partly in system memory, so it is never refused.
   if (loaded && loaded.context_length === numCtx) {
-    const spill = Math.max(0, need - held);
+    // why: a ceiling under the file's size is all it can hold; at the file's size its room decides
+    const room = r.gpu.freeBytes + held - cardMargins(deps.margins ?? DEFAULT_MARGINS, r.gpu, "now").margins.vramMarginBytes;
+    const onGpu = loaded.vramAtMost === true && held >= loaded.size ? Math.min(need, Math.max(0, room)) : held;
+    const spill = Math.max(0, need - onGpu);
     return {
       report: worded({
         model, numCtx, freeVramBytes: r.gpu.freeBytes + held, needVramBytes: need, spillRamBytes: spill,
         verdict: spill > 0 ? "spills" : "fits", source: "estimate", measuredAt: r.gpu.measuredAt,
-        message: `${model} is loaded at num_ctx ${numCtx} with ${formatGb(held)} on the GPU and the rest in system memory; it needs ${formatGb(need)} in all (estimate).`,
+        message: `${model} is loaded at num_ctx ${numCtx} with ${formatGb(onGpu)} on the GPU and the rest in system memory; it needs ${formatGb(need)} in all (estimate).`,
       }, "now", r.gpu, held > 0),
       resident: true, gpu: r.gpu, memAvailableBytes: r.memAvailableBytes, estimate: estimate.need,
     };
@@ -296,7 +312,7 @@ export async function fitWithReadings(deps: FitDeps, model: string, requested: n
   // external: weights Ollama maps from disk are page cache, so above the loaded context only what /api/ps counts outside the GPU frees with the copy.
   const smaller = loadedCtx !== undefined && numCtx <= loadedCtx && atLoaded !== undefined;
   // why: up to the loaded context its own row's share frees too, so a smaller one is never refused.
-  const ramReclaim = loaded ? Math.max(loaded.size - loaded.size_vram, smaller ? offsetNeed(atLoaded, offset) - held : 0, 0) : 0;
+  const ramReclaim = loaded ? Math.max(loaded.mapped === true ? 0 : loaded.size - loaded.size_vram, smaller ? offsetNeed(atLoaded, offset) - held : 0, 0) : 0;
   const ramNow = r.memAvailableBytes + ramReclaim;
   const atCtx = loaded?.context_length === undefined ? "an unknown num_ctx (Ollama did not say)" : `num_ctx ${loaded.context_length}`;
   const freedFrom = r.ps.models.filter((m) => !isCopyOf(m, model) && (deps.reclaim ?? []).some((n) => sameModel(n, m.name)));
@@ -308,10 +324,13 @@ export async function fitWithReadings(deps: FitDeps, model: string, requested: n
   if (estimate.rough !== undefined) notes.push(estimate.rough);
   if (offCard !== undefined) notes.push(`its per-layer table (${formatGb(offCard)}) stays in system memory and is not counted on the GPU`);
   if (cardRamBytes(r.memTotalBytes) > ramNow) notes.push(`system RAM counts what this computer has; ${formatGb(ramNow)} is free now`);
+  // why: a loaded copy already has its table in system memory, so a smaller one adds none
+  const tableToHold = offCard === undefined || smaller ? {} : { offCardBytes: offCard };
   const report = judge("now", {
     model,
     numCtx,
     needBytes: need,
+    ...tableToHold,
     gpu: r.gpu,
     memTotalBytes: r.memTotalBytes,
     freeVramBytes: r.gpu.freeBytes + reclaim + freed,
@@ -322,7 +341,7 @@ export async function fitWithReadings(deps: FitDeps, model: string, requested: n
   });
   // why: a refusal carries the system memory it was decided from, beside its free VRAM.
   const reading = report.verdict === "refuse" ? { memAvailableBytes: r.memAvailableBytes } : {};
-  return { report: { ...report, needVramBytes: need, ...reading }, gpu: r.gpu, memAvailableBytes: r.memAvailableBytes, estimate: estimate.need };
+  return { report: { ...report, needVramBytes: need, ...reading }, gpu: r.gpu, memAvailableBytes: r.memAvailableBytes, estimate: estimate.need, ...tableToHold };
 }
 
 function needAt(model: string, numCtx: number, weightsBytes: number, modelInfo: Readonly<Record<string, unknown>> | undefined, options: EstimateOptions | undefined): { need: NeedEstimate; rough?: string } {
@@ -348,6 +367,8 @@ export async function checkFit(deps: FitDeps & { model: string; numCtx: number }
 export interface LoadPlan {
   report: TotalReport;
   stop: string[];
+  // why: beside the report, so a card verdict made from it charges system memory the same table
+  offCardBytes?: number;
 }
 
 export async function planLoad(deps: FitDeps & { model: string; numCtx: number; busy: readonly string[]; measured?: boolean }): Promise<LoadPlan> {
@@ -369,11 +390,12 @@ export async function planWith(deps: FitDeps & { model: string; numCtx: number; 
   const leaving = !onCard || (deps.measured === true && !holdsOneModel) ? [] : others.filter((m) => !isBusy(m.name) && deps.stays?.(m.name, { contextLength: m.context_length }) !== true).map((m) => m.name);
   const fit = (stop: readonly string[]) => fitWithReadings(onCard ? { ...deps, reclaim: [...leaving, ...stop] } : deps, deps.model, deps.numCtx, r);
   const first = await fit([]);
-  if (first.resident === true || candidates.length === 0) return { report: first.report, stop: [] };
+  const table = first.offCardBytes === undefined ? {} : { offCardBytes: first.offCardBytes };
+  if (first.resident === true || candidates.length === 0) return { report: first.report, stop: [], ...table };
   const gone = (await fit(candidates)).report;
   // why: refused even with every busy reply gone, so stopping them would not help.
-  if (gone.verdict === "refuse") return { report: first.report, stop: [] };
-  return { report: gone, stop: candidates };
+  if (gone.verdict === "refuse") return { report: first.report, stop: [], ...table };
+  return { report: gone, stop: candidates, ...table };
 }
 
 export const blockingModels = async (deps: FitDeps & { model: string; numCtx: number; busy: readonly string[] }): Promise<string[]> => (await planLoad(deps)).stop;
@@ -436,6 +458,7 @@ export interface FitSurvey {
   memAvailableBytes: number;
   memTotalBytes: number;
   reports: Map<string, FitReport>;
+  offCardBytes: Map<string, number>;
 }
 
 export const cardRamBytes = (memTotalBytes: number): number => Math.max(0, memTotalBytes - SYSTEM_RAM_RESERVE_BYTES);
@@ -443,12 +466,15 @@ export const cardRamBytes = (memTotalBytes: number): number => Math.max(0, memTo
 export async function surveyFit(deps: FitDeps & { numCtx: number; models: readonly string[] }): Promise<FitSurvey> {
   const readings = await takeReadings(deps);
   const reports = new Map<string, FitReport>();
+  const tables = new Map<string, number>();
   for (const name of deps.models) {
     // why: a model whose check fails gets no verdict; the others still do.
-    const report = await fitWithReadings(deps, name, deps.numCtx, readings).then((check) => check.report, () => undefined);
-    if (report !== undefined) reports.set(name, report);
+    const check = await fitWithReadings(deps, name, deps.numCtx, readings).catch(() => undefined);
+    if (check === undefined) continue;
+    reports.set(name, check.report);
+    if (check.offCardBytes !== undefined) tables.set(name, check.offCardBytes);
   }
-  return { gpu: readings.gpu, memAvailableBytes: readings.memAvailableBytes, memTotalBytes: readings.memTotalBytes, reports };
+  return { gpu: readings.gpu, memAvailableBytes: readings.memAvailableBytes, memTotalBytes: readings.memTotalBytes, reports, offCardBytes: tables };
 }
 
 export function estimateBeforeDownload(input: {

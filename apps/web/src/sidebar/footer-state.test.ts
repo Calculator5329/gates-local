@@ -2,7 +2,7 @@
 // from the runtime row's words and the store's model downloads.
 import { describe, expect, it } from "vitest";
 import type { PullProgress } from "@gates-local/contracts";
-import { finishedInBurst, modelsIcon, settingsIcon } from "./footer-state.ts";
+import { finishedInBurst, modelsIcon, seenFailures, settingsIcon } from "./footer-state.ts";
 
 const GIB = 1024 ** 3;
 const name = (tag: string) => ({ "qwen3:14b": "Qwen 3 14B", "gemma4:12b": "Gemma 4 12B" })[tag] ?? tag;
@@ -61,6 +61,18 @@ describe("Models", () => {
     expect(i).toMatchObject({ state: "failed", failed: true, progress: null });
     expect(i.tip).toBe("<b>Qwen 3 14B</b> · Download failed");
     expect(i.label).toBe("Models · Qwen 3 14B · Download failed");
+  });
+  it("a download with no data coming says Stalled, not a percent that stands still", () => {
+    expect(modelsIcon([pull({ name: "qwen3:14b", state: "downloading", completedBytes: 1, totalBytes: 2, message: "Stalled, waiting for data" })], name).tip).toBe("<b>Qwen 3 14B</b> · Stalled");
+  });
+  it("a failure seen in Models stays seen when the server lists it again, until that download is tried again", () => {
+    const failure = () => pull({ name: "qwen3:14b", state: "error", message: "no space" });
+    expect(seenFailures(new Set(), [failure()], false)).toEqual(new Set());
+    const seen = seenFailures(new Set(), [failure()], true);
+    expect(seen).toEqual(new Set(["qwen3:14b"]));
+    expect(seenFailures(seen, [failure()], false)).toEqual(seen);
+    const tried = seenFailures(seen, [pull({ name: "qwen3:14b", state: "queued" })], false);
+    expect(seenFailures(tried, [failure()], false)).toEqual(new Set());
   });
   it("a failure beside a running download keeps the ring and adds the dot and its line", () => {
     const i = modelsIcon([

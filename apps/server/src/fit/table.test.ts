@@ -23,6 +23,7 @@ const INSTALLED: TableModel[] = [{ name: GEMMA, downloadBytes: WEIGHTS, installe
 
 let server: FakeServer | undefined;
 afterEach(async () => {
+  vi.restoreAllMocks();
   await server?.close();
   server = undefined;
 });
@@ -72,7 +73,15 @@ function table(s: FakeServer, smi: NvidiaSmiRunner, deps: Partial<FitTableDeps> 
 }
 
 const needs = (t: FitTable, model = GEMMA) => t.rows.filter((r) => r.model === model).map((r) => r.needVramBytes);
-const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** A fake Ollama whose /api/ps answers are held: `begun` waits for a build to ask, `answer` lets that one go. */
+async function heldOllama() {
+  const asks: (() => void)[] = [];
+  let answered = 0;
+  const s = await ollama({ models: [SPILLED] }, () => new Promise<void>((resolve) => { asks.push(resolve); }));
+  const begun = () => vi.waitFor(() => expect(asks.length).toBeGreaterThan(answered));
+  const answer = async () => { await begun(); asks[answered++]?.(); };
+  return { s, begun, answer };
+}
 /** The table once a build newer than `seq` has finished: a busy machine can take longer than any fixed wait. */
 const newer = (t: ReturnType<typeof table>["t"], seq: number) => vi.waitFor(async () => {
   const x = await t.get();
@@ -124,9 +133,7 @@ it("a copy wholly on the GPU replaces the estimate with its measurement; a parti
 });
 
 it("builds never overlap: triggers during a build make one more, and pushed tables rise in seq", async () => {
-  let release!: () => void;
-  let gate: Promise<void> | undefined = new Promise((resolve) => (release = resolve));
-  const s = await ollama({ models: [SPILLED] }, () => gate ?? Promise.resolve());
+  const { s, begun, answer } = await heldOllama();
   let runnerMib = Math.round(11.0e9 / MIB);
   // Each reading differs, so every build is pushed.
   const changing: NvidiaSmiRunner = async (args) => {
@@ -137,65 +144,66 @@ it("builds never overlap: triggers during a build make one more, and pushed tabl
   t.changed();
   t.changed();
   t.changed();
-  await settled();
-  gate = undefined;
-  release();
-  await settled();
-  await settled();
-  expect(pushed.map((x) => x.reading.seq)).toEqual([1, 2]);
+  await answer();
+  await answer();
+  await vi.waitFor(() => expect(pushed.map((x) => x.reading.seq)).toEqual([1, 2]));
+  // the next build is the third, so the three triggers made two
+  t.changed();
+  await begun();
+  await answer();
+  await vi.waitFor(() => expect(pushed.map((x) => x.reading.seq)).toEqual([1, 2, 3]));
 });
 
 it("each trigger builds once; a trigger during a load waits for the load to end", async () => {
   const s = await ollama({ models: [SPILLED] });
   const smi = card();
   const { t } = table(s, smi);
-  t.changed();
-  await settled();
+  await t.get();
   expect(smi.totals).toBe(1);
   t.load({ model: GEMMA, numCtx: 32768, state: "loading" });
   t.changed();
   t.changed();
-  await settled();
+  // a build starts with its GPU read, in the same turn as its trigger
   expect(smi.totals, "no table while a load is half counted").toBe(1);
   t.load({ model: GEMMA, numCtx: 32768, state: "ready" });
-  await settled();
-  expect(smi.totals, "the load's end builds once").toBe(2);
+  expect((await newer(t, 1)).reading.seq, "the load's end builds once").toBe(2);
+  expect(smi.totals).toBe(2);
   // An unload the app did not start (no open load) builds once too.
   t.load({ model: GEMMA, numCtx: 32768, state: "unloaded" });
-  await settled();
+  expect((await newer(t, 2)).reading.seq).toBe(3);
   expect(smi.totals).toBe(3);
 });
 
 it("a build a send asks for right after its plan takes the plan's GPU reading; any other trigger reads again (chat row 33)", async () => {
   const s = await ollama({ models: [SPILLED] });
   const smi = card();
-  const { t } = table(s, smi);
+  const { t, pushed } = table(s, smi);
+  // a held clock: on a busy machine the plan and the table can start further apart than a reading is shared for
+  vi.spyOn(performance, "now").mockReturnValue(1_000);
   // the send's plan
   await planLoad({ baseUrl: s.baseUrl, model: GEMMA, numCtx: 16384, runNvidiaSmi: smi, readMeminfo: MEMINFO, busy: [] });
   expect(smi.totals).toBe(1);
   t.changed({ afterPlan: true });
-  await settled();
+  await vi.waitFor(() => expect(pushed).toHaveLength(1));
   expect(smi.totals, "the table took the plan's reading").toBe(1);
   t.changed();
-  await settled();
+  await newer(t, 1);
   expect(smi.totals, "a plain trigger reads again").toBe(2);
 });
 
 it("triggers during a build: one plain trigger among a send's makes the next build read again (chat row 33)", async () => {
-  let release: (() => void) | undefined;
-  const s = await ollama({ models: [SPILLED] }, () => new Promise<void>((resolve) => { release = resolve; }));
+  const { s, begun, answer } = await heldOllama();
   const smi = card();
   const { t } = table(s, smi);
   t.changed();
-  await settled();
+  await begun();
   expect(smi.totals).toBe(1);
   // the build waits on /api/ps; a plain trigger, then a send's, arrive meanwhile
   t.changed();
   t.changed({ afterPlan: true });
-  release?.();
-  await settled();
-  release?.();
-  await settled();
+  await answer();
+  await answer();
+  await newer(t, 1);
   expect(smi.totals).toBe(2);
 });
 
@@ -216,31 +224,95 @@ it("a table whose rows match the last but whose memory line moved is pushed", as
   const moving: NvidiaSmiRunner = async (args) => card(runnerMib)(args);
   const { t, pushed } = table(s, moving, { models: async () => [] });
   t.changed();
-  await settled();
+  await vi.waitFor(() => expect(pushed).toHaveLength(1));
   runnerMib = 2000;
   t.changed();
-  await settled();
-  expect(pushed.map((x) => x.memory)).toHaveLength(2);
+  await vi.waitFor(() => expect(pushed).toHaveLength(2));
 });
 
 it("a build that started before a load opened is not pushed; the load's end pushes one table", async () => {
-  let release!: () => void;
-  let gate: Promise<void> | undefined = new Promise((resolve) => (release = resolve));
-  const s = await ollama({ models: [SPILLED] }, () => gate ?? Promise.resolve());
+  const { s, begun, answer } = await heldOllama();
   const { t, pushed } = table(s, card());
   t.changed();
-  await settled();
   // The build is waiting on /api/ps when the load opens: GPU memory is filling under it.
+  await begun();
   t.load({ model: GEMMA, numCtx: 32768, state: "loading" });
-  gate = undefined;
-  release();
-  await settled();
-  await settled();
+  const read = t.get();
+  await answer();
+  await read;
   expect(pushed, "a table read while a load fills GPU memory").toEqual([]);
   t.load({ model: GEMMA, numCtx: 32768, state: "ready" });
-  await settled();
-  await settled();
-  expect(pushed.map((x) => x.reading.seq)).toEqual([2]);
+  await answer();
+  await vi.waitFor(() => expect(pushed.map((x) => x.reading.seq)).toEqual([2]));
+});
+
+it("a build a whole load opened and ended inside is not pushed; the next one is", async () => {
+  const { s, begun, answer } = await heldOllama();
+  const { t, pushed } = table(s, card());
+  t.changed();
+  await begun();
+  t.load({ model: GEMMA, numCtx: 32768, state: "loading" });
+  t.load({ model: GEMMA, numCtx: 32768, state: "ready" });
+  await answer();
+  await answer();
+  await vi.waitFor(() => expect(pushed.length).toBeGreaterThan(0));
+  await newer(t, 1);
+  expect(pushed.map((x) => x.reading.seq), "the one read half way through the load").toEqual([2]);
+});
+
+it("the old copy leaving does not end the wait for the same model loading at another context", async () => {
+  const s = await ollama({ models: [SPILLED] });
+  const smi = card();
+  const { t } = table(s, smi);
+  await t.get();
+  t.load({ model: GEMMA, numCtx: 32768, state: "loading" });
+  t.load({ model: GEMMA, numCtx: 16384, state: "unloaded" });
+  t.changed();
+  expect(smi.totals, "still loading").toBe(1);
+  t.load({ model: GEMMA, numCtx: 32768, state: "ready" });
+  expect((await newer(t, 1)).reading.seq).toBe(2);
+});
+
+it("a model whose check failed gets its row with no other trigger, and one that keeps failing is asked again only once", async () => {
+  let builds = 0;
+  const fails = new Set([1, 2, 4]);
+  server = await startFakeServer({
+    "GET /api/tags": (_b, res) => json(res, 200, { models: [{ name: GEMMA, size: WEIGHTS, digest: "b" }] }),
+    "GET /api/ps": (_b, res) => json(res, 200, { models: [] }),
+    "POST /api/show": (_b, res) => (fails.has(builds) ? json(res, 500, { error: "busy" }) : json(res, 200, SHOW)),
+  });
+  const { t } = table(server, card(0), { againMs: 1, models: async () => { builds++; return INSTALLED; } });
+  expect((await t.get()).rows).toEqual([]);
+  expect((await newer(t, 1)).rows, "the second look failed too").toEqual([]);
+  t.changed();
+  const third = await newer(t, 2);
+  expect(third.reading.seq, "no third look of its own").toBe(3);
+  expect(third.rows.length).toBeGreaterThan(0);
+  // a later failure is a new one, and heals by itself
+  t.changed();
+  const healed = await newer(t, 4);
+  expect(healed.rows.map((r) => r.model)).toContain(GEMMA);
+});
+
+it("asked for again after a check that failed, it checks again; a good table is answered as it is", async () => {
+  let driver = false;
+  const smi: NvidiaSmiRunner = async (args) => { if (!driver) throw new Error("Failed to initialize NVML: Driver/library version mismatch"); return card(0)(args); };
+  const s = await ollama({ models: [] });
+  const { t, pushed } = table(s, smi);
+  expect((await t.get()).memory.kind).toBe("unreadable");
+  driver = true;
+  expect((await t.get()).memory.kind).toBe("gpu");
+  expect(pushed.map((x) => x.memory.kind)).toEqual(["unreadable", "gpu"]);
+  expect((await t.get()).reading.seq).toBe(2);
+});
+
+it("an Ollama that answers with an error is a check that failed, not one still running", async () => {
+  server = await startFakeServer({
+    "GET /api/tags": (_b, res) => json(res, 200, { models: [] }),
+    "GET /api/ps": (_b, res) => json(res, 500, { error: "broken" }),
+  });
+  const { t } = table(server, card(0));
+  expect((await t.get()).memory.kind).toBe("unreadable");
 });
 
 it("a model offered for download gets the pre-download estimate at every context, from the same reading", async () => {

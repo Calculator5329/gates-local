@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, expect, it, onTestFinished } from "vitest";
+import { writeGguf } from "./gguf-fixture.ts";
 import { listModelFiles } from "./model-files.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "gl-model-files-"));
@@ -29,6 +30,37 @@ it("lists model files two levels deep, with projectors, split totals and forward
     ["vision/seer-IQ3_S.gguf", 20, "mmproj-seer-F16.gguf"],
   ]);
   expect(listed.every((m) => !Number.isNaN(Date.parse(m.modifiedAt)))).toBe(true);
+});
+
+it("a projector goes to the model it is named or made for, and to no other in the folder", async () => {
+  const flat = mkdtempSync(path.join(tmpdir(), "gl-model-pairs-"));
+  onTestFinished(() => rmSync(flat, { recursive: true, force: true }));
+  const pairsIn = async (folder: string, files: Readonly<Record<string, Parameters<typeof writeGguf>[1]>>) => {
+    mkdirSync(path.join(flat, folder));
+    for (const [name, metadata] of Object.entries(files)) writeGguf(path.join(flat, folder, name), metadata);
+    const listed = (await listModelFiles(path.join(flat, folder))).filter((m) => m.mmproj !== undefined);
+    return Object.fromEntries(listed.map((m) => [m.name, path.basename(m.mmproj ?? "")]));
+  };
+  const seer = { "general.architecture": "gemma3", "general.name": "Seer 12b It", "gemma3.embedding_length": 3840 };
+  const talker = { "general.architecture": "qwen3", "general.name": "Talker 8B", "qwen3.embedding_length": 4096 };
+  const forSeer = { "general.architecture": "clip", "general.type": "mmproj", "general.name": "Seer 12b It", "clip.vision.projection_dim": 3840 };
+
+  expect(await pairsIn("by-name", { "seer-12b-it-Q4_K_M.gguf": {}, "seer-12b-it-Q8_0.gguf": {}, "talker-8b-Q4_K_M.gguf": {}, "mmproj-seer-12b-it-F16.gguf": {} }))
+    .toEqual({ "seer-12b-it-Q4_K_M.gguf": "mmproj-seer-12b-it-F16.gguf", "seer-12b-it-Q8_0.gguf": "mmproj-seer-12b-it-F16.gguf" });
+  expect(await pairsIn("by-metadata", { "seer-12b-it-Q4_K_M.gguf": seer, "talker-8b-Q4_K_M.gguf": talker, "mmproj-F16.gguf": forSeer }))
+    .toEqual({ "seer-12b-it-Q4_K_M.gguf": "mmproj-F16.gguf" });
+  // a tune of the model it was made for: the name starts the same and the widths agree
+  expect(await pairsIn("a-tune", { "seer-12b-it-freed-Q4_K_M.gguf": { ...seer, "general.name": "Freed" }, "talker-8b-Q4_K_M.gguf": talker, "mmproj-seer-12b-it-F16.gguf": forSeer }))
+    .toEqual({ "seer-12b-it-freed-Q4_K_M.gguf": "mmproj-seer-12b-it-F16.gguf" });
+  // two sizes of one family: "seer" starts both names, and only one is as wide as the projector
+  expect(await pairsIn("two-sizes", { "seer-4b-Q4_K_M.gguf": { ...seer, "general.name": "S4", "gemma3.embedding_length": 2560 }, "seer-12b-Q4_K_M.gguf": { ...seer, "general.name": "S12" }, "mmproj-seer-F16.gguf": { ...forSeer, "general.name": "S" } }))
+    .toEqual({ "seer-12b-Q4_K_M.gguf": "mmproj-seer-F16.gguf" });
+  expect(await pairsIn("unsure", { "seer-12b-it-Q4_K_M.gguf": {}, "talker-8b-Q4_K_M.gguf": {}, "mmproj-model-f16.gguf": {} })).toEqual({});
+  // alone with a projector: its own, unless the widths prove it belongs to a model no longer here
+  expect(await pairsIn("alone", { "talker-8b-Q4_K_M.gguf": talker, "mmproj-model-f16.gguf": {} })).toEqual({ "talker-8b-Q4_K_M.gguf": "mmproj-model-f16.gguf" });
+  // an old converter's projector: its projection_dim is not the model's width, so it proves nothing
+  expect(await pairsIn("old", { "talker-8b-Q4_K_M.gguf": talker, "mmproj-model-f16.gguf": { "general.architecture": "clip", "clip.vision.projection_dim": 768 } })).toEqual({ "talker-8b-Q4_K_M.gguf": "mmproj-model-f16.gguf" });
+  expect(await pairsIn("left-behind", { "talker-8b-Q4_K_M.gguf": talker, "mmproj-F16.gguf": forSeer })).toEqual({});
 });
 
 it("follows links: a linked model file and a linked folder list like real ones, a broken link lists nothing", async () => {

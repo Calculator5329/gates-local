@@ -214,6 +214,15 @@ function readFailure(error: unknown): string {
 }
 
 const RETRY_PAUSE_MS = 250;
+const ABSENCE_KNOWN_MS = 60_000;
+
+// why: two agreeing answers in a row prove an absence, and the last check's answer is one of them
+const knownAbsences = new WeakMap<NvidiaSmiRunner, { detail: string; at: number }>();
+
+function absenceKnown(run: NvidiaSmiRunner, detail: string): boolean {
+  const known = knownAbsences.get(run);
+  return known !== undefined && known.detail === detail && performance.now() - known.at < ABSENCE_KNOWN_MS;
+}
 
 export async function readNvidiaSmi<T>(run: NvidiaSmiRunner, totalsArgs: readonly string[], parse: (text: string) => T, signal?: AbortSignal): Promise<SmiRead<T>> {
   let failed = "";
@@ -227,9 +236,13 @@ export async function readNvidiaSmi<T>(run: NvidiaSmiRunner, totalsArgs: readonl
     if (timedOut) { failed = "nvidia-smi timed out"; break; }
     const unavailable = noUsableGpu(totals.status === "rejected" ? totals.reason : totals.value);
     if (unavailable !== undefined) {
-      if (attempt === 0 && unavailable.detail === undefined) return unavailable;
-      if (attempt === 1 && firstAbsence !== undefined && firstAbsence === unavailable.detail) return unavailable;
-      if (attempt === 0) { firstAbsence = unavailable.detail; continue; }
+      const { detail } = unavailable;
+      if (attempt === 0 && detail === undefined) return unavailable;
+      if (detail !== undefined && (attempt === 0 ? absenceKnown(run, detail) : firstAbsence === detail)) {
+        knownAbsences.set(run, { detail, at: performance.now() });
+        return unavailable;
+      }
+      if (attempt === 0) { firstAbsence = detail; continue; }
     }
     if (firstAbsence !== undefined || unavailable !== undefined) {
       failed = "GPU availability changed between readings";
@@ -239,11 +252,13 @@ export async function readNvidiaSmi<T>(run: NvidiaSmiRunner, totalsArgs: readonl
       if (totals.status === "rejected") throw totals.reason;
       const parsed = parse(totals.value);
       if (apps.status === "rejected") throw apps.reason;
+      knownAbsences.delete(run);
       return { kind: "ok", totals: parsed, apps: apps.value };
     } catch (error) {
       failed = readFailure(error);
     }
   }
+  knownAbsences.delete(run);
   return { kind: "unreadable", detail: gpuReadFailure(failed) };
 }
 
@@ -304,6 +319,19 @@ async function readGpuNow(run: NvidiaSmiRunner, now: () => number, signal: Abort
   if (read.kind === "unreadable") throw new FitError("gpu-unreadable", read.detail);
   if (read.kind === "none") return { totalBytes: 0, usedBytes: 0, freeBytes: 0, gpuCount: 0, ...(read.detail === undefined ? {} : { unavailableDetail: read.detail }), tenants: [], measuredAt: now() };
   return { ...read.totals, tenants: parseComputeApps(read.apps), measuredAt: now() };
+}
+
+// why: "at most" is a ceiling, for a card that says what is in use but not by whom
+export type RunnerVram = number | { readonly atMost: number };
+
+// external: nvidia-smi names no per-process memory on Windows, and lists no process that uses the card through Vulkan.
+export async function runnerVram(run: NvidiaSmiRunner, pid: number): Promise<RunnerVram> {
+  const gpu = await readGpu(run);
+  if (gpu.gpuCount === 0) return 0;
+  const own = gpu.tenants.find((t) => t.pid === pid)?.usedBytes;
+  if (own !== undefined) return own;
+  const others = gpu.tenants.reduce((sum, t) => sum + (t.usedBytes ?? 0), 0);
+  return { atMost: Math.max(0, gpu.usedBytes - others) };
 }
 
 export function parseMemAvailable(text: string): number {

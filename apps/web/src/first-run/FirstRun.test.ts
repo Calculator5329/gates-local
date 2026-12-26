@@ -177,7 +177,8 @@ describe("first run on a phone, where downloads and installs belong to the compu
     const t = text(phone);
     expect(t).toContain("No model installed yet");
     expect(t).not.toContain("Download your first model");
-    expect(t).toContain("Gates Local can't download models from here. On the computer, download one with Ollama");
+    expect(t).toContain("Gates Local can't download models from here. On the computer, download one in Gates Local, then press Retry.");
+    expect(t, "no terminal command").not.toContain("ollama pull");
     expect(t).toContain("Retry");
   });
 
@@ -203,6 +204,46 @@ describe("first run on a phone, where downloads and installs belong to the compu
     expect(t.match(/isn't installed/g)).toHaveLength(1);
     expect(t).toContain("Install Ollama from ollama.com, then press Retry.");
   });
+});
+
+const gone = (state: string, unavailable: object = {}) => ({ ...oldOllama([]), models: undefined, runtime: { state, owner: "none", baseUrl: "http://127.0.0.1:11434" }, unavailable, settings: { runtimeMode: "system" } });
+
+describe("a way in when Ollama is not there", () => {
+  const FOLDER = "a folder of model files";
+
+  it("names a folder of model files as the other way to start, on the computer only", () => {
+    for (const state of ["missing", "stopped", "error"]) {
+      expect(text(gone(state)), state).toContain(FOLDER);
+      expect(raw(gone(state)), state).toContain('data-testid="first-run.model-files"');
+      expect(text(gone(state, { "runtime.retry": true })), `${state} on a phone`).not.toContain(FOLDER);
+    }
+  });
+
+  it("with no Ollama installed, the button installs the app's own", () => {
+    expect(raw(gone("missing"))).toMatch(/data-testid="first-run.cta.go"[^>]*>(<[^>]+>)*Use Gates Local&#x27;s Ollama/);
+    const noCopy = { ...gone("missing"), runtime: { state: "missing", owner: "none", noAppCopy: true } };
+    expect(raw(noCopy)).toMatch(/data-testid="first-run.cta.go"[^>]*>(<[^>]+>)*Retry/);
+  });
+});
+
+describe("no listed model runs on this computer", () => {
+  const state = { ...oldOllama([{ ...gemma, recommended: false, fit: row(gemma.name, "refuse") }], "0.40.15"), models: [], gpu: { vendor: "none" }, fitTable: tableOf([row(gemma.name, "refuse", true)]) };
+
+  it("says so and opens the model list: no terminal command", () => {
+    const t = text(state);
+    expect(t).toContain("This computer has too little memory for the suggested models");
+    expect(t).toContain("Choose a model");
+    expect(t).not.toMatch(/ollama pull|download one with Ollama/);
+  });
+});
+
+it("a first model that runs only at a smaller context is offered with the verdict at that size", () => {
+  const at8 = { ...row(gemma.name, "spills", true), numCtx: 8192 };
+  const state = { ...oldOllama([{ ...gemma, fit: at8 }], "0.40.15"), models: [], gpu: { vendor: "none" }, fitTable: tableOf([at8, row(gemma.name, "refuse", true)]) };
+  const t = text(state);
+  expect(t).toContain("Download and start");
+  expect(t).toMatch(/Context 8k/);
+  expect(t).not.toContain("Needs 2.0 GB more.");
 });
 
 describe("first run with an Ollama that does not say which models can chat (MP3-02)", () => {

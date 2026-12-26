@@ -1,17 +1,36 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { PullProgress } from "@gates-local/contracts";
+import { RuntimeRefusal } from "./engine.ts";
+import type { KeptPull, KeptPulls } from "./kept-pulls.ts";
 import { ollamaRuntime } from "./ollama-engine.ts";
+import { canonicalTag } from "./recommended.ts";
 
 export const PULL_PUSH_INTERVAL_MS = 250;
 const RATE_SMOOTHING = 0.3;
+const RATE_QUIET_MS = 3000;
+export const PULL_STALL_MS = 15_000;
+const MINUTE = 60_000;
+export const PULL_RETRY_DELAYS_MS: readonly number[] = [10_000, 30_000, MINUTE, ...Array.from({ length: 11 }, () => 5 * MINUTE)];
+// why: a download that never got a byte may never get one, so it says so within two minutes
+const TRIES_BEFORE_DATA = 3;
+
+export type StopReason = "runtime-changed" | "closing";
 
 export interface PullManager {
   pull(name: string): PullProgress;
   cancel(name: string): boolean;
+  forget(name: string): void;
   pending(): readonly PullProgress[];
-  stop(): void;
+  listed(): readonly PullProgress[];
+  stop(why?: StopReason): void;
 }
 
 export const PULL_STOPPED_MESSAGE = "Download stopped because the runtime changed.";
+export const PULL_INTERRUPTED = "Interrupted when Gates Local closed.";
+export const PULL_STALLED = "Stalled, waiting for data";
+export const PULL_RETRYING = "Can't connect, trying again";
+const OLLAMA_GONE = "Ollama stopped answering. Try again once it is running.";
+const PART_KEPT = "The part already downloaded is kept.";
 
 export interface PullManagerOptions {
   admit?(): void;
@@ -19,8 +38,12 @@ export interface PullManagerOptions {
   push: (progress: PullProgress) => void;
   onDone?: (name: string) => void | Promise<void>;
   sizeOf?: (name: string, signal: AbortSignal) => number | undefined | Promise<number | undefined>;
+  shortOfRoom?: (name: string, signal: AbortSignal) => Promise<string | undefined>;
+  kept?: KeptPulls;
   now?: () => number;
   intervalMs?: number;
+  stallMs?: number;
+  retryDelaysMs?: readonly number[];
   log?: (line: string) => void;
 }
 
@@ -29,48 +52,108 @@ interface Job {
   progress: PullProgress;
   controller: AbortController;
   layers: Map<string, { total: number; completed: number }>;
+  // why: the files this request has named; a file's first count is what was there, not speed
+  named: Set<string>;
   size?: number;
   unsized?: boolean;
   lastPushAt: number;
   trailing?: ReturnType<typeof setTimeout>;
+  quiet?: ReturnType<typeof setTimeout>;
+  waiting?: string;
   rateAt: number;
   rateBytes: number;
   rate?: number;
-  stopped?: boolean;
+  seenBytes: number;
+  mostBytes: number;
+  earlierBytes: number;
+  ended: boolean;
 }
 
-export function plainPullError(name: string, raw: string): string {
-  const text = raw.trim();
-  if (/no space left|disk full|not enough space/i.test(text)) {
-    return `Not enough disk space to download ${name}. Free some space and download it again; the part already downloaded is kept.`;
-  }
-  if (/file does not exist|not found|manifest unknown|invalid model name|invalid reference/i.test(text)) {
-    return `Ollama has no model named "${name}". Check the name in the Ollama library.`;
-  }
-  if (/connection refused|ECONNREFUSED|fetch failed|network|timeout|no such host|dial tcp/i.test(text)) {
-    return `Could not reach the Ollama library to download ${name}. Check the network and download it again; the part already downloaded is kept.`;
-  }
-  return `Downloading ${name} failed: ${text}`;
+type FailureKind = "disk" | "missing" | "older" | "locked" | "damaged" | "gone" | "network";
+
+// external: Ollama and Go's network errors carry no code in a pull's answer, only these words
+const FAILURES: readonly (readonly [FailureKind, RegExp])[] = [
+  ["disk", /no space left|disk full|not enough space|disk quota exceeded/i],
+  ["older", /requires a newer version of ollama/i],
+  ["missing", /file does not exist|not found|manifest unknown|invalid model name|invalid reference/i],
+  ["locked", /permission denied|access is denied|read-only file system/i],
+  ["damaged", /digest mismatch/i],
+  ["gone", /stream ended before/i],
+  ["network", /connection refused|connection reset|forcibly closed|broken pipe|network|time(?:d )?out|deadline exceeded|no such host|server misbehaving|dial tcp|tls handshake|\bEOF\b|max retries exceeded|: (?:429|5\d\d)\b/i],
+];
+
+const FAILURE_WORDS: Record<FailureKind, string> = {
+  disk: "Not enough disk space. Free some, then try again.",
+  missing: "Ollama has no model with this name. Check the name in the Ollama library.",
+  older: "This model needs a newer Ollama.",
+  locked: "Ollama can't write to its models folder.",
+  damaged: "The download was damaged. Try again.",
+  gone: OLLAMA_GONE,
+  network: "Couldn't reach the download server. Check the network, then try again.",
+};
+
+const failureKind = (raw: string): FailureKind | undefined => FAILURES.find(([, words]) => words.test(raw))?.[0];
+
+export function plainPullError(raw: string): string {
+  const kind = failureKind(raw);
+  return kind === undefined ? `Download failed: ${raw.trim()}` : FAILURE_WORDS[kind];
+}
+
+// why: Ollama's own answer is a refusal; anything else thrown is the connection to Ollama itself
+const fromOllama = (e: unknown): e is Error => e instanceof RuntimeRefusal || e instanceof PullFailure;
+const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+const networkFailed = (e: unknown) => fromOllama(e) && !(e instanceof PullFailure && e.plain) && failureKind(e.message) === "network";
+
+function reasonFor(e: unknown, partKept: boolean): string {
+  if (e instanceof PullFailure && e.plain) return e.message;
+  if (!fromOllama(e)) return OLLAMA_GONE;
+  const kind = failureKind(e.message);
+  return partKept && (kind === "disk" || kind === "network") ? `${FAILURE_WORDS[kind]} ${PART_KEPT}` : plainPullError(e.message);
 }
 
 const bytes = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
 
+const asKept = (p: PullProgress): KeptPull => ({
+  name: p.name,
+  completedBytes: p.completedBytes,
+  ...(p.totalBytes === undefined ? {} : { totalBytes: p.totalBytes }),
+  ...(p.state === "error" && p.message !== undefined ? { message: p.message } : {}),
+});
+
+const fromKept = (k: KeptPull): PullProgress => ({ ...k, state: "error", message: k.message ?? PULL_INTERRUPTED });
+
+// why: a failure that left nothing on the drive has nothing to carry on after a restart
+const worthKeeping = (p: PullProgress) => p.completedBytes > 0 || p.message === PULL_INTERRUPTED;
+
 export function createPullManager(options: PullManagerOptions): PullManager {
   const now = options.now ?? Date.now;
   const interval = options.intervalMs ?? PULL_PUSH_INTERVAL_MS;
+  const stallMs = options.stallMs ?? PULL_STALL_MS;
+  const delays = options.retryDelaysMs ?? PULL_RETRY_DELAYS_MS;
   const log = options.log ?? (() => undefined);
   const queue: Job[] = [];
   let running: Job | undefined;
+  const stopped = new Map<string, PullProgress>();
+  for (const k of options.kept?.read() ?? []) stopped.set(canonicalTag(k.name), fromKept(k));
+
+  const active = () => [...(running && !running.ended ? [running] : []), ...queue].map((j) => j.progress);
+
+  const save = () => options.kept?.save([...[...stopped.values()].filter(worthKeeping), ...active()].map(asKept));
+
+  const push = (progress: PullProgress) => {
+    try {
+      options.push(progress);
+    } catch (e) {
+      log(`models.pull push failed: ${(e as Error).message}`);
+    }
+  };
 
   const send = (job: Job) => {
     clearTimeout(job.trailing);
     job.trailing = undefined;
     job.lastPushAt = now();
-    try {
-      options.push(job.progress);
-    } catch (e) {
-      log(`models.pull push failed: ${(e as Error).message}`);
-    }
+    push(job.progress);
   };
 
   const setState = (job: Job, next: Partial<PullProgress> & Pick<PullProgress, "state">) => {
@@ -78,6 +161,18 @@ export function createPullManager(options: PullManagerOptions): PullManager {
     job.progress = { ...rest, ...next };
     send(job);
   };
+
+  const end = (job: Job, state: "done" | "error" | "cancelled", next: Partial<PullProgress>) => {
+    if (job.ended) return;
+    job.ended = true;
+    clearTimeout(job.quiet);
+    setState(job, { ...next, state });
+    if (state === "error") stopped.set(canonicalTag(job.name), job.progress);
+    save();
+  };
+
+  const fail = (job: Job, message: string) =>
+    end(job, "error", { completedBytes: Math.max(job.progress.completedBytes, job.earlierBytes), message });
 
   const sums = (job: Job) => {
     let listed = 0;
@@ -96,13 +191,37 @@ export function createPullManager(options: PullManagerOptions): PullManager {
     if (job.progress.state === "downloading" && job.layers.size > 0) progressed(job);
   };
 
-  const progressed = (job: Job, flush = false) => {
+  const shown = (job: Job): PullProgress => {
     const { listed, completed } = sums(job);
     const total = options.sizeOf === undefined || job.unsized === true ? listed : job.size === undefined ? 0 : Math.max(job.size, listed);
+    return {
+      name: job.name,
+      state: "downloading",
+      completedBytes: completed,
+      ...(total > 0 ? { totalBytes: total } : {}),
+      ...(job.waiting !== undefined ? { message: job.waiting } : job.rate === undefined ? {} : { bytesPerSecond: Math.round(job.rate) }),
+    };
+  };
+
+  const measureRate = (job: Job, t: number) => {
+    const { completed } = sums(job);
+    const quiet = t - job.rateAt > RATE_QUIET_MS;
+    if (quiet) job.rate = undefined;
+    if (completed <= job.rateBytes) return;
+    const dt = (t - job.rateAt) / 1000;
+    if (!quiet && dt > 0) {
+      const sample = (completed - job.rateBytes) / dt;
+      job.rate = job.rate === undefined ? sample : RATE_SMOOTHING * sample + (1 - RATE_SMOOTHING) * job.rate;
+    }
+    job.rateAt = t;
+    job.rateBytes = completed;
+  };
+
+  const progressed = (job: Job, flush = false) => {
+    if (job.ended) return;
     const t = now();
     if (!flush && t - job.lastPushAt < interval && job.progress.state === "downloading") {
-      const { totalBytes: _total, ...held } = job.progress;
-      job.progress = { ...held, completedBytes: completed, ...(total > 0 ? { totalBytes: total } : {}) };
+      job.progress = shown(job);
       // external: Ollama can go quiet mid-layer, so a held push goes out when the interval is up
       job.trailing ??= setTimeout(() => {
         job.trailing = undefined;
@@ -111,42 +230,81 @@ export function createPullManager(options: PullManagerOptions): PullManager {
       job.trailing.unref?.();
       return;
     }
-    const dt = (t - job.rateAt) / 1000;
-    if (dt > 0) {
-      const sample = Math.max(0, completed - job.rateBytes) / dt;
-      job.rate = job.rate === undefined ? sample : RATE_SMOOTHING * sample + (1 - RATE_SMOOTHING) * job.rate;
-    }
-    job.rateAt = t;
-    job.rateBytes = completed;
-    job.progress = {
-      name: job.name,
-      state: "downloading",
-      completedBytes: completed,
-      ...(total > 0 ? { totalBytes: total } : {}),
-      ...(job.rate === undefined ? {} : { bytesPerSecond: Math.round(job.rate) }),
-    };
+    measureRate(job, t);
+    job.progress = shown(job);
     send(job);
   };
 
+  const wait = (job: Job, words: string) => {
+    job.waiting = words;
+    job.rate = undefined;
+    progressed(job, true);
+  };
+
+  const listenFrom = (job: Job) => {
+    clearTimeout(job.quiet);
+    job.quiet = setTimeout(() => {
+      if (job.waiting === undefined) wait(job, PULL_STALLED);
+    }, stallMs);
+    job.quiet.unref?.();
+  };
+
+  const counted = (job: Job, digest: string, total: number, completed: number) => {
+    const before = job.layers.get(digest)?.completed ?? 0;
+    job.layers.set(digest, { total, completed });
+    const sum = sums(job).completed;
+    if (!job.named.has(digest)) {
+      job.named.add(digest);
+      job.rateAt = now();
+      job.rateBytes = sum;
+      job.seenBytes += completed - before;
+    }
+    if (sum > job.seenBytes) {
+      job.seenBytes = sum;
+      job.waiting = undefined;
+      listenFrom(job);
+    } else if (job.waiting !== undefined) return;
+    progressed(job);
+  };
+
   const handleLine = (job: Job, line: Record<string, unknown>): "continue" | "done" => {
+    if (job.ended) return "continue";
     if (typeof line["error"] === "string") throw new PullFailure(line["error"]);
     const status = typeof line["status"] === "string" ? line["status"] : "";
     const digest = typeof line["digest"] === "string" ? line["digest"] : undefined;
     const total = bytes(line["total"]);
     if (digest !== undefined && total !== undefined) {
-      job.layers.set(digest, { total, completed: Math.min(total, bytes(line["completed"]) ?? 0) });
-      progressed(job);
+      counted(job, digest, total, Math.min(total, bytes(line["completed"]) ?? 0));
     } else if (status === "success") {
       return "done";
     } else if (/verifying|writing manifest|removing/i.test(status) && job.progress.state !== "verifying") {
-      setState(job, { state: "verifying", completedBytes: job.progress.completedBytes, ...(job.progress.totalBytes ? { totalBytes: job.progress.totalBytes } : {}) });
+      clearTimeout(job.quiet);
+      job.waiting = undefined;
+      setState(job, { state: "verifying" });
     }
     return "continue";
   };
 
-  const run = async (job: Job) => {
+  const address = () => {
     const baseUrl = options.baseUrl();
     if (baseUrl === undefined) throw new PullFailure("Ollama is not running, so nothing can be downloaded.", true);
+    return baseUrl;
+  };
+
+  const request = async (job: Job) => {
+    const baseUrl = address();
+    job.named.clear();
+    job.rateAt = now();
+    listenFrom(job);
+    try {
+      await ollamaRuntime(baseUrl).pull(job.name, job.controller.signal, (line) => handleLine(job, line));
+    } finally {
+      clearTimeout(job.quiet);
+    }
+  };
+
+  const run = async (job: Job) => {
+    address();
     job.rateAt = now();
     setState(job, { state: "downloading", completedBytes: 0 });
     try {
@@ -156,7 +314,23 @@ export function createPullManager(options: PullManagerOptions): PullManager {
     } catch {
       sized(job, undefined);
     }
-    await ollamaRuntime(baseUrl).pull(job.name, job.controller.signal, (line) => handleLine(job, line));
+    const short = await options.shortOfRoom?.(job.name, job.controller.signal);
+    if (short !== undefined) throw new PullFailure(short, true);
+    for (let tries = 0; ; ) {
+      try {
+        return await request(job);
+      } catch (e) {
+        if (job.ended || !networkFailed(e)) throw e;
+        const { completed } = sums(job);
+        if (completed > job.mostBytes) tries = 0;
+        job.mostBytes = Math.max(job.mostBytes, completed);
+        const delay = (job.mostBytes > 0 ? delays : delays.slice(0, TRIES_BEFORE_DATA))[tries++];
+        if (delay === undefined) throw e;
+        log(`download of ${job.name} tries again in ${delay} ms: ${said(e)}`);
+        wait(job, PULL_RETRYING);
+        await sleep(delay, undefined, { signal: job.controller.signal, ref: false });
+      }
+    }
   };
 
   const next = () => {
@@ -166,8 +340,9 @@ export function createPullManager(options: PullManagerOptions): PullManager {
     running = job;
     run(job)
       .then(async () => {
+        if (job.ended) return;
         const total = sums(job).listed || job.progress.totalBytes || job.progress.completedBytes;
-        setState(job, { state: "done", completedBytes: total, ...(total > 0 ? { totalBytes: total } : {}) });
+        end(job, "done", { completedBytes: total, ...(total > 0 ? { totalBytes: total } : {}) });
         try {
           await options.onDone?.(job.name);
         } catch (e) {
@@ -175,12 +350,9 @@ export function createPullManager(options: PullManagerOptions): PullManager {
         }
       })
       .catch((e: unknown) => {
-        if (job.controller.signal.aborted) {
-          setState(job, { state: "cancelled", completedBytes: job.progress.completedBytes, message: job.stopped ? PULL_STOPPED_MESSAGE : "Download cancelled." });
-          return;
-        }
-        const message = e instanceof PullFailure && e.plain ? e.message : plainPullError(job.name, e instanceof Error ? e.message : String(e));
-        setState(job, { state: "error", completedBytes: job.progress.completedBytes, message });
+        if (job.ended) return;
+        log(`download of ${job.name} failed: ${said(e)}`);
+        fail(job, reasonFor(e, job.progress.completedBytes > 0));
       })
       .finally(() => {
         running = undefined;
@@ -188,47 +360,60 @@ export function createPullManager(options: PullManagerOptions): PullManager {
       });
   };
 
-  const find = (name: string) => (running?.name === name ? running : queue.find((j) => j.name === name));
+  const find = (name: string) => (running?.name === name && !running.ended ? running : queue.find((j) => j.name === name));
 
   return {
     pull(name) {
       options.admit?.();
       const existing = find(name);
       if (existing) return existing.progress;
+      const key = canonicalTag(name);
       const job: Job = {
         name,
         progress: { name, state: "queued", completedBytes: 0 },
         controller: new AbortController(),
         layers: new Map(),
+        named: new Set(),
         lastPushAt: 0,
         rateAt: 0,
         rateBytes: 0,
+        seenBytes: 0,
+        mostBytes: 0,
+        earlierBytes: stopped.get(key)?.completedBytes ?? 0,
+        ended: false,
       };
+      stopped.delete(key);
       queue.push(job);
+      save();
       if (running !== undefined) send(job);
       next();
       return job.progress;
     },
     cancel(name) {
       const job = find(name);
-      if (job === undefined) return false;
-      if (job === running) {
+      if (job !== undefined) {
+        if (job !== running) queue.splice(queue.indexOf(job), 1);
+        end(job, "cancelled", { message: "Download cancelled." });
         job.controller.abort();
         return true;
       }
-      queue.splice(queue.indexOf(job), 1);
-      setState(job, { state: "cancelled", completedBytes: 0, message: "Download cancelled." });
+      const over = stopped.get(canonicalTag(name));
+      if (over === undefined) return false;
+      stopped.delete(canonicalTag(name));
+      save();
+      push({ name: over.name, state: "cancelled", completedBytes: over.completedBytes });
       return true;
     },
-    pending: () => [...(running ? [running.progress] : []), ...queue.map((j) => j.progress)],
-    stop() {
-      for (const j of queue.splice(0)) {
-        j.controller.abort();
-        setState(j, { state: "cancelled", completedBytes: j.progress.completedBytes, message: PULL_STOPPED_MESSAGE });
-      }
-      if (running) {
-        running.stopped = true;
-        running.controller.abort();
+    forget(name) {
+      if (stopped.delete(canonicalTag(name))) save();
+    },
+    pending: active,
+    listed: () => [...active(), ...stopped.values()],
+    stop(why = "runtime-changed") {
+      const message = why === "closing" ? PULL_INTERRUPTED : PULL_STOPPED_MESSAGE;
+      for (const job of [...(running ? [running] : []), ...queue.splice(0)]) {
+        fail(job, message);
+        job.controller.abort();
       }
     },
   };

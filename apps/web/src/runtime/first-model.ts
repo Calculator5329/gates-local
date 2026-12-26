@@ -1,6 +1,7 @@
 import { phaseOf, rowOf } from "../fit/fit-table.ts";
 import { firstChatPull } from "../models/pick.ts";
 import type { State } from "../lib/store/store.ts";
+import { fitFirstModel } from "./first-download.ts";
 import { firstModelOffer } from "./first-offer.ts";
 
 interface Deps {
@@ -22,6 +23,7 @@ export function watchFirstModel({ getState, subscribe, pull }: Deps): () => void
     // why: an unread fit check could still turn the pick to a smaller model
     if (phaseOf(s.fitTable, rowOf(s, entry.name)) === "checking") return;
     started = true;
+    fitFirstModel(entry.name);
     void pull(entry.name);
   };
   check();

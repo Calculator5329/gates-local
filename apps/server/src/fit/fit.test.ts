@@ -198,7 +198,39 @@ describe("nvidia-smi parsing", () => {
     }
     expect(check.report).toMatchObject({ verdict: "spills", freeVramBytes: 0 });
     expect(check.report.spillRamBytes).toBe(check.report.needVramBytes);
-    expect(totalsReads).toBe(missing ? 2 : 4);
+    // the status read proved the absence, so the check beside it asks once
+    expect(totalsReads).toBe(missing ? 2 : 3);
+  });
+
+  it("a driver known to be dead is read once a check, and its card is back on the first check that reads it", async () => {
+    let dead = true;
+    let runs = 0;
+    const run: NvidiaSmiRunner = async (args) => {
+      runs++;
+      if (dead) throw new Error("NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver");
+      return args[0]?.startsWith("--query-gpu") ? MACHINE_GPU : MACHINE_APPS;
+    };
+    const runsOf = async (check: () => Promise<unknown>) => { const before = runs; await check(); return runs - before; };
+    expect(await runsOf(() => readGpu(run))).toBe(4);
+    expect(await runsOf(() => readGpu(run))).toBe(2);
+    expect(await runsOf(() => readGpuStatus({ runNvidiaSmi: run, readMeminfo: async () => MACHINE_MEMINFO }))).toBe(2);
+    dead = false;
+    expect(await readGpu(run)).toMatchObject({ gpuCount: 1, totalBytes: 16303 * MIB });
+    // dead again after the card answered: one bad answer proves nothing
+    dead = true;
+    expect(await runsOf(() => readGpu(run))).toBe(4);
+  });
+
+  it("a dead driver seen over a minute ago is confirmed again", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    try {
+      let runs = 0;
+      const run: NvidiaSmiRunner = async () => { runs++; throw new Error("No devices were found"); };
+      await readGpu(run);
+      vi.advanceTimersByTime(61_000);
+      await readGpu(run);
+      expect(runs).toBe(8);
+    } finally { vi.useRealTimers(); }
   });
 
   it.each(["fit", "status"])("%s refuses when no-device output is followed by a readable card", async (reader) => {
@@ -500,6 +532,22 @@ describe("nvidia-smi parsing", () => {
   });
 });
 
+/** gemma3 12B as /api/show gives it: a window, and nothing about which layers slide. */
+const GEMMA3 = {
+  "general.architecture": "gemma3",
+  "gemma3.block_count": 48,
+  "gemma3.context_length": 131072,
+  "gemma3.embedding_length": 3840,
+  "gemma3.attention.head_count": 16,
+  "gemma3.attention.head_count_kv": 8,
+  "gemma3.attention.key_length": 256,
+  "gemma3.attention.value_length": 256,
+  "gemma3.attention.sliding_window": 1024,
+};
+const gemma3Kv = (info: Record<string, unknown>, numCtx = 16384) => estimateKvCache(parseArchInfo("gemma3:12b", info), numCtx).bytes;
+const gemma3Layer = (tokens: number) => 8 * (256 + 256) * tokens * 2;
+const ossLayer = (tokens: number) => 8 * (64 + 64) * tokens * 2;
+
 describe("need estimate", () => {
   it("counts only attention layers of a hybrid model (per-layer head_count_kv)", () => {
     const arch = parseArchInfo("qwen3.5:9b", SHOW["qwen3.5:9b"]?.model_info);
@@ -523,6 +571,36 @@ describe("need estimate", () => {
     const swa = 25 * 8 * (256 + 256) * (1024 + 512) * 2;
     const full = 5 * 2 * (512 + 512) * 32768 * 2;
     expect(kv.bytes).toBe(swa + full);
+  });
+
+  describe("a window with no listed pattern follows the runtime's own pattern for the architecture", () => {
+    it("gemma3 12B: every sixth layer is full, 8 of 48", () => {
+      expect(gemma3Kv(GEMMA3)).toBe(8 * gemma3Layer(16384) + 40 * gemma3Layer(1024 + 512));
+      expect(gemma3Kv(GEMMA3, 65536)).toBe(8 * gemma3Layer(65536) + 40 * gemma3Layer(1024 + 512));
+    });
+
+    it.each(["gptoss", "gpt-oss"])("gpt-oss 20B: every second layer is full, 12 of 24, named %s", (arch) => {
+      const info = {
+        "general.architecture": arch,
+        [`${arch}.block_count`]: 24,
+        [`${arch}.context_length`]: 131072,
+        [`${arch}.attention.head_count`]: 64,
+        [`${arch}.attention.head_count_kv`]: 8,
+        [`${arch}.attention.key_length`]: 64,
+        [`${arch}.attention.value_length`]: 64,
+        [`${arch}.attention.sliding_window`]: 128,
+      };
+      expect(estimateKvCache(parseArchInfo("gpt-oss:20b", info), 16384).bytes).toBe(12 * ossLayer(16384) + 12 * ossLayer(128 + 512));
+    });
+
+    it("what the file says wins, and an architecture whose pattern is not known counts every layer full", () => {
+      const everyLayerFull = 48 * gemma3Layer(16384);
+      expect(gemma3Kv({ ...GEMMA3, "gemma3.attention.sliding_window_pattern": Array.from({ length: 48 }, () => false) })).toBe(everyLayerFull);
+      expect(gemma3Kv({ ...GEMMA3, "gemma3.attention.sliding_window_pattern": 4 })).toBe(12 * gemma3Layer(16384) + 36 * gemma3Layer(1024 + 512));
+      expect(gemma3Kv({ ...GEMMA3, "gemma3.attention.sliding_window": 0 })).toBe(everyLayerFull);
+      const unknown = Object.fromEntries(Object.entries(GEMMA3).map(([key, v]) => [key.replace("gemma3.", "newarch."), v]));
+      expect(gemma3Kv({ ...unknown, "general.architecture": "newarch" })).toBe(everyLayerFull);
+    });
   });
 
   it("derives head dim from embedding_length when key_length is absent", () => {

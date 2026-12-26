@@ -44,16 +44,17 @@ vi.mock("../settings/Settings.tsx", () => ({ DlDetail: () => null }));
 vi.mock("../lib/ui/ui.tsx", () => ({ VLabel: () => null }));
 
 const { FirstRun } = await import("./FirstRun.tsx");
+const { Banner } = await import("../runtime/Banner.tsx");
 
 /** What the screen shows, and whether it is its placeholders. */
-const show = (state: object) => {
+const show = (state: object, el: typeof FirstRun | typeof Banner = FirstRun) => {
   h.state = state;
   // a set-state during render renders again, as React does
   let html = "";
   for (let pass = 0; pass < 3; pass++) {
     h.slot = 0;
     h.effect = 0;
-    html = renderToStaticMarkup(createElement(FirstRun));
+    html = renderToStaticMarkup(createElement(el));
   }
   for (const run of h.pending.splice(0)) run();
   const words = html.replaceAll(/<[^>]*>/g, " ").replaceAll("&#x27;", "'").replaceAll(/\s+/g, " ").trim();
@@ -108,37 +109,145 @@ it("a first read at 2.5 s: placeholders at 1 s, neutral words at 2.2 s, the foun
   }
 });
 
-// A table built before the runtime was up has no rows, and one whose GPU reading failed has
-// unreadable memory: neither answers whether the model runs here.
+// A table built before the runtime was up has no rows, so it does not answer whether the model runs here.
 const emptyTable = { ...tableWith("qwen3.5:9b", "fits"), rows: [] };
-const unreadableTable = { ...emptyTable, memory: { kind: "unreadable", detail: "nvidia-smi failed" } };
-for (const [what, table] of [["an empty", emptyTable], ["an unreadable", unreadableTable]] as const) {
-  it(`${what} table is no answer: Connecting holds to the bound, then the title and the card both say Checking, and the next table replaces them in place`, () => {
-    vi.useFakeTimers();
-    try {
-      show(boot);
-      show({ ...boot, bootWaited: true });
-      const catalog = [{ ...qwen, installed: true }];
-      const held = show({ ...late, models: installed, catalog, fitTable: table });
-      expect(held.words, "such a table does not end the wait").toBe("Gates Local Connecting…");
-      vi.advanceTimersByTime(1000);
-      const found = show({ ...late, models: installed, catalog, fitTable: table });
-      expect(found.skel).toBe(false);
-      expect(found.words).toContain("Checking memory");
-      expect(found.words).toContain("Checking…");
-      expect(found.words, "the card never disagrees with the title").not.toContain("Couldn't check");
-      expect(found.words).not.toContain("Ready to chat");
-      expect(found.html, "the dot says it is still checking").toContain('class="dot run"');
-      const read = show({ ...late, models: installed, catalog, fitTable: { ...tableWith("qwen3.5:9b", "fits"), reading: { boot: "b", seq: 2, measuredAt: 0 } } });
-      expect(read.skel, "never back to placeholders").toBe(false);
-      expect(read.words).toContain("Ready to chat");
-      expect(read.words).not.toContain("Checking");
-      expect(read.html).toContain('class="dot ok"');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-}
+const updated = "The NVIDIA driver was updated and needs a restart, so Gates Local cannot read GPU memory (nvidia-smi: Driver/library version mismatch). Restart the computer.";
+const unreadableTable = { ...emptyTable, memory: { kind: "unreadable", detail: updated } };
+it("an empty table is no answer: Connecting holds to the bound, then the title and the card both say Checking, and the next table replaces them in place", () => {
+  vi.useFakeTimers();
+  try {
+    show(boot);
+    show({ ...boot, bootWaited: true });
+    const catalog = [{ ...qwen, installed: true }];
+    const held = show({ ...late, models: installed, catalog, fitTable: emptyTable });
+    expect(held.words, "such a table does not end the wait").toBe("Gates Local Connecting…");
+    vi.advanceTimersByTime(1000);
+    const found = show({ ...late, models: installed, catalog, fitTable: emptyTable });
+    expect(found.skel).toBe(false);
+    expect(found.words).toContain("Checking memory");
+    expect(found.words).toContain("Checking…");
+    expect(found.words, "the card never disagrees with the title").not.toContain("Couldn't check");
+    expect(found.words).not.toContain("Ready to chat");
+    expect(found.html, "the dot says it is still checking").toContain('class="dot run"');
+    const read = show({ ...late, models: installed, catalog, fitTable: { ...tableWith("qwen3.5:9b", "fits"), reading: { boot: "b", seq: 2, measuredAt: 0 } } });
+    expect(read.skel, "never back to placeholders").toBe(false);
+    expect(read.words).toContain("Ready to chat");
+    expect(read.words).not.toContain("Checking");
+    expect(read.html).toContain('class="dot ok"');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("a GPU that cannot be read is an answer: the found screen says so at once, what to do, and Retry; the next table replaces it", () => {
+  show(boot);
+  show({ ...boot, bootWaited: true });
+  const catalog = [{ ...qwen, installed: true }];
+  const found = show({ ...late, models: installed, catalog, fitTable: unreadableTable });
+  expect(found.words, "never a check with no end").not.toMatch(/Checking|Connecting/);
+  expect(found.words).toContain("Couldn't check memory");
+  expect(found.words).toContain("The graphics driver was updated. Restart the computer.");
+  expect(found.words, "the tool's own words stay in the details").not.toContain("nvidia-smi");
+  expect(found.words).toMatch(/Retry.*Start chatting/);
+  expect(found.html).toContain('class="dot warn"');
+  const read = show({ ...late, models: installed, catalog, fitTable: tableWith("qwen3.5:9b", "fits") });
+  expect(read.words).toContain("Ready to chat");
+  expect(read.words).not.toContain("Retry");
+});
+
+it("with no models and a GPU that cannot be read, the download is offered at once with a button that works", () => {
+  show(boot);
+  show({ ...boot, bootWaited: true });
+  const s = show({ ...late, models: [], catalog: [qwen], fitTable: unreadableTable });
+  expect(s.words).toContain("Download your first model");
+  expect(s.words).toContain("Download and start");
+  expect(s.words).toContain("Couldn't check");
+  expect(s.words).toContain("Restart the computer.");
+});
+
+it("the offered first model stays when the memory check lands late and refuses it: only its verdict changes", () => {
+  vi.useFakeTimers();
+  try {
+    show(boot);
+    show({ ...boot, bootWaited: true });
+    const small = { ...qwen, name: "small:1", label: "Small One", rank: 1 };
+    const state = { ...late, models: [], catalog: [{ ...qwen, rank: 0 }, small] };
+    show(state);
+    vi.advanceTimersByTime(1000);
+    expect(show(state).words).toContain("Qwen 3.5 9B");
+    const table = tableWith("qwen3.5:9b", "refuse");
+    const after = show({ ...state, fitTable: { ...table, rows: [...table.rows.map((r) => ({ ...r, words: { detail: "needs 2 GB more", k: "no" } })), { ...table.rows[0]!, model: "small:1", verdict: "fits" }] } });
+    expect(after.words).toContain("Qwen 3.5 9B");
+    expect(after.words).not.toContain("Small One");
+    expect(after.words).toContain("Needs 2 GB more.");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("a list read before Ollama answered is not an answer: no dead end shows while the next one comes", () => {
+  show(boot);
+  show({ ...boot, bootWaited: true });
+  const early = { ...qwen, recommended: false };
+  expect(show({ ...late, models: [], catalog: [early], fitTable: tableWith("qwen3.5:9b", "fits") }).words).toBe("Gates Local Connecting…");
+});
+
+it("Connecting that lasts ten seconds says so and offers Reload window; before that it is one word", () => {
+  vi.useFakeTimers();
+  try {
+    show(boot);
+    const waiting = { ...boot, bootWaited: true };
+    show(waiting);
+    vi.advanceTimersByTime(9_900);
+    expect(show(waiting).words).toBe("Gates Local Connecting…");
+    vi.advanceTimersByTime(100);
+    const stuck = show(waiting);
+    expect(stuck.words).toContain("Still connecting");
+    expect(stuck.words).toContain("close Gates Local and open it again");
+    expect(stuck.words).toContain("Reload window");
+    const phone = show({ ...waiting, unavailable: { "runtime.retry": true } });
+    expect(phone.words).toContain("Check that Gates Local is open on the computer.");
+    expect(phone.words).toContain("Reload window");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("a chat window the server never answers says nothing for ten seconds, then the same with Reload window", () => {
+  vi.useFakeTimers();
+  try {
+    const waiting = { ...boot, bootWaited: true, view: "new", models: undefined };
+    show(waiting, Banner);
+    vi.advanceTimersByTime(9_900);
+    expect(show(waiting, Banner).words).toBe("");
+    vi.advanceTimersByTime(100);
+    const stuck = show(waiting, Banner);
+    expect(stuck.words).toContain("Still connecting");
+    expect(stuck.words).toContain("Reload window");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("the app's server gone during first run says Connecting, not that it looks for Ollama", () => {
+  const s = show({ ...late, conn: { kind: "down", since: 0 }, models: [] });
+  expect(s.words).toBe("Gates Local Connecting…");
+});
+
+it("an Ollama that answers but lists no models in ten seconds gets a Retry", () => {
+  vi.useFakeTimers();
+  try {
+    const state = { ...late, models: undefined };
+    show(state);
+    expect(show(state).words).not.toContain("Retry");
+    vi.advanceTimersByTime(10_000);
+    const stuck = show(state);
+    expect(stuck.words).toContain("Couldn't list your models");
+    expect(stuck.words).toContain("Retry");
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it("a late first read with no models never shows the ollama pull sentence before the catalog: Connecting, then the download card", () => {
   vi.useFakeTimers();

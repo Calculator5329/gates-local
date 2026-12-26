@@ -75,6 +75,7 @@ function world(store: Store, answers: Record<string, Answer>, overrides: Partial
 let models: Models;
 let store: Store;
 let speed: Speed;
+let WireError: typeof import("@gates-local/contracts").WireError;
 
 const typingReady = () => store.setState({ conn: { kind: "open" }, runtime: READY, models: [info(QWEN, PICK), info(GEMMA)], model: QWEN });
 const loadAnswer: Record<string, Answer> = { "models.load": async (params) => ({ ...(params as object), state: "ready" }) };
@@ -83,6 +84,7 @@ const loadsAsked = (asked: readonly { method: string; params: unknown }[]) => as
 beforeEach(async () => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: noop });
   vi.resetModules();
+  ({ WireError } = await import("@gates-local/contracts"));
   models = await import("./models.ts");
   store = await import("../lib/store/store.ts");
   speed = await import("./speed.ts");
@@ -136,6 +138,56 @@ describe("a list answer", () => {
     const { effects } = world(store, { "models.refresh": async () => ({ runtime: READY, models: [info(QWEN, PICK), info(GEMMA)] }) }, { restoreSaved });
     await models.createModels(effects).refreshModels();
     expect(store.getState().model).toBe(GEMMA);
+  });
+});
+
+const rows = () => store.getState().models?.map((m) => m.name);
+
+describe("a list read that fails", () => {
+  it("keeps the rows and says the list was not read; the next answer clears it", async () => {
+    typingReady();
+    let up = false;
+    const { effects } = world(store, { "models.refresh": async () => (up ? { runtime: READY, models: [info(QWEN, PICK)] } : Promise.reject(new WireError("internal", "no answer"))) });
+    const { refreshModels } = models.createModels(effects);
+    await refreshModels();
+    expect(rows()).toEqual([QWEN, GEMMA]);
+    expect(store.getState().modelsFailed).toBe(true);
+    up = true;
+    await refreshModels();
+    expect(rows()).toEqual([QWEN]);
+    expect(store.getState().modelsFailed).toBe(false);
+  });
+
+  it("says nothing of a read the connection cut, nor of one a newer list overtook", async () => {
+    typingReady();
+    const slow = defer();
+    const answers = [() => Promise.reject(new WireError("closed", "socket closed")), () => slow.promise];
+    const { effects } = world(store, { "models.refresh": () => answers.shift()?.() ?? never() });
+    const { refreshModels, modelsChanged } = models.createModels(effects);
+    await refreshModels();
+    expect(store.getState().modelsFailed, "the reconnect reads it again").toBe(false);
+    const asked = refreshModels();
+    modelsChanged([info(LLAMA, PICK)]);
+    slow.reject(new WireError("timeout", "too slow"));
+    await asked;
+    expect(store.getState().modelsFailed, "the pushed list is newer than the question").toBe(false);
+  });
+
+  it("looking again reads the list, at most once in three seconds, and not while no runtime answers", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    store.setState({ conn: { kind: "open" }, runtime: STOPPED });
+    const { effects, methods } = world(store, {});
+    const { lookAgain } = models.createModels(effects);
+    lookAgain();
+    expect(methods()).toEqual([]);
+    typingReady();
+    lookAgain();
+    vi.advanceTimersByTime(2_999);
+    lookAgain();
+    expect(methods()).toEqual(["models.refresh"]);
+    vi.advanceTimersByTime(1);
+    lookAgain();
+    expect(methods()).toEqual(["models.refresh", "models.refresh"]);
   });
 });
 

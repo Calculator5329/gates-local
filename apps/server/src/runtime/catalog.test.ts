@@ -145,13 +145,13 @@ const cardOtherAppsFill: NvidiaSmiRunner = async (args) => (args[0]?.startsWith(
 /** /proc/meminfo for a computer with `totalGib` of memory, `availableGib` of it free right now. */
 const meminfo = (totalGib: number, availableGib = totalGib / 2) => `MemTotal: ${Math.round(totalGib * 1024 * 1024)} kB\nMemAvailable: ${Math.round(availableGib * 1024 * 1024)} kB\n`;
 
-async function catalogOn(runNvidiaSmi: NvidiaSmiRunner, mem: string) {
+async function catalogOn(runNvidiaSmi: NvidiaSmiRunner, mem: string, chosen = settings) {
   server = await startFakeServer({
     "GET /api/tags": (_b, res) => json(res, 200, { models: [] }),
     "GET /api/ps": (_b, res) => json(res, 200, { models: [] }),
   });
   const s = server;
-  return buildCatalog({ baseUrl: () => s.baseUrl, installed: async () => [], settings, fit: { runNvidiaSmi, readMeminfo: async () => mem, now: () => 1 } });
+  return buildCatalog({ baseUrl: () => s.baseUrl, installed: async () => [], settings: chosen, fit: { runNvidiaSmi, readMeminfo: async () => mem, now: () => 1 } });
 }
 const picks = (entries: readonly CatalogEntry[]) =>
   entries
@@ -214,6 +214,38 @@ describe("recommended by the computer's tier (row 21)", () => {
     const nine = byName(entries).get("qwen3.5:9b");
     expect(nine?.recommended).toBe(true);
     expect(nine?.fit?.verdict).toBe("spills");
+  });
+});
+
+const driverUpdated: NvidiaSmiRunner = async () => { throw new Error("Failed to initialize NVML: Driver/library version mismatch"); };
+
+describe("a computer the tiers have no answer for is still offered a model the app can download", () => {
+  const smallest = curatedModels().toSorted((a, b) => a.downloadBytes - b.downloadBytes)[0]!.name;
+
+  it("a GPU that cannot be read: the smallest model, with no fit claimed for it", async () => {
+    const entries = await catalogOn(driverUpdated, meminfo(31.25));
+    expect(picks(entries)).toEqual([smallest]);
+    expect(byName(entries).get(smallest)?.fit).toBeUndefined();
+  });
+
+  // An "8 GB" laptop reports 7.2 to 7.7 GiB once its graphics have taken a share.
+  it.each([6.9, 7.2, 7.4, 7.7])("no GPU and %d GiB of memory: one that runs here", async (gib) => {
+    const [first] = (await catalogOn(noNvidia, meminfo(gib))).filter((e) => e.recommended);
+    expect(first?.fit?.verdict).toBe("spills");
+  });
+
+  it("no model runs at the context asked for: the smallest one, at the largest context it runs at", async () => {
+    const entries = await catalogOn(noNvidia, meminfo(7), { get: () => ({ ...defaultSettings("system"), defaultNumCtx: 65536 }) });
+    expect(picks(entries)).toEqual([smallest]);
+    const fit = byName(entries).get(smallest)?.fit;
+    expect(fit?.verdict).toBe("spills");
+    expect(fit?.numCtx).toBeLessThan(65536);
+  });
+
+  it("a model already here is never swapped for a smaller download", async () => {
+    const s = await fakeOllama();
+    const entries = await buildCatalog({ baseUrl: () => s.baseUrl, installed: () => listModels(s.baseUrl), settings, fit: { runNvidiaSmi: driverUpdated, readMeminfo: async () => MEMINFO, now: () => 1 } });
+    expect(picks(entries)).toEqual([]);
   });
 });
 
