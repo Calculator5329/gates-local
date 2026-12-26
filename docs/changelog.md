@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: confirm before deleting a chat
+
+- A single click used to delete a chat. Its menu now asks about the selected title and focuses Cancel. Closing the menu clears the question.
+
 ## 2026-12-25: keep the full question behind the sidebar title
 
 - New chats used to lose most of a long first question from the title and its tooltip. They now keep up to the store’s 500-character limit. The export uses a shorter download name for long titles.

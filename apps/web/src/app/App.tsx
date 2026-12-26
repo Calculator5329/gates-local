@@ -5,7 +5,7 @@
 // Global keys follow the design's Escape order: popover, drawer, the
 // runtime confirm, the download page, then Settings itself.
 import type { Message } from "@gates-local/contracts";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Banner } from "../runtime/Banner.tsx";
 import { PORT_TAKEN_SHORT, type Rt, failWords, installStep, rtOf } from "../runtime/words.tsx";
 import { Composer, CountMenu, OptsMenu, PlusMenu } from "../composer/Composer.tsx";
@@ -260,38 +260,68 @@ function placeAt(pop: HTMLElement, at: { x: number; y: number }): void {
   pop.style.left = `${Math.max(8, Math.min(at.x, window.innerWidth - pw - 8))}px`;
 }
 
+function DeleteQuestion({ threadId }: { threadId: string }) {
+  const title = useStore(s => s.threads.find(t => t.id === threadId)?.title);
+  return (
+    <>
+      <div className="mi st" id="deleteQuestion">
+        <div style={{ maxWidth: "min(280px, 80vw)" }}>
+          <b>Delete this thread?</b>
+          <small className="lv-w">{title}</small>
+        </div>
+      </div>
+      <button type="button" className="mi danger" data-testid="sidebar.thread-menu.confirm-delete" role="menuitem" aria-describedby="deleteQuestion"
+        onClick={act(id => { if (id === threadId) void deleteThread(id); })}>
+        <Icon id="trash" />
+        <b>Delete</b>
+      </button>
+      <button type="button" className="mi" data-testid="sidebar.thread-menu.cancel-delete" role="menuitem" aria-describedby="deleteQuestion" onClick={() => closePop(true)}>
+        <Icon id="x" />
+        <b>Cancel</b>
+      </button>
+    </>
+  );
+}
+
 function ThreadMenu() {
   const pop = useStore((s) => (s.pop?.id === "thread" ? s.pop : null));
   const canDelete = useStore((s) => s.unavailable["threads.delete"] !== true);
   const open = pop !== null;
+  const [asked, ask] = useState<typeof pop>(null);
+  const confirming = canDelete && pop !== null && asked === pop;
   const ref = useRef<HTMLDivElement>(null);
   usePopover(ref, pop !== null, (el) => {
     if (pop === null) return;
     const anchor = anchorOf("thread");
     if (pop.at) placeAt(el, pop.at);
     else if (anchor) place(el, anchor, "end", "below");
-    if (pop.kb) el.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-  }, [pop]);
+    if (confirming) el.querySelector<HTMLElement>('[data-testid="sidebar.thread-menu.cancel-delete"]')?.focus();
+    else if (pop.kb) el.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [pop, confirming]);
   return (
     <div className={`pop menu${open ? " open" : ""}`} id="threadMenu" data-testid="sidebar.thread-menu.menu" role="menu" aria-label="Thread actions" ref={ref} onKeyDown={menuKeys}>
       <SheetHead title="Thread" />
-      <button type="button" className="mi" data-testid="sidebar.thread-menu.rename" role="menuitem" onClick={act((id) => closeDrawer(() => renameFromMenu(id)))}>
-        <Icon id="pencil" />
-        <b>Rename</b>
-      </button>
-      <button type="button" className="mi" data-testid="sidebar.thread-menu.export" role="menuitem" onClick={act((id) => void exportFromMenu(id))}>
-        <Icon id="download" />
-        <b>Export as Markdown</b>
-      </button>
-      {canDelete ? (
+      {confirming ? <DeleteQuestion threadId={pop.thread} /> : (
         <>
-          <div className="msep" />
-          <button type="button" className="mi danger" data-testid="sidebar.thread-menu.delete" role="menuitem" onClick={act((id) => void deleteThread(id))}>
-            <Icon id="trash" />
-            <b>Delete thread</b>
+          <button type="button" className="mi" data-testid="sidebar.thread-menu.rename" role="menuitem" onClick={act((id) => closeDrawer(() => renameFromMenu(id)))}>
+            <Icon id="pencil" />
+            <b>Rename</b>
           </button>
+          <button type="button" className="mi" data-testid="sidebar.thread-menu.export" role="menuitem" onClick={act((id) => void exportFromMenu(id))}>
+            <Icon id="download" />
+            <b>Export as Markdown</b>
+          </button>
+          {canDelete ? (
+            <>
+              <div className="msep" />
+              <button type="button" className="mi danger" data-testid="sidebar.thread-menu.delete" role="menuitem" onClick={() => ask(pop)}>
+                <Icon id="trash" />
+                <b>Delete thread</b>
+              </button>
+            </>
+          ) : null}
         </>
-      ) : null}
+      )}
     </div>
   );
 }
