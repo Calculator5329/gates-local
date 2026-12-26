@@ -144,14 +144,14 @@ test.describe("a chat with a history, reloaded around a reply", () => {
     await stack.scenario("slow-drip", { longDrip: 1, tokenDelayMs: 8, holdAfterTokens: 60 });
 
     // the page has read the list of replies and not yet the chat when the question is saved
-    wire.hold.add("gpu.status");
+    wire.hold.add("threads.get");
     await page.reload();
-    await expect.poll(() => wire.queued("gpu.status"), { message: "the page's first reads are in, the later ones out" }).toBeGreaterThan(0);
+    await expect.poll(() => wire.queued("threads.get"), { message: "the old history waits while the new question arrives" }).toBeGreaterThan(0);
     await sendMessage(other, "One more question");
     await expect(page.locator(".turn.u", { hasText: "One more question" })).toBeVisible();
     const reply = page.locator(".turn.a").last();
     await expect(reply).toHaveAttribute("data-received", /[1-9]/);
-    wire.release("gpu.status");
+    expect(wire.release("threads.get")).toBeGreaterThan(0);
     await waitReady(page);
     const whole = async () => {
       await expect(page.locator(".turn.u")).toHaveCount(6);
