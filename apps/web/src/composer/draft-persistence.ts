@@ -17,7 +17,7 @@ const attachedFiles = (v: unknown): AttachedFile[] => Array.isArray(v) ? v.flatM
 const withFiles = (v: unknown) => { const files = attachedFiles(v); return files.length ? { files } : {}; };
 const attachmentRevision = (value: unknown): string | undefined => {
   const saved = record(value);
-  return saved?.["format"] === 2 && typeof saved["attachmentsRevision"] === "string" ? saved["attachmentsRevision"] : undefined;
+  return saved?.["format"] === 3 && typeof saved["attachmentsRevision"] === "string" ? saved["attachmentsRevision"] : undefined;
 };
 
 export function recoverDraft(value: unknown): Saved | undefined {
@@ -51,16 +51,21 @@ export function recoverDraft(value: unknown): Saved | undefined {
 
 function recoverStored(value: unknown, attachments: unknown): Saved | undefined {
   const saved = record(value);
-  if (saved?.["format"] !== 2) return recoverDraft(value);
+  if (saved?.["format"] !== 2 && saved?.["format"] !== 3) return recoverDraft(value);
+  const keyed = saved["format"] === 3;
   const payload = record(attachments);
   const queuedImages = record(payload?.["queued"]);
-  if (!payload || !strings(payload["images"]) || !queuedImages || !Array.isArray(saved["queued"])) return;
-  const slotImages = Array.isArray(payload["slots"]) ? payload["slots"] : [];
+  if (!payload || !queuedImages || !Array.isArray(saved["queued"])) return;
+  const slotImages: unknown[] = Array.isArray(payload["slots"]) ? payload["slots"] : [];
+  // why: format 2 used the open chat and slot order, both of which can change on a text-only edit
+  const byKey = new Map(slotImages.map(item => { const slot = record(item); return [slot?.["key"], slot] as const; }));
+  const active = keyed ? byKey.get(saved["threadId"])?.["images"] ?? [] : payload["images"];
   const slots = Array.isArray(saved["slots"]) ? saved["slots"].map((entry, i) => {
-    const slot = record(entry), draft = record(slot?.["draft"]), images = record(slotImages[i]), before = record(draft?.["beforeEdit"]);
-    return { ...slot, draft: { ...draft, ...(slot?.["key"] === saved["threadId"] && draft?.["text"] === undefined ? { text: saved["draft"] } : {}), images: slot?.["key"] === saved["threadId"] ? payload["images"] : images?.["images"] ?? [], ...(before ? { beforeEdit: { ...before, images: images?.["before"] ?? [] } } : {}) } };
+    const slot = record(entry), draft = record(slot?.["draft"]), before = record(draft?.["beforeEdit"]);
+    const images = keyed ? byKey.get(slot?.["key"]) : record(slotImages[i]);
+    return { ...slot, draft: { ...draft, ...(slot?.["key"] === saved["threadId"] && draft?.["text"] === undefined ? { text: saved["draft"] } : {}), images: slot?.["key"] === saved["threadId"] ? active : images?.["images"] ?? [], ...(before ? { beforeEdit: { ...before, images: images?.["before"] ?? [] } } : {}) } };
   }) : undefined;
-  return recoverDraft({ ...saved, ...(slots ? { slots } : {}), images: payload["images"], queued: saved["queued"].map(item => {
+  return recoverDraft({ ...saved, ...(slots ? { slots } : {}), images: active, queued: saved["queued"].map(item => {
     const q = record(item);
     return q ? { ...q, images: typeof q["id"] === "string" && Object.hasOwn(queuedImages, q["id"]) ? queuedImages[q["id"]] : [] } : item;
   }) });
@@ -70,8 +75,14 @@ const sameImages = (a: readonly string[] | undefined, b: readonly string[] | und
   a === b || (a?.length ?? 0) === (b?.length ?? 0) && (a ?? []).every((image, i) => image === b?.[i]);
 
 function sameAttachments(a: Saved | undefined, b: Saved): boolean {
-  if (!a || !sameImages(a.images, b.images)) return false;
-  if (a.threadId !== b.threadId || a.slots?.length !== b.slots?.length || b.slots?.some((slot, i) => slot.key !== a.slots?.[i]?.key || !sameImages(slot.draft.images, a.slots?.[i]?.draft.images) || !sameImages(slot.draft.beforeEdit?.images, a.slots?.[i]?.draft.beforeEdit?.images))) return false;
+  if (!a) return false;
+  const previous = new Map(a.slots?.map(slot => [slot.key, slot.draft] as const));
+  for (const { key, draft } of b.slots ?? []) {
+    const old = previous.get(key);
+    if (!sameImages(draft.images, old?.images) || !sameImages(draft.beforeEdit?.images, old?.beforeEdit?.images)) return false;
+    previous.delete(key);
+  }
+  for (const draft of previous.values()) if (draft.images.length || draft.beforeEdit?.images.length) return false;
   if (a.queued === b.queued) return true;
   const before = new Map(a.queued.filter(q => q.images?.length).map(q => [q.id, q.images]));
   const after = b.queued.filter(q => q.images?.length);
@@ -111,7 +122,7 @@ export async function watchDraft(key: string): Promise<() => void> {
   let owed = oldQueueRead(recovered?.queued ?? [], record(saved)?.["owed"] === true);
   let last = getState();
   let lastRevision = changedWhileOpening ? openingRevision : draftRevision();
-  let committed = record(saved)?.["format"] === 2 ? recovered : undefined;
+  let committed = record(saved)?.["format"] === 3 ? recovered : undefined;
   let committedRevision = attachmentRevision(saved);
   let pending: Saved | undefined;
   let active: IDBTransaction | undefined;
@@ -139,11 +150,11 @@ export async function watchDraft(key: string): Promise<() => void> {
         const submit = (reuse: boolean) => {
           try {
             if (reuse && cachedRevision !== undefined) revision = cachedRevision;
-            else store.put({ images: snapshot.images, slots: snapshot.slots?.map(slot => ({ images: slot.key === snapshot.threadId ? [] : slot.draft.images, before: slot.draft.beforeEdit?.images ?? [] })), queued: Object.fromEntries(snapshot.queued.filter(q => q.images?.length).map(q => [q.id, q.images])) }, [key, "attachments"]);
+            else store.put({ slots: snapshot.slots?.map(slot => ({ key: slot.key, images: slot.draft.images, before: slot.draft.beforeEdit?.images ?? [] })), queued: Object.fromEntries(snapshot.queued.filter(q => q.images?.length).map(q => [q.id, q.images])) }, [key, "attachments"]);
             const { images: _images, queued, slots, ...text } = snapshot;
             const metadata = slots?.map(slot => ({ key: slot.key, draft: { ...(slot.key === snapshot.threadId ? {} : { text: slot.draft.text }), ...(slot.draft.files?.length ? { files: slot.draft.files } : {}), sendId: slot.draft.sendId,
               ...(slot.draft.beforeEdit ? { beforeEdit: { text: slot.draft.beforeEdit.text, ...(slot.draft.beforeEdit.files?.length ? { files: slot.draft.beforeEdit.files } : {}), sendId: slot.draft.beforeEdit.sendId } } : {}) } }));
-            store.put({ format: 2, attachmentsRevision: revision, ...text, slots: metadata, queued: queued.map(({ images: _queuedImages, ...q }) => q) }, key);
+            store.put({ format: 3, attachmentsRevision: revision, ...text, slots: metadata, queued: queued.map(({ images: _queuedImages, ...q }) => q) }, key);
             writesQueued = true;
             if (commitRequested) requestCommit?.();
           } catch { transaction.abort(); }

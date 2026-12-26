@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: keep draft pictures with their own chats
+
+- Switching between chats and typing a few words rewrote all the pictures. Draft saves now match pictures by chat so a change of order can reuse them. Earlier saved formats are read and upgraded on the next save.
+
 ## 2026-12-25: save words typed while drafts are loading
 
 - A message typed before the first storage read finished could vanish on reload if nothing else changed. The draft watcher now saves edits made during startup as soon as it has merged the saved drafts.
