@@ -403,7 +403,7 @@ export function createReplies({ file, log, told, saved, deleting, closing, cut, 
       const starts = known === undefined && !waits && held === undefined;
       const part = { id, threadId, rev: 0, words: { ...said, at }, behind, starts: 0, direct: retry };
       // why: a person waits on a send that starts now, so it goes as Send now does, with its yes
-      const record: Queued | Held | Next = held === true ? { ...part, stage: "held", why: { why: "stopped" } }
+      const record: Queued | Held | Next = held === true ? { ...part, stage: "held", why: { why: "unknown" } }
         : starts && (askFirst === true || consent !== undefined)
           ? { ...part, stage: "next", ...(consent === undefined ? {} : { consent }) }
           : { ...part, stage: "queued", waitFor: behind };

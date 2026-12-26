@@ -45,6 +45,8 @@ it("a message that waits only for a reply in another chat says so, once, in Send
 it("a message held after a Stop or Send now, or by a restart, says which on its row", () => {
   const stopped = q({ waitFor: "reply", held: true });
   expect(queueWords(stopped, false, undefined, undefined, false)).toBe("On hold: you stopped the reply before it");
+  const old: WaitingReply = { ...stopped, stage: "held", held: { why: "unknown" } };
+  expect(queueWords(old, false, undefined, undefined, false)).toBe("On hold");
   const restart: WaitingReply = { ...stopped, stage: "held", held: { why: "restart" } };
   expect(queueWords(restart, false, undefined, undefined, false)).toBe("On hold: Gates Local restarted");
 });

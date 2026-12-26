@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Keep the reason a queued message is on hold
+
+- A second restart could blame you for stopping a reply. New queue entries keep the reason across restarts. Earlier entries with no reason say “On hold”.
+
 ## 2026-12-25: tell the person what happens to a Library question
 
 - A Library question could silently disappear while the app was busy. The message box now explains why it could not send. If sending would interrupt another reply, the warning names the question and stays available while the person types their own draft.

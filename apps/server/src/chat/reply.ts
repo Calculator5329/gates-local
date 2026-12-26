@@ -376,7 +376,7 @@ export function fromQueued(q: SavedEntry): Queued | Held | Next {
   const base: Unsaved = { id: q.id, threadId: q.threadId, rev: 0, words, behind: q.waitFor, starts: 0, direct: false };
   if (q.now === true) return { ...base, stage: "next", ...(q.stopOthers !== true ? {} : { consent: q.stopTurns === undefined ? { kind: "standing" } : { kind: "named", replies: q.stopTurns } }) };
   if (q.held === true && q.retry === "running") return { ...base, stage: "queued", waitFor: "retry" };
-  if (q.held === true) return { ...base, stage: "held", why: q.why !== undefined ? { why: "refused", ...q.why } : q.retry === "failed" ? { why: "failed" } : STOPPED };
+  if (q.held === true) return { ...base, stage: "held", why: q.why !== undefined ? { why: "refused", ...q.why } : q.retry === "failed" ? { why: "failed" } : { why: q.heldBecause ?? "unknown" } };
   return { ...base, stage: "queued", waitFor: q.waitFor };
 }
 
@@ -387,7 +387,8 @@ function flags(back: Back): Partial<SavedEntry> {
     const { code, message, blocking, offer } = back.why;
     return { held: true, why: { code, message, ...(blocking === undefined ? {} : { blocking }), ...(offer === undefined ? {} : { offer }) } };
   }
-  return { held: true, ...(back.why.why === "failed" ? { retry: "failed" } : {}) };
+  if (back.why.why === "failed") return { held: true, retry: "failed" };
+  return back.why.why === "unknown" ? { held: true } : { held: true, heldBecause: back.why.why };
 }
 
 export function toQueued(r: Rec): SavedEntry | undefined {
