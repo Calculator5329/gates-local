@@ -157,6 +157,17 @@ for (const overlay of [false, true]) {
   });
 }
 
+test("title search matches and marks every word in any order", async ({ page, open }) => {
+  await open();
+  await waitReady(page);
+  const search = page.locator("#searchIn");
+  await search.fill("CRON   backup");
+  const row = page.locator(".sb-row").filter({ hasText: "Fix the backup cron" });
+  await expect(row.locator("mark")).toHaveText(["backup", "cron"]);
+  await search.fill("cron zebra");
+  await expect(row).toHaveCount(0);
+});
+
 test("New thread by click and by Ctrl N; search by click and Ctrl K, filtering, Escape, the row holding still", async ({ page, open }) => {
   // the seed is dated NOW: the page reads the same day, so the list never regroups as NOW ages
   await page.clock.setFixedTime(NOW);

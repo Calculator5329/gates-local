@@ -133,16 +133,21 @@ function rowMenuClick(e: MouseEvent<HTMLElement>, thread: string): void {
   openThreadMenu(thread, { x: e.clientX, y: e.clientY }, false);
 }
 
-function marked(title: string, lowerCaseQuery: string): ReactNode {
-  const lower = title.toLowerCase();
-  // why: a title whose lower case changes its length keeps no marks, as their places would be off.
-  if (lowerCaseQuery === "" || lower.length !== title.length) return title;
+const searchText = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+function marked(title: string, words: readonly string[]): ReactNode {
+  const lower = searchText(title);
+  // why: a title whose folded form changes its length keeps no marks, as their places would be off.
+  if (lower.length !== title.length) return title;
   const parts: ReactNode[] = [];
   let at = 0;
-  for (let i = lower.indexOf(lowerCaseQuery); i !== -1; i = lower.indexOf(lowerCaseQuery, at)) {
+  for (let i = 0; i < lower.length;) {
+    const match = words.find(word => lower.startsWith(word, i));
+    if (!match) { i++; continue; }
     if (i > at) parts.push(title.slice(at, i));
-    parts.push(<mark key={i}>{title.slice(i, i + lowerCaseQuery.length)}</mark>);
-    at = i + lowerCaseQuery.length;
+    at = i + match.length;
+    parts.push(<mark key={i}>{title.slice(i, at)}</mark>);
+    i = at;
   }
   if (at < title.length) parts.push(title.slice(at));
   return parts;
@@ -206,8 +211,9 @@ function ThreadList() {
     return () => { off(); preloadThread(null); };
   }).current;
   const threads = useStore((s) => s.threads);
-  const q = useStore((s) => s.search.trim().toLowerCase());
-  const searching = q !== "";
+  const q = useStore((s) => s.search);
+  const words = [...new Set(searchText(q).split(/\s+/).filter(Boolean))].sort((a, b) => b.length - a.length);
+  const searching = words.length > 0;
   const on = useStore((s) => (s.view === "thread" ? s.threadId : null));
   const running = useStore(runningThreads);
   const menuFor = useStore((s) => (s.pop?.id === "thread" ? s.pop.thread : null));
@@ -217,7 +223,10 @@ function ThreadList() {
   const waiting = useStore(notStarted);
   const [olderOpen, setOlderOpen] = useState(olderWasOpen);
   const ordered = listOrder(threads, running, waitingSince(waiting));
-  const shown = searching ? ordered.filter((t) => t.title.toLowerCase().includes(q)) : ordered;
+  const shown = searching ? ordered.filter((t) => {
+    const title = searchText(t.title);
+    return words.every(word => title.includes(word));
+  }) : ordered;
   // why: row-shaped placeholders until the first read lands, so the list keeps its shape.
   if (boot && threads.length === 0) {
     return (
@@ -277,7 +286,7 @@ function ThreadList() {
                 // why: a keyboard pause on a row reads it ahead, as a mouse pause does.
                 onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) preloadThread(t.id); }}
                 onBlur={() => preloadThread(null)}>
-                <span className="t">{searching ? marked(t.title, q) : t.title}</span>
+                <span className="t">{searching ? marked(t.title, words) : t.title}</span>
                 <span className="sb-status">
                   {running.has(t.id) ?<span className="live" aria-label="Reply in progress" /> : <span className="ago">{drawerWidth ? shortAge(t.updatedAt, now) : w.ago}</span>}
                 </span>
