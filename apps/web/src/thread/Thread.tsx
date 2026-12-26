@@ -870,13 +870,13 @@ export function Timeline({ threadId }: { threadId: string }) {
   const fetching = useRef(false);
   const threadNow = useRef(threadId);
   threadNow.current = threadId;
+  const stepTo = (key: string | undefined) => {
+    if (key === undefined) return;
+    // why: the final page removes the button above the anchor in this same render
+    note();
+    flushSync(() => { setFloor(key); setFirst(key); });
+  };
   const earlier = () => {
-    const stepTo = (key: string | undefined) => {
-      if (key === undefined) return;
-      // why: the final page removes the button above the anchor in this same render
-      note();
-      flushSync(() => { setFloor(key); setFirst(key); });
-    };
     if (floorNow.current >= WINDOW_TURNS || unloadedNow.current === 0) {
       const to = Math.max(0, floorNow.current - WINDOW_TURNS);
       stepTo(turnsNow.current[to]?.key);
