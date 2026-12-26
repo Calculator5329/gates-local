@@ -107,7 +107,11 @@ export function openSearch(): void {
   else if (s.view === "settings") leaveSettings();
   else if (s.view === "pictures") leavePictures();
   if (narrow) openDrawer();
-  requestFocus("#searchIn");
+  requestFocus(() => {
+    const input = document.querySelector<HTMLInputElement>("#searchIn");
+    input?.select();
+    return input;
+  });
 }
 
 const clearSearch = () => setState({ search: "" });
@@ -119,6 +123,14 @@ function openThreadMenu(thread: string, at: { x: number; y: number } | undefined
 }
 
 function rowMenuKey(e: KeyboardEvent<HTMLButtonElement>, thread: string): void {
+  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && getState().search.trim()) {
+    const rows = [...document.querySelectorAll<HTMLButtonElement>(".sb .sb-thread")];
+    const next = rows.indexOf(e.currentTarget) + (e.key === "ArrowDown" ? 1 : -1);
+    e.preventDefault();
+    if (next < 0) document.querySelector<HTMLInputElement>("#searchIn")?.focus();
+    else rows[next]?.focus();
+    return;
+  }
   if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
   e.preventDefault();
   const r = e.currentTarget.getBoundingClientRect();
@@ -358,6 +370,14 @@ function ChatNav() {
             value={search}
             onChange={(e) => setState({ search: e.target.value })}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if ((e.key === "Enter" || e.key === "ArrowDown") && search.trim()) {
+                const first = document.querySelector<HTMLButtonElement>(".sb .sb-thread");
+                e.preventDefault();
+                if (e.key === "Enter") first?.click();
+                else first?.focus();
+                return;
+              }
               if (e.key !== "Escape") return;
               if (search !== "") {
                 e.stopPropagation();

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Keyboard search left focus in the box
+
+- Down moves from Search to the first result, Up returns to the box and Enter opens the first match. Ctrl K selects the previous query. New thread clears the filter.
+
 ## 2026-12-25: Show why a reply stopped and what a tool did
 
 - A missing model or invalid context offered a Retry that would fail again. Those errors point to the model menu. A stopped image tool now shows the same time and stop marker as other tools.

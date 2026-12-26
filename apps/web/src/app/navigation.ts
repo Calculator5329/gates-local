@@ -100,7 +100,7 @@ export function createNavigation({ editEnded, catchUp, chooseModel, newChatModel
     dropPendingPanel();
     wakeAfterEdit();
     if (overChat(getState().view)) caretBack();
-    setState((s) => ({ view: "new", threadId: null, panel: null, measureShown: null, ...leavingChat(s), ...newChatModel(s) }));
+    setState((s) => ({ view: "new", threadId: null, search: "", panel: null, measureShown: null, ...leavingChat(s), ...newChatModel(s) }));
     renewDraft(null);
     setHash(null);
   }

@@ -39,7 +39,7 @@ never shows a whisper stop, start or restart.
       *In progress 2026-12-25:* Live and saved replies now share one rule for the space above the answer. The browser test compares the gap before and after a reload.
 - [ ] Search in the sidebar reads titles only, and needs the words in the title's order (`Sidebar.tsx`); Enter and the arrows do nothing in it.
       *In progress 2026-12-25:* Added phrase search over saved questions and answers with one excerpt per chat. Store and browser cases await verification.
-      *In progress 2026-12-25:* Title search matches words in any order. Browser verification, keyboard controls and message text remain open.
+      *In progress 2026-12-25:* Title words can be in any order. Chromium reproduced Arrow Down staying in Search. The keyboard change awaits a rerun.
 - [ ] Ctrl N does nothing while the cursor is in a drawn page.
 - [ ] Opening or reconnecting on a chat reads it only after `gpu.status` and the other slow reads (measured on the fakes; `apps/web/src/lib/session/index.ts`), so a slow card reading leaves the chat empty.
       *In progress 2026-12-25:* The open chat joins the second batch of reads. The regression holds GPU status until all earlier messages arrive.
