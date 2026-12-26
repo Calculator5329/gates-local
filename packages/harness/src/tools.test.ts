@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { open } from "node:fs/promises";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { open, opendir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -174,13 +174,40 @@ describe("Library tools", () => {
     expect(read.output).toContain("month,revenue");
     await expect(tools.execute({ name: "read", input: { path: "/library/sales-csv/other.csv" } }, new AbortController().signal)).rejects.toThrow(new Error("/library/sales-csv/other.csv: no such file"));
   });
-  it("a symlink inside the source that points out is still refused after the disk check", async () => {
+  it("a symlink inside the source that points out is refused in the same words whether or not its target exists", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "gl-link-"));
     const docs = path.join(root, "docs"); mkdirSync(docs);
     writeFileSync(path.join(root, "private.txt"), "private");
-    symlinkSync(path.join(root, "private.txt"), path.join(docs, "escape"));
+    symlinkSync(path.join(root, "private.txt"), path.join(docs, "there"));
+    symlinkSync(path.join(root, "absent.txt"), path.join(docs, "absent"));
+    symlinkSync(path.join(root, "private.txt", "x"), path.join(docs, "under-a-file"));
+    symlinkSync(root, path.join(docs, "up"));
     const tools = createTools({ sources: [{ id: "f", label: "Docs", path: docs, kind: "folder" }] });
-    await expect(tools.execute({ name: "read", input: { path: "/library/f/escape" } }, new AbortController().signal)).rejects.toThrow(new Error("Symlink leaves your Library source"));
+    for (const name of ["there", "absent", "under-a-file", "up/private.txt", "up/absent.txt", "up/private.txt/x"])
+      await expect(tools.execute({ name: "read", input: { path: `/library/f/${name}` } }, new AbortController().signal), name).rejects.toThrow(new Error(`/library/f/${name}: no such file`));
+  });
+  describe.skipIf(process.platform === "win32")("a folder swapped for a link out of the source after its path was checked", () => {
+    const swapped = () => {
+      const root = mkdtempSync(path.join(tmpdir(), "gl-swap-"));
+      const docs = path.join(root, "docs"); mkdirSync(path.join(docs, "sub"), { recursive: true });
+      const outside = path.join(root, "outside"); mkdirSync(outside);
+      writeFileSync(path.join(docs, "sub", "note.txt"), "mine");
+      writeFileSync(path.join(outside, "note.txt"), "private");
+      const swap = () => { renameSync(path.join(docs, "sub"), path.join(docs, "was")); symlinkSync(outside, path.join(docs, "sub")); };
+      const fs: Partial<LibraryFs> = {
+        open: (async (file: string, flags: number) => { swap(); return open(file, flags); }) as LibraryFs["open"],
+        opendir: (async (file: string) => { if (existsSync(path.join(docs, "was"))) return opendir(file); swap(); return opendir(file); }) as LibraryFs["opendir"],
+      };
+      return { sources: [{ id: "f", label: "Docs", path: docs, kind: "folder" as const }], fs };
+    };
+    it.each([
+      ["file", "linux", "sub/note.txt"], ["folder", "linux", "sub"],
+      ["file", "win32", "sub/note.txt"], ["folder", "win32", "sub"],
+    ] as const)("a %s read on %s gives nothing from outside", async (_what, platform, relative) => {
+      const { sources, fs } = swapped();
+      const read = createTools({ platform, sources, fs }).execute({ name: "read", input: { path: `/library/f/${relative}` } }, new AbortController().signal);
+      await expect(read.then(r => r.output)).rejects.toThrow(new Error(`/library/f/${relative}: no such file`));
+    });
   });
   it("a read that stops at the cap says so: the row names the part read and the total, the model learns the size and where to go on", async () => {
     const docs = mkdtempSync(path.join(tmpdir(), "gl-capped-"));

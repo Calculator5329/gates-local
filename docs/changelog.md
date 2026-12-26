@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: Library reads check what opened
+
+- Replacing a folder with a link between the path check and the read could expose files outside a Library source. Linux now opens each part through the parent folder it holds and checks the opened file. Windows checks the path again after opening it. Native Windows verification is still open.
+- A link out of a source could give different errors depending on what it pointed to. It now gets the same response as a missing file.
+
 ## 2026-12-25: a follow-up can name files made earlier in the chat
 
 - A model could ask for code already in the chat folder because earlier tool steps were missing from its prompt. It now gets up to 20 quoted names with sizes when there is room. Attached files already in the Library stay out of that list.
