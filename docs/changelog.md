@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Usage is checked at phone width
+
+- Tests: Usage was only ever tested on a wide window. A browser check at 320 and 390 px now sees every box inside the screen, the four totals two by two, and each speed as a whole figure. It was watched failing with the rule that hides the speed track removed.
+
 ## 2026-12-25: deleting and exporting a thread have their own browser checks
 
 - Tests: deleting a thread and exporting one as Markdown were tested only where the two race. A journey now deletes one thread, reloads and sees it gone with every other thread in place; another exports a chat and reads the file: its name, its title and each message in order. Both were watched failing with the fault put into the app.

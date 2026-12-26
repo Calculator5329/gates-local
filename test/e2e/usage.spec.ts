@@ -181,6 +181,35 @@ test.describe("a week of three models", () => {
   });
 });
 
+for (const width of [320, 390]) {
+  test.describe(`Usage ${width} px wide`, () => {
+    test.use({ seed: "usage", seedAt: NOW, timezoneId: "UTC", viewport: { width, height: 700 }, isMobile: true, hasTouch: true });
+
+    test("everything is inside the screen, the four totals stand two by two, and speed is a figure without its track", async ({ page, open }, testInfo) => {
+      await page.clock.setFixedTime(NOW);
+      await open();
+      await waitReady(page);
+      await page.getByTestId("chat.header.open-threads").tap();
+      await usageIcon(page).tap();
+      await expect(page.locator(".us-rows tbody tr")).toHaveCount(3);
+      const past = await dialog(page).locator("button, .us-num, .us-chart, .us-x, .us-rows td, .us-name").evaluateAll((els) =>
+        els.filter((el) => el.checkVisibility()).flatMap((el) => {
+          const { left, right, width: w } = el.getBoundingClientRect();
+          return w > 0 && left >= 0 && right <= innerWidth ? [] : [`${el.className || el.tagName} ${Math.round(left)} to ${Math.round(right)}`];
+        }));
+      expect(past, "past an edge, or with no width").toEqual([]);
+      expect(await dialog(page).evaluate((el) => [...el.querySelectorAll("*")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === "auto").map((e) => e.className)), "nothing scrolls sideways").toEqual([]);
+      const tops = await page.locator(".us-num").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+      expect([tops[0] === tops[1], tops[2] === tops[3], tops[0]! < tops[2]!]).toEqual([true, true, true]);
+      await expect(page.locator(".us-trk").first()).toBeHidden();
+      const speeds = page.locator(".us-spd em");
+      expect(await speeds.allInnerTexts()).toEqual([expect.stringMatching(/^\d+(–\d+)?$/), expect.stringMatching(/^\d+(–\d+)?$/), expect.stringMatching(/^\d+(–\d+)?$/)]);
+      expect(await speeds.evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth)), "no figure is cut").toHaveLength(0);
+      await page.screenshot({ path: testInfo.outputPath(`usage-${width}.png`), animations: "disabled" });
+    });
+  });
+}
+
 test.describe("closing a screen gives the chat back as it was", () => {
   test.use({ seed: 40 });
 

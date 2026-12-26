@@ -693,8 +693,9 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* the square leads that row too, with the same tooltip.
 - [ ] <!-- workspace:id=work:0a7960eb-4f24-5510-9751-35814ba811a3 --> Model picker: the cut point of a long name moves when "Checking…" becomes a size; the disk size and the tag are shown nowhere (`Picker.tsx`). The keyboard tip that stayed open after typing was fixed on 2026-11-11.
       *Accept:* the name's room is fixed before the size arrives, and the tag and disk size have one place.
-- [ ] <!-- workspace:id=work:328ba710-331e-5b4d-8477-7312d1035483 --> Tests held too thinly: `screen-overlay.test.ts` no longer states that Search opened, and Usage at a narrow width is uncovered. (The cut-name tip's unit test and the Usage cells' tips were done on 2026-11-11.)
+- [x] <!-- workspace:id=work:328ba710-331e-5b4d-8477-7312d1035483 --> Tests held too thinly: `screen-overlay.test.ts` no longer states that Search opened, and Usage at a narrow width is uncovered. (The cut-name tip's unit test and the Usage cells' tips were done on 2026-11-11.)
       *Accept:* a unit test per rule that fails when the rule is removed.
+      *Done 2026-12-25:* Search putting the caret in its field is asserted in `screen-overlay.test.ts`, and Usage has a browser check at 320 and 390 px; both watched failing.
 
 *Library databases list, review follow-ups:*
 
@@ -1338,7 +1339,9 @@ RS-03 remains dropped.
 - [ ] <!-- workspace:id=work:a1e70c2d-5d0b-5d35-979f-5dc14cbec2a0 --> `testid-ratchet.json` still lists the removed `models.tabs.*` and `models.empty.*` ids, and the `.mp-tab` rules are still in `styles.css`.
       *Checked 2026-12-25:* the `.mp-tab` rules are in use again (`Instructions.tsx`), so that half is void. Nothing in this repository reads `testid-ratchet.json`; its tool lives elsewhere and asks the owner before a new baseline.
 - [ ] <!-- workspace:id=work:fc2b097f-5898-5dbf-9db9-1ba7cec38f25 --> Usage on All time: group by week once a day's column is under about 3 px wide.
-- [ ] <!-- workspace:id=work:304f5848-4d3c-5d08-82c6-c06b1251d367 --> Usage at 320 px: the speed track is too short to read.
+      *Checked 2026-12-25:* not needed yet: a day's column falls under 3 px only past about 200 days of use, and the app is seven weeks old.
+- [x] <!-- workspace:id=work:304f5848-4d3c-5d08-82c6-c06b1251d367 --> Usage at 320 px: the speed track is too short to read.
+      *Done 2026-12-25:* at 640 px and below the track is hidden and the figure stays. Seen at 320 px, and a browser check at 320 and 390 px holds it: every box inside the screen, no figure cut.
 - [x] <!-- workspace:id=work:a0428a6d-17e6-5e4c-a940-5754dfa7b56a --> Usage: a model whose replies have no decode tokens shows its speed as "0–N".
       *Done 2026-12-25:* an hour whose replies made no tokens is no speed at all, so the range starts at the slowest real hour and a model with none shows –. Test in `usage-data.test.ts`, watched failing.
 - [x] <!-- workspace:id=work:3d7870dd-4fba-5aad-90ac-c8d2e5398baf --> Usage: with many models in one day, the 2 px minimum per bar part can add up to more than the plot's height.
