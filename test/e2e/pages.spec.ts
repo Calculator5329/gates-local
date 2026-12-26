@@ -55,6 +55,15 @@ test("a page arrives and runs, a follow-up makes v2, the stepper goes back, clos
     await framed(page).locator("#amount").fill("30000");
     await expect(monthly).toHaveText("$586.98");
     await shot(page, "after-v1", panel(page), chips(page));
+    await monthly.evaluate((field) => {
+      const link = document.createElement("a");
+      link.href = "http://127.0.0.1:5288/outside";
+      link.textContent = "Rates";
+      field.after(link);
+    });
+    await framed(page).getByRole("link", { name: "Rates" }).press("Enter");
+    await expect(framed(page).locator("#amount")).toHaveValue("30000");
+    await expect(monthly).toHaveText("$586.98");
   });
 
   await test.step("save gives a file holding the page's own source", async () => {

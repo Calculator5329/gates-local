@@ -52,6 +52,7 @@ const BUDGET_PAGE = [
   '<!doctype html><html><head><meta charset="utf-8"><title>Budget</title></head><body>',
   '<form onsubmit="add(event)"><input id="cost" type="number" step="any"><button>Add</button></form>',
   '<p>Total: <b id="total">none</b></p><ul id="rows"></ul>',
+  `<a href="${FAKE_ORIGIN}${LEFT_PATH}/outside"><span>Rates</span></a>`,
   `<form action="${FAKE_ORIGIN}${LEFT_PATH}/form" method="post"><input name="what" value="rent"><button>Send</button></form>`,
   "<script>",
   'const items = JSON.parse(localStorage.getItem("items") || "[]");',
@@ -181,6 +182,9 @@ test("a PDF reaches the model as its text; a reply's files preview and save; sma
     // a form with an address and no handler of its own: the frame keeps its page and the total, and nothing reaches the address
     const at = await frame.getAttribute("src");
     const before = await sentFrom();
+    await app.locator("#cost").fill("17");
+    await app.locator("a span").click();
+    await expect(app.locator("#cost")).toHaveValue("17");
     await app.getByRole("button", { name: "Send" }).click();
     await holds(page, 500, async () => [await frame.getAttribute("src"), page.frames().filter((f) => f.url().includes(LEFT_PATH)).length, await sentFrom(), await app.locator("#total").textContent()], [at, 0, before, "42.5"], { message: "the frame's page, what reached the form's address, and the total" });
   });

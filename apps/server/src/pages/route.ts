@@ -45,7 +45,10 @@ const STORAGE_STAND_IN = "for(const name of [\"localStorage\",\"sessionStorage\"
   + "try{Object.defineProperty(window,name,{value:new Proxy(api,named),writable:true,configurable:true})}catch{}}";
 // external: Chromium shows its error page in a frame whose form-action refused a form with an action.
 const FORM_STAYS = "window.addEventListener(\"submit\",(e)=>e.preventDefault());";
-const head = (nonce: string) => `<script nonce=${nonce}>for(const k of ${JSON.stringify(RTC)}){try{Object.defineProperty(window,k,{value:undefined,writable:false,configurable:false})}catch{}}${STORAGE_STAND_IN}${FORM_STAYS}</script>`;
+// why: following a link out of a one-use frame loses the page and everything typed in it
+const LINKS_STAY = 'window.addEventListener("click",e=>{const a=e.composedPath().find(n=>n.matches?.("a[href],area[href]"));'
+  + 'if(a&&!a.getAttribute("href").trim().startsWith("#"))e.preventDefault()},true);';
+const head = (nonce: string) => `<script nonce=${nonce}>for(const k of ${JSON.stringify(RTC)}){try{Object.defineProperty(window,k,{value:undefined,writable:false,configurable:false})}catch{}}${STORAGE_STAND_IN}${FORM_STAYS}${LINKS_STAY}</script>`;
 const SCRIPT_TAG = /<script(?=[\s/>])/gi;
 
 export function pageDocument(code: string, nonce: string): string {
