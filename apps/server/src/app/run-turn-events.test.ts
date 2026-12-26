@@ -308,10 +308,33 @@ it("a reply that fails on its own starts over in the same place, and only its se
   expect(r.events(turnId).filter((e) => e.type === "error")).toEqual([expect.objectContaining({ code: "stream-error", message: "crash 2" })]);
 });
 
+it("a Retry saves its question and the earlier answer together before it starts", async () => {
+  const atStart: string[][] = [];
+  const r = rig({
+    chat: () => body(piece("new"), DONE),
+    onSaid: ({ event }) => { if (event.type === "start") atStart.push(r.rows().map((m) => m.content)); },
+  });
+  const threadId = r.thread.id;
+  const question = r.db.appendMessage({ threadId, role: "user", content: "go" });
+  r.db.appendMessage({ threadId, role: "assistant", interrupted: true, content: "earlier" });
+  const { ended } = await sendStarted(r.app, { threadId, content: "go", retryOf: question.id, model: MODEL, numCtx: 16384 });
+  await ended;
+  expect(atStart).toEqual([["go", "earlier"]]);
+  expect(r.rows().map((m) => m.content)).toEqual(["go", "new"]);
+});
+
+it("thinking before a second failure does not erase the answer already shown", async () => {
+  const r = rig({ chat: (n) => body(n === 1 ? piece("keep this") : thought("a new plan"), failing("crash")) });
+  const { turnId, ended } = await r.send("go");
+  await ended;
+  expect(r.terminal(turnId)).toMatchObject({ type: "error", partial: { content: "keep this", interrupted: true } });
+  expect(r.rows().map((m) => m.content)).toEqual(["go", "keep this"]);
+});
+
 it("a second attempt that answers replaces the first attempt's words, which stay on disk until then", async () => {
   const onDiskAtAgain: string[][] = [];
   const r = rig({
-    chat: (n) => (n === 1 ? body(piece("first try "), failing("crash")) : body(piece("second try"), DONE)),
+    chat: (n) => (n === 1 ? body(piece("first "), piece("try "), failing("crash")) : body(piece("second try"), DONE)),
     onPush: (channel, payload) => {
       if (channel === "reply.words" && (payload as WordsPayload).part.type === "again") onDiskAtAgain.push(r.rows().map((m) => m.content));
     },
@@ -322,7 +345,7 @@ it("a second attempt that answers replaces the first attempt's words, which stay
   const again = r.heard.findIndex((h) => wordsOf(h)?.part.type === "again");
   const before = r.heard.slice(0, again).flatMap((h) => { const w = wordsOf(h); return w?.id === id ? [w.part] : []; });
   const after = r.heard.slice(again + 1).flatMap((h) => { const w = wordsOf(h); return w?.id === id ? [w.part] : []; });
-  expect(before).toEqual([{ type: "text", from: 0, text: "first try " }]);
+  expect(before).toEqual([{ type: "text", from: 0, text: "first " }, { type: "text", from: 6, text: "try " }]);
   expect(after).toEqual([{ type: "text", from: 0, text: "second try" }]);
   expect(r.terminal(turnId)).toMatchObject({ type: "done", message: { content: "second try" } });
   expect(r.rows().map((m) => [m.role, m.content])).toEqual([["user", "go"], ["assistant", "second try"]]);

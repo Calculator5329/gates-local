@@ -144,6 +144,24 @@ describe("turn loop", () => {
     expect(stream).toHaveBeenCalledTimes(3);
     expect(events.at(-1)).toMatchObject({ type: "complete", content: expect.stringContaining("three invalid tool calls") });
   });
+  it("a tool that rejects just before Stop keeps its own failure", async () => {
+    const controller = new AbortController();
+    const ready = Promise.withResolvers<void>();
+    const call = Promise.withResolvers<never>();
+    const loop = runLoop({ messages: [], native: true, signal: controller.signal,
+      stream: async function* () { yield { type: "complete", content: "", calls: [{ name: "read", arguments: { path: "x" } }], stopReason: "stop" }; },
+      execute: () => { ready.resolve(); return call.promise; },
+    });
+    expect((await loop.next()).value).toMatchObject({ type: "tool", step: { state: "running" } });
+    const ending = loop.next();
+    await ready.promise;
+    call.reject(new Error("file unavailable"));
+    controller.abort();
+    const event = (await ending).value;
+    expect(event).toMatchObject({ type: "tool", step: { state: "error", detail: expect.stringContaining("file unavailable") } });
+    expect(event).not.toHaveProperty("step.stopped");
+    await expect(loop.next()).rejects.toThrow();
+  });
   it("closes a running tool step as stopped, not failed, when cancelled", async () => {
     const controller = new AbortController();
     const states: string[] = [];

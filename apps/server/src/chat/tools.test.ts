@@ -123,6 +123,27 @@ describe("tool chat transport", () => {
     expect(events.at(-1)).toMatchObject({ type: "error" });
   });
 
+  it.each([true, false])("an 8k model can read the last line of a 2 MB attachment after learning its size (native %s)", async (native) => {
+    const file = path.join(scratch("gl-tail-"), "attachment");
+    const last = "\nfinal total 71423";
+    writeFileSync(file, "x".repeat(2 * 1024 * 1024 - last.length) + last);
+    const sources = [{ id: "sales", label: "sales.txt", kind: "file" as const, path: file, attached: { name: "sales.txt", path: file } }];
+    const bodies: Record<string, unknown>[] = [];
+    const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/api/show")) return Response.json({ capabilities: native ? ["tools"] : ["completion"] });
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      if (bodies.length > 2) return big("done");
+      const first = bodies.length === 1;
+      const size = Number(/ of (\d+); use offset/.exec(sentMessages(bodies.slice(-1)).at(-1)?.content ?? "")?.[1]);
+      const offset = first ? 0 : size - 5000;
+      const call = { name: "read", arguments: { path: "/library/sales", offset } };
+      return ndjson([{ message: native ? { content: "", tool_calls: [{ function: call }] } : { content: `<tool_call>${JSON.stringify(call)}</tool_call>` }, done: true }]);
+    });
+    for await (const _ of streamToolTurn({ baseUrl: "http://fake", model: "m", messages: [{ role: "user", content: "last total?" }], numCtx: 8192, sources, fetch: fetcher })) { /* drain */ }
+    expect(bodies).toHaveLength(3);
+    expect(sentMessages(bodies.slice(-1)).some(m => m.content.includes("final total 71423"))).toBe(true);
+  });
+
   it("chooses native tool_calls from /api/show and carries think and num_ctx", async () => {
     const requests: Record<string, unknown>[] = [];
     const fetcher = vi.fn(async (url, init) => {
