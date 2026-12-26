@@ -129,7 +129,8 @@ test("the picker lists only presets whose files ComfyUI reports", async ({ page,
   await picker.locator('.pk-r.off[data-preset="general--r2-2a-klein-compact8"] .pk-select').click({ force: true });
   await expect(picker, "a greyed row picks nothing").toBeVisible();
   await expect(page.locator("#modelBtn")).toContainText("Z-Image1024×1024");
-  await expect(picker.locator(".pk-ctx-row:enabled"), "its sizes show, not pickable").toHaveCount(0);
+  await expect(picker.locator(".pk-ctx-row").first(), "its sizes show").toBeVisible();
+  await expect(picker.locator(".pk-ctx-row:enabled"), "and none can be picked").toHaveCount(0);
 });
 
 /** Each menu's name and its rows in order; in Other models, each group's name and its rows, ready rows first. */

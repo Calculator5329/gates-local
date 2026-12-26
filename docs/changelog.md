@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25: five browser checks that could pass for the wrong reason
+
+- Tests: the Usage journey made its data by the server's clock and counted days by the page's, so it could fail across midnight. Both use one fixed moment now.
+- Tests: three checks looked at every row of a list and passed when the list was empty: models too big for the computer, an image setup's sizes, and the image picker's two menus. Each now asks for the rows first.
+- Tests: the check that a stopped picture settles was marked as expected to fail, so any fault at all let it pass. It now says what should be on screen.
+
 ## 2026-12-25: a change lists the browser specs it can touch
 
 - Tests: which browser specs to run for a change was picked by hand, and what was left out was not written down. `pnpm e2e:changed` reads the changed files against the feature map and lists both. A file that no one feature owns, or that every screen shares, asks for every spec, so nothing is skipped on a guess.

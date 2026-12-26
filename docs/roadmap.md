@@ -1234,8 +1234,9 @@ RS-03 remains dropped.
       *Accept:* those seeds replayed, the race named and fixed. It is not only the test machine.
 - [ ] <!-- workspace:id=work:5897f3d7-09a4-5cb5-9db6-69c9aad8d1d6 --> The voice dictation check has a fixed 50 ms limit that a busy machine misses.
       *Accept:* the limit moves to the timing project, or the check measures against its own idle baseline.
-- [ ] <!-- workspace:id=work:be83f992-5ee2-52e8-854c-caff73aeb631 --> The image-stopping control test polls for 2 s.
+- [x] <!-- workspace:id=work:be83f992-5ee2-52e8-854c-caff73aeb631 --> The image-stopping control test polls for 2 s.
       *Accept:* it waits on state.
+      *Done 2026-12-25:* the control no longer passes on any failure (`test.fail()` hid what it saw). It now waits for the card to settle as stopped and checks that the engine holds nothing; watched failing with an engine that does not let go.
 - [ ] <!-- workspace:id=work:c62ebcbd-bc0b-566c-857d-ebb8eff971ac --> `pages.spec` "a page arrives" ran past 30 s once in a full suite.
       *Accept:* the slow step named, and the test waits on state or the step gets faster.
 - [ ] <!-- workspace:id=work:b7734e43-1dcb-54d4-8565-87f34a30e31e --> Five fit table tests wait on a 20 ms sleep.
@@ -1317,7 +1318,8 @@ RS-03 remains dropped.
 - [ ] <!-- workspace:id=work:f25caaf8-25bd-5d14-a0ef-b57efc24f2ab --> The install unit test "clears staging left by an earlier crashed install" fails now and then with "Unpacking Ollama failed (Premature close)"; it failed the 0.2.6 check's first try and a 0.2.7 check.
       *Accept:* the cause named and the test passing 200 runs in a row.
 - [ ] <!-- workspace:id=work:8c195280-5b57-5d77-b842-d4b03ece5037 --> When the socket drops between a send's answer and its start, the start arrives on the next socket and the chat shows no question until the thread loads again.
-- [ ] <!-- workspace:id=work:5de3a90b-3527-5928-a9c9-f7ec3f8122c6 --> Browser specs with a dated seed (`seedAt: NOW`) that do not pin the page clock can fail once the date is over a week old; `usage.spec.ts` seeds from the real clock and could fail across midnight UTC.
+- [x] <!-- workspace:id=work:5de3a90b-3527-5928-a9c9-f7ec3f8122c6 --> Browser specs with a dated seed (`seedAt: NOW`) that do not pin the page clock can fail once the date is over a week old; `usage.spec.ts` seeds from the real clock and could fail across midnight UTC.
+      *Done 2026-12-25:* every dated spec pins the page's clock or opens Older, and `usage.spec.ts` now makes its data and draws its days from one fixed moment. With the page a day ahead of the data it fails (13 parts where 14 are due).
 - [ ] <!-- workspace:id=work:369fc9a3-7a5a-5501-95b6-6cce2d7b8cd8 --> No speed check's limit has been watched failing. Slow each action on purpose once and see the check go red.
 - [ ] <!-- workspace:id=work:04a48f6c-ad00-532f-ac98-f7b240ab8490 --> Speed checks for thread search and for opening Usage.
 - [ ] <!-- workspace:id=work:8f637a6a-425d-50a2-bf46-99ae8feecde1 --> Browser tests for deleting a thread and for exporting a thread as Markdown, on their own.

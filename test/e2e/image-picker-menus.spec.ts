@@ -76,20 +76,22 @@ test("(a) the rail is two named menus, Defaults and Other models, and the popup'
   const first = await height(picker);
   expect(first).toBeGreaterThan(0);
   await expect(rail.getByTestId("image.picker.defaults")).toHaveAttribute("aria-pressed", "true");
+  const everyRowKeepsHeight = async () => {
+    const rows = picker.locator(".pk-menu:not([inert]) .pk-r");
+    await expect(rows.nth(1), "the menu lists more than one row").toBeVisible();
+    for (const row of await rows.all()) {
+      await row.hover();
+      expect(await height(picker)).toBe(first);
+    }
+  };
   await rail.getByTestId("image.picker.other").click();
   await expect(rail.getByTestId("image.picker.other")).toHaveAttribute("aria-pressed", "true");
   expect(await height(picker), "Other models: the same height").toBe(first);
   // each Other row highlighted in turn shows its sizes: still the same height
-  for (const row of await picker.locator(".pk-menu:not([inert]) .pk-r").all()) {
-    await row.hover();
-    expect(await height(picker)).toBe(first);
-  }
+  await everyRowKeepsHeight();
   await rail.getByTestId("image.picker.defaults").click();
   expect(await height(picker), "back on Defaults: the same height").toBe(first);
-  for (const row of await picker.locator(".pk-menu:not([inert]) .pk-r").all()) {
-    await row.hover();
-    expect(await height(picker)).toBe(first);
-  }
+  await everyRowKeepsHeight();
   await page.mouse.move(5, 5);
   await shot(page, info, "menus-defaults.png", picker.locator(".pk-menu:not([inert])"));
   await rail.getByTestId("image.picker.other").click();

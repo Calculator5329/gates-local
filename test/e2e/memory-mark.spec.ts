@@ -88,7 +88,10 @@ test("with no GPU the mark is the computer's memory, and a model too big for it 
   await openModels(page);
   const big = page.locator("details.dl-bigs");
   await big.locator("summary").click();
-  for (const row of await big.locator(".mp-row[data-cat]").all()) {
+  const rows = big.locator(".mp-row");
+  await expect(rows.first(), "the group is not empty").toBeVisible();
+  await expect(big.locator(".mp-row:not([data-cat])"), "each model in it has a mark").toHaveCount(0);
+  for (const row of await rows.all()) {
     const mark = row.locator(".mm:visible");
     const m = await readMark(mark);
     expect(m.text).toMatch(MARK);

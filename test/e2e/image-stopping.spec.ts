@@ -115,14 +115,15 @@ test("Stop on a processor picture: the card says it is stopping in its own box, 
   } finally { client.close(); }
 });
 
-// The control: the engine as it was faked before slowStop (it lets go at the interrupt), so the
-// stopping card is never on screen long enough to see. This is the red the spec above turns green.
-test("control: an engine that lets go at once shows no stopping card", async ({ page, open }) => {
-  test.fail();
+// The control for the spec above: with an engine that lets go at the interrupt, the card settles by itself.
+test("control: an engine that lets go at once leaves no stopping card", async ({ page, open }) => {
   const { client, card } = await picture(page, open);
   try {
     await page.getByRole("button", { name: "Stop" }).click();
-    await expect(card.getByRole("status", { name: STOPPING })).toBeVisible({ timeout: 3_000 });
-    await expect.poll(() => comfy.stops().holding, { timeout: 2_000 }).toBe(1);
+    await expect(card).toHaveAttribute("data-image-job", "cancelled");
+    await expect(card).toContainText(STOPPED);
+    await expect(card.getByRole("status", { name: STOPPING })).toHaveCount(0);
+    expect(comfy.stops()).toMatchObject({ holding: 0 });
+    expect(comfy.stops().interrupts, "the engine was told to stop").toBeGreaterThan(0);
   } finally { client.close(); }
 });

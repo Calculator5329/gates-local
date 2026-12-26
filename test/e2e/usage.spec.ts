@@ -6,6 +6,7 @@ import type { Locator, Page } from "@playwright/test";
 import { burst, transitionMetrics } from "./flicker-probe.ts";
 import { expect, test, waitReady } from "./fixtures.ts";
 
+const NOW = Date.UTC(2026, 10, 18, 15, 30);
 const usageIcon = (page: Page) => page.locator(".sb-foot .usage");
 // the footer icons by their label's first word: Settings and Models add a state after it
 const settingsIcon = (page: Page) => page.locator('.sb-foot button[aria-label^="Settings"]');
@@ -41,7 +42,9 @@ async function watchPanel(page: Page): Promise<() => Promise<string[]>> {
 const atBottom = (tl: Locator) => tl.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
 
 test.describe("a week of three models", () => {
-  test.use({ seed: "usage", timezoneId: "UTC", colorScheme: "dark" });
+  test.use({ seed: "usage", seedAt: NOW, timezoneId: "UTC", colorScheme: "dark" });
+  // the page counts days from the moment the data was made for, so midnight never falls between the two
+  test.beforeEach(({ page }) => page.clock.setFixedTime(NOW));
 
   // Guards the owner's rulings on Usage: a pop-up from the footer icon, over the chat, complete on its first frame;
   // and his pick of 2026-11-20 (layout A): bars per day with dates, the day beside its column, speed as a range.
