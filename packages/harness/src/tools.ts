@@ -5,6 +5,8 @@ import { canonicalPath, containsPath, EITHER_SEPARATOR, isWindowsParent, leavesB
 import { runSandbox, SHELL_TIME_LIMITS, type ShelfMounts } from "./sandbox/index.ts";
 import { editWorkspaceFile, sizeWords, WORKSPACE_LIMITS, writeWorkspaceFile, type WorkspaceLimits, type WorkspaceTarget } from "./workspace.ts";
 import { runSnapshotQuery } from "./sql.ts";
+import { FIND_MAX_CHARS, findLines, wholeCharacters } from "./find.ts";
+import { OUTPUT_LIMIT } from "./loop.ts";
 import { madeFiles, snapshotWorkspace } from "./made-files.ts";
 import { MAX_IMAGES_PER_TURN, toolDefinitions } from "./prompt.ts";
 import type { LibraryEntry, ToolCall, ToolResult } from "./types.ts";
@@ -196,9 +198,22 @@ function outsideLibrary(requested: string, sources: readonly LibraryEntry[], pla
   return new Error(`Path is outside your Library; use ${fix ?? "/library/<source id>"}`);
 }
 
+// why: with room for the capped line, so the loop never cuts the middle out of a read
+export const READ_CAP = OUTPUT_LIMIT - 1000;
+const LONGEST_CHARACTER = 4;
+
+function findOption(input: Record<string, unknown>): string | undefined {
+  // why: models fill an option they do not need with an empty string
+  if (input.find === undefined || input.find === "") return undefined;
+  const find = text(input, "find");
+  if (find.length > FIND_MAX_CHARS) throw new TypeError(`find must be at most ${FIND_MAX_CHARS} characters`);
+  return find;
+}
+
 async function readLibrary(sources: readonly LibraryEntry[], input: Record<string, unknown>, signal: AbortSignal, realpath: Realpath, platform: NodeJS.Platform, fs: LibraryFs): Promise<ToolResult> {
   const contains = (parent: string, candidate: string) => containsPath(parent, candidate, platform);
   const given = text(input, "path");
+  const find = findOption(input);
   // why: an attached file is also at /workspace/<name> for the shell, and models read it there too
   const attachedAt = /^\/workspace\/([^/]+)$/.exec(given)?.[1];
   const attachedHere = attachedAt === undefined ? undefined : sources.find(s => s.attached?.name === attachedAt);
@@ -236,6 +251,7 @@ async function readLibrary(sources: readonly LibraryEntry[], input: Record<strin
   signal.throwIfAborted();
   const info = await fsCall(fs.stat(canonical));
   if (info.isDirectory()) {
+    if (find !== undefined) throw new Error("find searches one file; give the path of a file");
     const limit = integer(input, "limit", 200, 1000);
     // external: Node's readdir allocates the whole listing of a very large folder; opendir reads it entry by entry.
     const names: string[] = [];
@@ -246,29 +262,42 @@ async function readLibrary(sources: readonly LibraryEntry[], input: Record<strin
       for (let next = await fsCall(entries.next()); !next.done; next = await fsCall(entries.next())) {
         signal.throwIfAborted();
         const name = `${next.value.name}${next.value.isDirectory() ? "/" : ""}`;
-        bytes += name.length;
-        if (names.length >= limit || bytes > 50000) { capped = true; break; }
+        bytes += name.length + 1;
+        if (names.length >= limit || bytes > READ_CAP) { capped = true; break; }
         names.push(name);
       }
     } finally { if (entries.return) await fsCall(entries.return()); }
     return { output: names.join("\n") + (capped ? "\n[listing capped]" : ""), summary: "Listed a library folder" };
   }
   if (!info.isFile()) throw new Error("Only regular files and folders can be read");
-  const limit = integer(input, "limit", 50000, 50000);
+  // why: an attachment's stored name is an id, so a file source goes by its label
+  const name = source.kind === "file" ? source.label : path.posix.basename(relative);
   const offset = integer(input, "offset", 0, Number.MAX_SAFE_INTEGER, 0);
   const file = await fsCall(fs.open(canonical, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)));
   try {
-    const buffer = Buffer.alloc(limit);
-    const { bytesRead } = await fsCall(file.read(buffer, 0, limit, offset));
-    signal.throwIfAborted();
-    const output = buffer.subarray(0, bytesRead).toString("utf8");
-    // why: an attachment's stored name is an id, so a file source goes by its label
-    const name = source.kind === "file" ? source.label : path.posix.basename(relative);
-    const end = offset + bytesRead;
-    const capped = end < info.size;
+    const readAt = async (buffer: Buffer, at: number) => {
+      const { bytesRead } = await fsCall(file.read(buffer, 0, buffer.length, at));
+      signal.throwIfAborted();
+      return bytesRead;
+    };
+    if (find !== undefined) {
+      const maxLines = integer(input, "limit", READ_CAP, READ_CAP);
+      const { lines, searchOnFrom: more } = await findLines({ read: readAt, size: info.size, find, from: offset, maxLines, maxChars: READ_CAP });
+      if (lines.length === 0) return { output: `No line of ${name} holds that text${offset > 0 ? ` from byte ${offset} on` : ""}.`, summary: `Found nothing in ${name}` };
+      return {
+        output: lines.join("\n") + (more === undefined ? "" : `\n[more lines hold it; use the same find with offset ${more}]`),
+        summary: `Found ${lines.length}${more === undefined ? "" : "+"} ${lines.length === 1 && more === undefined ? "line" : "lines"} in ${name}`,
+      };
+    }
+    const buffer = Buffer.alloc(Math.max(LONGEST_CHARACTER, integer(input, "limit", READ_CAP, READ_CAP)));
+    const bytes = buffer.subarray(0, await readAt(buffer, offset));
+    const capped = offset + bytes.length < info.size;
+    // why: a character cut in two would be lost to both this read and the next
+    const shownBytes = capped ? wholeCharacters(bytes) : bytes;
+    const end = offset + shownBytes.length;
     return {
-      output: output + (capped ? `\n[file capped: bytes ${offset} to ${end} of ${info.size}; use offset ${end} to read on]` : ""),
-      summary: readSummary(name, offset, bytesRead, info.size, capped),
+      output: shownBytes.toString("utf8") + (capped ? `\n[file capped: bytes ${offset} to ${end} of ${info.size}; use offset ${end} to read on, or find to search it]` : ""),
+      summary: readSummary(name, offset, shownBytes.length, info.size, capped),
     };
   } finally { await fsCall(file.close()); }
 }

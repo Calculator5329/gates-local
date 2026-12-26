@@ -4,8 +4,11 @@ import { createCallHold, createTextView, looseCall, parseTextCalls, partialAnswe
 import type { ToolDefinition } from "./prompt.ts";
 import type { LoopEvent, ModelEvent, ModelMessage, ModelStream, ToolCall, ToolResult, ToolStep } from "./types.ts";
 
+/** A tool's output reaches the model whole up to this many characters; past it the middle is cut out. */
+export const OUTPUT_LIMIT = 10000;
 export function trimOutput(output: string): string {
-  return output.length <= 10000 ? output : `${output.slice(0, 5000)}\n[${output.length - 10000} characters elided]\n${output.slice(-5000)}`;
+  const half = OUTPUT_LIMIT / 2;
+  return output.length <= OUTPUT_LIMIT ? output : `${output.slice(0, half)}\n[${output.length - OUTPUT_LIMIT} characters elided]\n${output.slice(-half)}`;
 }
 
 /** At most this many calls run from one model reply; the rest are answered "not run". */

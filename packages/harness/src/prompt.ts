@@ -47,7 +47,7 @@ export function toolDefinitions(platform: NodeJS.Platform = process.platform, op
   // why: a model that drew a chart with a script said it could not give the person the file
   const shown = options.workspace ? " A file a command makes or changes in /workspace is shown to the person as a file card they can open and save, so to give them a file, leave it there." : "";
   return [
-    ...(options.read === false ? [] : [def("read", "List a Library folder or read a file. Use /library/<source id>/<relative path>.", { path: string, limit: number, offset: { type: "integer", minimum: 0 } }, ["path"])]),
+    ...(options.read === false ? [] : [def("read", "List a Library folder or read a file, about 9,000 bytes a call; offset is the byte to start at. find gives only the lines holding a text, each after its offset. Use /library/<source id>/<relative path>.", { path: string, limit: number, offset: { type: "integer", minimum: 0 }, find: string }, ["path"])]),
     ...(options.workspace ? [
       def("write", "Make or replace a file in the chat's workspace. path is relative to it.", { path: string, content: string }, ["path", "content"]),
       def("edit", "In a workspace file, replace the one place old appears with new.", { path: string, old: string, new: string }, ["path", "old", "new"]),
@@ -60,12 +60,15 @@ export function toolDefinitions(platform: NodeJS.Platform = process.platform, op
   ];
 }
 
+// why: the wire's wrapper costs tokens each turn and tells a model that reads text nothing
+const inPrompt = ({ function: { name, description, parameters: { additionalProperties: _wire, ...parameters } } }: ToolDefinition) => ({ name, description, parameters });
+
 /** Estimated token count uses a conservative 3 characters/token; not a tokenizer measurement. */
 export function toolBlock(definitions: readonly ToolDefinition[] = toolDefinitions()): string {
   // why: the example names a tool the model was given; without read it is the shell.
   const example = definitions.some(d => d.function.name === "read") ? '{"name":"read","arguments":{"path":"/library/id"}}' : '{"name":"shell","arguments":{"command":"ls /library/id"}}';
   const files = definitions.some(d => d.function.name === "write") ? `\n${FILE_BODY_HINT}` : "";
-  return `Use tools only when needed. Call with <tool_call>${example}</tool_call>. Wait for the result before answering. Never put calls in thinking.${files}\n${JSON.stringify(definitions)}`;
+  return `Use tools only when needed. Call with <tool_call>${example}</tool_call>. Wait for the result before answering. Never put calls in thinking.${files}\n${JSON.stringify(definitions.map(inPrompt))}`;
 }
 
 /** How a text-mode model gives write and edit their text: fenced blocks after the call (parseTextCalls reads them). */
