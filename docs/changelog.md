@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25: model names, loading and Unload
+
+- Models dropped the maker from some names. It now uses the same label as the picker, Per model and the fit message.
+- A connection lost during loading could leave a permanent loading indicator and count disconnected time toward the next load. Reconnect now compares the old notices with the server’s memory report.
+- Models now marks the chat model in memory. Its menu can unload it without removing the installed model. A refused unload leaves the menu open with an error. The browser check used a fake runtime.
+
 ## 2026-12-25: restart confirmation and installed updates
 
 - Settings asked to restart in a browser dialog. It now uses the same confirmation as the sidebar. A refused restart keeps the previous update note, and opening Settings or Usage closes a covered prompt.

@@ -119,7 +119,7 @@ never shows a whisper stop, start or restart.
       *Accept:* a test that swaps a parent folder for a link between the path check and the open, and the read refuses.
 - [ ] <!-- workspace:id=work:989d36d4-4aea-5fe4-ba65-288978d7e31e --> A reply cut off because the model process died keeps its words on disk, says the model stopped, and is not retried against the dead process (`apps/server/src/chat/reply.ts`, `replies.ts`).
       *Accept:* kill the runner mid-reply, reload, and the words and a true reason are there.
-- [ ] <!-- workspace:id=work:0859523b-a6e8-54bc-9c20-2ff5bd7caa58 --> A model has one name on every screen: the Models list drops the maker part ("gemma 4 12B abliterated") that the picker and Per model show ("huihui_ai/gemma 4 12B abliterated").
+- [x] <!-- workspace:id=work:0859523b-a6e8-54bc-9c20-2ff5bd7caa58 --> A model has one name on every screen: the Models list drops the maker part ("gemma 4 12B abliterated") that the picker and Per model show ("huihui_ai/gemma 4 12B abliterated").
       *Accept:* the same label source on Models, the picker and Per model, checked in one test.
 - [ ] <!-- workspace:id=work:73b0939b-efc0-5984-97e7-4c7a34372679 --> On the phone picker two long model files that differ only at the end ("gemma 4 E4B it abliterated…") still read the same in two lines.
       *Accept:* a 360 screenshot where both rows can be told apart.
@@ -226,7 +226,7 @@ from "The speed check measures long threads the way each release opens them".
 
 - [x] <!-- workspace:id=work:bd43faf2-3ad7-5ce0-a367-796c4579aea1 --> A click on the model button with no hover first still waits about 293 ms for its fit checks. Each check reads the GPU again on the server. Closed 2026-12-25, already done (f9ccd5e5): opening the picker asks for no fit check, it reads the one table the server pushes. The time was not measured again.
       *Accept:* the checks for one opening share one GPU reading, the first view waits for current answers, and the scripted-click row is measured faster.
-- [ ] <!-- workspace:id=work:a685bc32-2449-5e0b-8625-2a38dfb08221 --> The page's record of which models are loading is never reset on reconnect. A "ready" message lost across a reconnect leaves a model shown as loading, and the picker then never warms for the rest of the session (it still opens, as slowly as before). In the code before the picker warm-up.
+- [x] <!-- workspace:id=work:a685bc32-2449-5e0b-8625-2a38dfb08221 --> The page's record of which models are loading is never reset on reconnect. A "ready" message lost across a reconnect leaves a model shown as loading, and the picker then never warms for the rest of the session (it still opens, as slowly as before). In the code before the picker warm-up.
       *Accept:* a reconnect reads the load states again, shown by a test that drops the ready message.
 - [ ] <!-- workspace:id=work:86339694-3177-51df-8f04-7808d922bef8 --> The model used last is kept in the page only, so a reload or a restart starts new chats on the default again.
       *Accept:* the server keeps one app-wide last-used model; a new chat after a restart starts on it, and a second window agrees.

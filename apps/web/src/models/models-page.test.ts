@@ -8,11 +8,13 @@ import { FakeDocument, FakeElement, FakeIFrame, type FakeNode } from "../../test
 
 type Answer = (error: string | null) => void;
 const calls = vi.hoisted(() => ({
+  unload: vi.fn<(name: string) => Promise<string | null>>(),
   remove: { fn: null as unknown as (name: string) => Promise<string | null>, count: 0 },
   update: { fn: null as unknown as (patch: object) => Promise<string | null> },
 }));
 vi.mock("../lib/session/index.ts", async (original) => ({
   ...await original<typeof import("../lib/session/index.ts")>(),
+  unloadModel: calls.unload,
   removeModel: (name: string) => { calls.remove.count++; return calls.remove.fn(name); },
   updateSettings: (patch: object) => calls.update.fn(patch),
 }));
@@ -52,6 +54,7 @@ afterAll(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
 beforeEach(() => {
   calls.remove.fn = () => Promise.resolve(null);
   calls.remove.count = 0;
+  calls.unload.mockReset().mockResolvedValue(null);
   calls.update.fn = () => Promise.resolve(null);
   doc.activeElement = null;
 });
@@ -87,7 +90,7 @@ const tab = (shiftKey = false) => {
 };
 async function mount(over: Partial<import("../lib/store/store.ts").State> = {}) {
   store.setState({
-    conn: { kind: "open" }, view: "settings", section: "models", addPage: false, catalog: CATALOG as never,
+    conn: { kind: "open" }, view: "settings", section: "models", addPage: false, memory: undefined, catalog: CATALOG as never,
     models: [installed("alpha:1b"), installed("beta:2b"), installed("gamma:3b")] as never, model: "alpha:1b",
     settings: { defaultModel: "alpha:1b" } as never, fitTable: undefined, pulls: {}, speeds: undefined, measures: undefined, measuring: {}, unavailable: {}, runtime: undefined,
     ...over,
@@ -108,6 +111,20 @@ async function openRemove(name: string) {
   return byTestId("models.remove.dialog");
 }
 const disabled = (el: FakeElement | null) => el?.hasAttribute("disabled") === true;
+
+it("only the resident model is marked and offers Unload, and a refusal stays visible", async () => {
+  await mount({ memory: { resident: { kind: "chat", model: "beta:2b" } } });
+  expect(rowOf("alpha:1b").textContent).not.toContain("In memory");
+  expect(rowOf("beta:2b").textContent).toContain("In memory");
+  calls.unload.mockResolvedValueOnce("Couldn't unload the model.");
+  const menu = await openMenu("beta:2b");
+  await fire(byTestId("models.row-menu.unload", menu), "onClick");
+  expect(calls.unload).toHaveBeenCalledWith("beta:2b");
+  expect(menu.textContent).toContain("Couldn't unload the model.");
+  act(() => store.setState({ memory: {} }));
+  expect(rowOf("beta:2b").textContent).not.toContain("In memory");
+  expect(byTestId("models.row-menu.unload", menu)).toBeNull();
+});
 
 it("a row's menu, as it opens, puts the focus on its first item", async () => {
   await mount();

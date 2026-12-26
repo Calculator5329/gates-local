@@ -1,5 +1,5 @@
 import { VRAM_SAFETY_MARGIN_BYTES, makerIn, type CatalogEntry, type MakerRule, type ModelInfo, type PullProgress, type SuggestedList } from "@gates-local/contracts";
-import { fileLabel, fileQuant, friendlyName, isModelFile, type Verdict } from "../lib/words/format.ts";
+import { fileQuant, pickerLabel, type Verdict } from "../lib/words/format.ts";
 import { chatModels, pendingDownload } from "../models/pick.ts";
 import { NA, type State } from "../lib/store/store.ts";
 
@@ -11,23 +11,7 @@ export const makerOf = (tag: string, makers: readonly MakerRule[] | undefined): 
 
 export const makerGroups = (makers: readonly MakerRule[] | undefined): readonly Maker[] => [...(makers ?? []).map(m => m.name), "Other"];
 
-export { fileQuant, isModelFile } from "../lib/words/format.ts";
-
-export function pickerLabel(tag: string, catalogLabel?: string): string {
-  if (isModelFile(tag)) return fileLabel(tag);
-  const hf = /^hf\.co\/([^/]+)\/([^:]+)/.exec(tag);
-  if (hf) {
-    const name = (hf[2] ?? "").replace(/[-_]GGUF$/i, "").replaceAll(/[-_]+/g, " ");
-    return `${name.charAt(0).toUpperCase()}${name.slice(1)} (${hf[1] ?? ""})`;
-  }
-  const milo = /^milo-(e\d+b)-(v\d+)(?::latest)?$/i.exec(tag);
-  if (milo) return `Milo ${milo[1]?.toUpperCase()} ${milo[2]?.toLowerCase()}`;
-  const oss = /^gpt-oss:(\d+)b/i.exec(tag);
-  if (oss) return `gpt-oss ${oss[1]}B`;
-  const raw = tag.replace(/:latest$/, "");
-  if (catalogLabel && catalogLabel !== tag && catalogLabel !== raw && /\s/.test(catalogLabel)) return catalogLabel;
-  return friendlyName(tag);
-}
+export { fileQuant, isModelFile, pickerLabel } from "../lib/words/format.ts";
 
 export function compactName(label: string): string | undefined {
   const m = /^(\S+)\s.*?\b(\d+(?:\.\d+)?[BM])\b/i.exec(label);

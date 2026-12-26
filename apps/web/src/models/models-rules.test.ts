@@ -3,6 +3,8 @@
 // server's (contracts fit-words.ts).
 import type { CatalogEntry, FitReport, FitVerdict } from "@gates-local/contracts";
 import { describe, expect, it } from "vitest";
+import { describeModel } from "../lib/words/format.ts";
+import { pickerLabels } from "../picker/picker-models.ts";
 import {
   FIT_DOT,
   type Row,
@@ -76,8 +78,16 @@ describe("names", () => {
     expect(labelOf(curated)).toBe("Qwen 3.5 9B");
   });
 
-  it("leaves the owner's path out of a cleaned hf.co name", () => {
-    expect(nameOf("hf.co/someone/qwen3.5-GGUF:9b", undefined).text).toBe("Qwen 3.5 GGUF 9B");
+  it("Models, the picker, Per model and fit use the same name including the maker", () => {
+    const tags = ["huihui_ai/gemma-4-abliterated:12b", "hf.co/someone/qwen3.5-GGUF:9b", "llama3.2:3b", "family/chat-7b-Q4_K_M.gguf"];
+    const catalog = tags.map(name => entry(name, "fits", { label: name, purpose: "Installed by you" }));
+    const labels = pickerLabels(tags, catalog);
+    expect(labels.get(tags[0]!)).toContain("huihui_ai/");
+    expect(labels.get(tags[1]!)).toContain("(someone)");
+    for (const tag of tags) {
+      expect(nameOf(tag, catalog).text).toBe(labels.get(tag));
+      expect(describeModel(tag, catalog).name).toBe(labels.get(tag));
+    }
   });
 
   it("collapses the hf.co owner and drops :latest", () => {

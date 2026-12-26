@@ -66,6 +66,20 @@ export function modelChoice(s: State): ModelDecision {
 export const residentChat = (s: Pick<State, "memory">): string | undefined =>
   s.memory?.resident?.kind === "chat" ? s.memory.resident.model : undefined;
 
+export function reconcileLoads(s: State, before: State["loads"], memory: MemoryState): Partial<State> {
+  const target = memory.handoff?.stage === "loading" ? memory.handoff.to : undefined;
+  const active = target?.kind === "chat" ? modelNameKey(target.model) : undefined;
+  const loads = { ...s.loads };
+  const loadSince = { ...s.loadSince };
+  for (const [name, load] of Object.entries(before)) {
+    // why: a loading notice received on the new connection is newer than the snapshot
+    if (load.state !== "loading" || loads[name] !== load || modelNameKey(name) === active) continue;
+    delete loads[name];
+    delete loadSince[name];
+  }
+  return { loads, loadSince };
+}
+
 export function newChatWant(s: State): string | undefined {
   if (s.newChatPicked || s.newChatResident === undefined) return s.chosen;
   const key = modelNameKey(s.newChatResident);

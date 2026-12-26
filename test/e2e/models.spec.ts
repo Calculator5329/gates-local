@@ -1,7 +1,26 @@
 // Journey: Models, one screen (the owner 2026-11-20: "do installed and download need to be
 // different screens? I think probably not"). What is installed is on top, the models to download
 // are under it, and a row stays where it is while it downloads and once it is installed.
-import { expect, modelRow, openModels, stack, test, waitReady } from "./fixtures.ts";
+import { FAKE_URL } from "./env.ts";
+import { expect, modelRow, openModels, sendMessage, stack, test, waitReady } from "./fixtures.ts";
+
+test("Unload frees the model that answered, keeping it installed", async ({ page, open }, info) => {
+  await open();
+  await waitReady(page);
+  await sendMessage(page, "What is a context window");
+  await expect(page.locator(".turn.a .md").last()).toContainText("You asked: What is a context window");
+  await expect(page.locator(".think.run")).toHaveCount(0, { timeout: 10_000 });
+  await openModels(page);
+  const row = modelRow(page, "qwen3.5:9b");
+  await expect(row).toContainText("In memory");
+  await row.getByTestId("models.row-menu.open").click();
+  await page.screenshot({ path: info.outputPath("resident-model.png") });
+  await row.getByTestId("models.row-menu.unload").click();
+  await expect(row).not.toContainText("In memory");
+  await expect(row).toHaveAttribute("data-dm", "qwen3.5:9b");
+  const state = await (await fetch(`${FAKE_URL}/__fake/state`)).json() as { loaded: { name: string }[] };
+  expect(state.loaded.map(m => m.name)).not.toContain("qwen3.5:9b");
+});
 
 // Guards the owner's ruling on Models: the default is set from the row menu, and a download installs in its row.
 test("set a default from the row menu, then download a model into the list", async ({ page, open }) => {

@@ -21,8 +21,8 @@ import {
   sortRows,
   splitTail,
 } from "./models-rules.ts";
-import { canChat, modelKey, notForChat, pickedModel } from "./pick.ts";
-import { pickerLabel, pickerLabels } from "../picker/picker-models.ts";
+import { canChat, modelKey, modelNameKey, notForChat, pickedModel } from "./pick.ts";
+import { pickerLabels } from "../picker/picker-models.ts";
 import { MakerMark } from "./MakerMark.tsx";
 import { MemoryMark, SlowLine } from "./MemoryMark.tsx";
 import { StaleList, Unlisted } from "./unlisted.tsx";
@@ -30,7 +30,7 @@ import { ModelSpeed } from "./model-speed.tsx";
 import { MeasureCells, MeasureFail, MeasureMeta, canMeasure, useMeasureItem } from "../measure/ModelMeasure.tsx";
 import { measureOf } from "../measure/measures.ts";
 import { DialogHead } from "../lib/ui/Panel.tsx";
-import { leaveSettings } from "../lib/session/index.ts";
+import { leaveSettings, unloadModel } from "../lib/session/index.ts";
 import { COMPUTER_ONLY, Fail, useAct, useOutside, walk } from "../lib/ui/settings-ui.tsx";
 import { NA, type State, useStore } from "../lib/store/store.ts";
 import { FitSkel, PHONE, SheetHead, closeTip, useMedia } from "../lib/ui/ui.tsx";
@@ -82,8 +82,7 @@ function useInstalledRows(): { rows: InstalledRow[]; def: string | undefined } {
     const report = chat ? rowOf({ fitTable, models, numCtx }, info.name) : undefined;
     const own = nameOf(info.name, catalog);
     // why: two models with one name carry the picker's tail, as in " · IQ2_XS"
-    const tail = named.get(info.name)?.slice(pickerLabel(info.name, catalog?.find((c) => c.name === info.name)?.label).length) ?? "";
-    const label = { ...own, text: own.text + tail };
+    const label = { ...own, text: named.get(info.name) ?? own.text };
     return { name: info.name, display: label.text, chat, verdict: report?.verdict, info, label, report };
   });
   return { rows: sortRows(rows, def), def };
@@ -211,6 +210,8 @@ function ModelsList() {
 
 function ModelRowView({ r, def, saved, onRemove }: { r: InstalledRow; def: string | undefined; saved: string | undefined; onRemove: (back: HTMLElement | null) => void }) {
   const isDef = r.name === def;
+  const resident = useStore((s) => s.memory?.resident);
+  const loaded = resident?.kind === "chat" && modelNameKey(resident.model) === modelNameKey(r.name);
   const measured = useStore((s) => measureOf(s, r.name) !== undefined);
   const measureShown = useStore(canMeasure);
   const why = r.chat ? undefined : notForChat(r.info);
@@ -236,6 +237,7 @@ function ModelRowView({ r, def, saved, onRemove }: { r: InstalledRow; def: strin
           <MakerMark tag={r.name} />
           <span className="mp-nmn">{r.label.text}</span>
           {chip}
+          {loaded ? <span className="mp-chip">In memory</span> : null}
           {measured ? null : <ModelSpeed tag={r.name} />}
         </div>
         {r.label.purpose ? <div className="mp-p">{r.label.purpose}</div> : null}
@@ -251,12 +253,12 @@ function ModelRowView({ r, def, saved, onRemove }: { r: InstalledRow; def: strin
       <span className="mp-sz">{sizeText(r.info.sizeBytes)}</span>
       <span className="mp-fitc" data-wait="">{fit}</span>
       {measureShown ? r.chat ? <MeasureCells name={r.name} label={r.label.text} /> : <span className="mp-meas" /> : null}
-      <RowMenu r={r} saved={saved} onRemove={onRemove} />
+      <RowMenu r={r} loaded={loaded} saved={saved} onRemove={onRemove} />
     </div>
   );
 }
 
-function RowMenu({ r, saved, onRemove }: { r: InstalledRow; saved: string | undefined; onRemove: (back: HTMLElement | null) => void }) {
+function RowMenu({ r, loaded, saved, onRemove }: { r: InstalledRow; loaded: boolean; saved: string | undefined; onRemove: (back: HTMLElement | null) => void }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const [err, run] = useAct();
@@ -327,6 +329,13 @@ function RowMenu({ r, saved, onRemove }: { r: InstalledRow; saved: string | unde
               {tail ? <span className="mp-t">{tail}</span> : null}
             </span>
           </button>
+          {loaded ? (
+            <button type="button" role="menuitem" className="mp-mi" data-testid="models.row-menu.unload"
+              onClick={() => { void run(unloadModel(r.name)).then((ok) => ok && close()); }}>
+              <Icon id="cpu" />
+              Unload
+            </button>
+          ) : null}
           {measureItem && canMeasureHere ? (
             <button
               type="button"

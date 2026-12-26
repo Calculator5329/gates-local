@@ -810,6 +810,33 @@ describe("the model button starts on the chat model in memory", () => {
   });
 });
 
+it("Unload asks for only the chosen model and reports when it stayed", async () => {
+  const free = vi.fn().mockResolvedValueOnce({ left: [] }).mockResolvedValueOnce({ left: [QWEN] });
+  const { session, hydrated } = await boot({ "memory.free": free });
+  await hydrated();
+  expect(await session.unloadModel(QWEN)).toBe("Couldn't unload the model.");
+  expect(free).toHaveBeenCalledWith({ free: [{ kind: "model", name: QWEN, bytes: 0 }] });
+  expect(await session.unloadModel(QWEN)).toBeNull();
+});
+
+it("a reconnect clears a missed ready notice but keeps a load still reported by the server", async () => {
+  const dropped = defer<void>();
+  let reads = 0;
+  const { store, push, hydrated } = await boot({
+    "memory.status": async () => reads++ === 0 ? {} : { handoff: { to: { kind: "chat", model: GEMMA }, stage: "loading" } },
+  }, [dropped.promise]);
+  await hydrated();
+  for (const model of [QWEN, GEMMA]) push("models.load", { model, numCtx: 16384, state: "loading" });
+  expect(store.getState().loadSince[QWEN]).toBeDefined();
+  dropped.resolve();
+  await vi.waitFor(() => expect(store.getState().memory?.handoff?.stage).toBe("loading"), { timeout: 3000 });
+  const { loads, loadSince } = store.getState();
+  expect(loads[QWEN]).toBeUndefined();
+  expect(loadSince[QWEN]).toBeUndefined();
+  expect(loads[GEMMA]?.state).toBe("loading");
+  expect(loadSince[GEMMA]).toBeDefined();
+});
+
 it("a reconnect while Ollama does not answer keeps the list shown before it", async () => {
   const stopped = { state: "stopped", owner: "none", baseUrl: "http://127.0.0.1:11434" };
   const dropped = defer<void>();

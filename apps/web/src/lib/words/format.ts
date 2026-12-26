@@ -143,9 +143,25 @@ export function friendlyName(tag: string): string {
   return [lead, ...before, sizeText, ...after].filter((s) => s !== "").join(" ");
 }
 
+export function pickerLabel(tag: string, catalogLabel?: string): string {
+  if (isModelFile(tag)) return fileLabel(tag);
+  const hf = /^hf\.co\/([^/]+)\/([^:]+)/.exec(tag);
+  if (hf) {
+    const name = (hf[2] ?? "").replace(/[-_]GGUF$/i, "").replaceAll(/[-_]+/g, " ");
+    return `${name.charAt(0).toUpperCase()}${name.slice(1)} (${hf[1] ?? ""})`;
+  }
+  const milo = /^milo-(e\d+b)-(v\d+)(?::latest)?$/i.exec(tag);
+  if (milo) return `Milo ${milo[1]?.toUpperCase()} ${milo[2]?.toLowerCase()}`;
+  const oss = /^gpt-oss:(\d+)b/i.exec(tag);
+  if (oss) return `gpt-oss ${oss[1]}B`;
+  const raw = tag.replace(/:latest$/, "");
+  if (catalogLabel && catalogLabel !== tag && catalogLabel !== raw) return catalogLabel;
+  return friendlyName(tag);
+}
+
 export function describeModel(tag: string, catalog: readonly CatalogEntry[] | undefined): { name: string; purpose: string } {
   const c = catalog?.find((e) => e.name === tag);
-  return { name: c?.label ?? friendlyName(tag), purpose: c?.purpose ?? "" };
+  return { name: pickerLabel(tag, c?.label), purpose: c?.purpose ?? "" };
 }
 
 export function modelFacts(m: ModelInfo | undefined): { quant: string; disk: string } {

@@ -25,7 +25,8 @@ import { createChat } from "../../composer/chat.ts";
 import { KEEP_EVERY_MS, keepHeldFiles, setFileCalls } from "../../composer/file-holds.ts";
 import { createServerState } from "./server-state.ts";
 import { createSettings } from "../../settings/settings.ts";
-import { CATALOG, RUNTIME, answered, chooseModel, createModels, decided, memoryChanged, modelChoice, newChatModel, reconcilePulls, residentChat, settlePulls } from "../../models/models.ts";
+import { CATALOG, RUNTIME, answered, chooseModel, createModels, decided, memoryChanged, modelChoice, newChatModel, reconcileLoads, reconcilePulls, residentChat, settlePulls } from "../../models/models.ts";
+import { modelNameKey } from "../../models/pick.ts";
 import { createThreads, withMessage } from "../../thread/threads.ts";
 import { applyAccent, applyTheme, dataFolder, serverUrl, webServerUrl } from "./platform.ts";
 import { createSettingsReads } from "../../settings/settings-reads.ts";
@@ -234,6 +235,7 @@ async function hydrateWith(
   const listModels = batched(rowOf(methodSync("models.list")));
   const suggestedRead = batched(SUGGESTED);
   const memoryRead = batched(MEMORY);
+  const previousLoads = getState().loads;
   const heldModels = getState().models;
   const [status, listed, threads, snapshot, pendingPulls, suggested, memory, replies] = await Promise.all([
     call("runtime.status", {}, { onResult: (_, sync) => statusRead.arrived(sync) }),
@@ -255,7 +257,7 @@ async function hydrateWith(
   if (served && getState().view === "firstrun") rememberFirstRunDone();
   applyServerEvent((s) => {
     const withSettings = settings === NA || settings === undefined ? { settings } : settingsPatch(s, settings, true);
-    const held = memory === NA || memory === undefined || !memoryRead.lands() ? {} : { memory, ...(s.threadId === null && !s.newChatPicked ? { newChatResident: residentChat({ memory }) } : {}) };
+    const held = memory === NA || memory === undefined || !memoryRead.lands() ? {} : { memory, ...reconcileLoads(s, previousLoads, memory), ...(s.threadId === null && !s.newChatPicked ? { newChatResident: residentChat({ memory }) } : {}) };
     const pulls = pendingPulls === NA ? reconcilePulls(s.pulls, pendingPulls) : s.pulls;
     const next: State = { ...s, suggested: suggestedRead.lands() || suggested === NA ? suggested ?? s.suggested : s.suggested, runtime: runtime ?? s.runtime, models: models ?? s.models, modelsFailed: models === undefined && s.modelsFailed, pulls: settlePulls(pulls, models ?? s.models), ...withSettings, ...held };
     return { ...next, ...decided(modelChoice(next)), ...(served && s.view === "firstrun" ? { view: "new" as const } : {}) };
@@ -374,6 +376,12 @@ export async function retryImage(threadId: string, prompt: string, retryOf: stri
   if (!result.ok) return result.message;
   applyServerEvent(() => { imageSaved(threadId); });
   return result.value;
+}
+
+export async function unloadModel(name: string): Promise<ActionResult> {
+  const result = await act("memory.free", { free: [{ kind: "model", name, bytes: 0 }] }, "unload the model");
+  if (!result.ok) return result.message;
+  return result.value.left.some(m => modelNameKey(m) === modelNameKey(name)) ? null : "Couldn't unload the model.";
 }
 
 export async function freeMemory(free: readonly OtherHolder[]): Promise<ActionResult> {

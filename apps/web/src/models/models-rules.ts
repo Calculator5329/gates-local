@@ -1,5 +1,5 @@
 import type { CatalogEntry, FitVerdict } from "@gates-local/contracts";
-import { friendlyName } from "../lib/words/format.ts";
+import { pickerLabel } from "../lib/words/format.ts";
 
 export const FIT_DOT: Record<FitVerdict, string> = { fits: "ok", spills: "warn", refuse: "off" };
 
@@ -21,9 +21,8 @@ export interface ModelName {
 
 export function nameOf(tag: string, catalog: readonly CatalogEntry[] | undefined): ModelName {
   const c = catalog?.find((e) => e.name === tag);
-  if (c !== undefined && c.purpose !== OWN_MODEL_PURPOSE) return { text: c.label, purpose: c.purpose };
-  const short = shortTag(tag);
-  return { text: friendlyName(short.slice(short.lastIndexOf("/") + 1)), purpose: "", id: tag };
+  const text = pickerLabel(tag, c?.label);
+  return c !== undefined && c.purpose !== OWN_MODEL_PURPOSE ? { text, purpose: c.purpose } : { text, purpose: "", id: tag };
 }
 
 export const labelOf = (c: CatalogEntry): string => nameOf(c.name, [c]).text;
