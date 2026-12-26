@@ -25,6 +25,13 @@ import { type Repos, commit, fakePnpm, git, head, makeRepos, publish, removeRepo
 import { readTransaction } from "@gates-local/update/transaction";
 import { type CheckoutStartActs, type CheckoutStartEnd, startCheckout } from "../apps/desktop/src/checkout-start.ts";
 
+// Every cut-off here is a throw, never a lost power supply, so the updater's own files need not
+// reach the disk before it goes on: that wait was a third of this file's time.
+vi.mock("node:fs", async (original) => {
+  const unflushed = { ...await original<typeof import("node:fs")>(), fsyncSync: () => undefined };
+  return { ...unflushed, default: unflushed };
+});
+
 const STEPS = ["install", "build-web", "build-desktop"] as const;
 type Built = (typeof STEPS)[number];
 type Command = "merge" | "reset" | Built;

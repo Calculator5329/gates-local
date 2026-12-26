@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Pnpm } from "./apply.ts";
@@ -14,17 +14,20 @@ export interface Repos {
   readonly data: string;
 }
 
+// why: no test here cuts the power, so git neither waits for the disk nor tidies up after itself.
+const GIT_CONFIG = "[core]\n\tfsync = none\n[maintenance]\n\tauto = false\n[init]\n\ttemplateDir =\n";
+
 /**
  * The environment every git in these tests sees, the updater's included (the
  * caller stubs process.env with it): no global or system config, so a
  * developer's hooks, signing or aliases never run against the test repos.
  */
 export function testEnv(base: string): Record<string, string> {
-  const empty = path.join(base, "gitconfig");
-  writeFileSync(empty, "");
+  const config = path.join(base, "gitconfig");
+  writeFileSync(config, GIT_CONFIG);
   return {
     [TEST_ROOT_ENV]: base,
-    GIT_CONFIG_GLOBAL: empty,
+    GIT_CONFIG_GLOBAL: config,
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CEILING_DIRECTORIES: base,
     GIT_AUTHOR_NAME: "Test",
@@ -42,14 +45,13 @@ export function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...testEnv(current) }, stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
-/** A fresh root with origin, seed and clone; set process.env from testEnv(base) before running the updater. */
-export function makeRepos(): Repos {
-  const base = realpathSync(mkdtempSync(path.join(tmpdir(), "gl-update-")));
+const reposIn = (base: string): Repos => ({ base, origin: path.join(base, "origin.git"), seed: path.join(base, "seed"), clone: path.join(base, "clone"), data: path.join(base, "data") });
+const freshRoot = (prefix: string) => realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
+
+function buildRepos(): string {
+  const base = freshRoot("gl-made-");
   current = base;
-  const origin = path.join(base, "origin.git");
-  const seed = path.join(base, "seed");
-  const clone = path.join(base, "clone");
-  const data = path.join(base, "data");
+  const { origin, seed, clone, data } = reposIn(base);
   mkdirSync(data);
   git(base, "init", "--quiet", "--bare", "--initial-branch=main", origin);
   git(base, "clone", "--quiet", origin, seed);
@@ -59,7 +61,20 @@ export function makeRepos(): Repos {
   git(seed, "commit", "--quiet", "-m", "First commit");
   git(seed, "push", "--quiet", "origin", "HEAD:main");
   git(base, "clone", "--quiet", origin, clone);
-  return { base, origin, seed, clone, data };
+  return base;
+}
+
+let made: string | undefined;
+
+/** A fresh root with origin, seed and clone; set process.env from testEnv(base) before running the updater. */
+export function makeRepos(): Repos {
+  // why: ten git commands build the same three repositories every time, so each test copies one set.
+  made ??= buildRepos();
+  const r = reposIn(freshRoot("gl-update-"));
+  current = r.base;
+  cpSync(made, r.base, { recursive: true });
+  for (const repo of [r.seed, r.clone]) git(repo, "remote", "set-url", "origin", r.origin);
+  return r;
 }
 
 /** Removes the root makeRepos made; only a folder this module made. */

@@ -1,15 +1,17 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import { checkTag, readBlockingPlaywright, runReleaseCheck, runReleaseCommand, unitTotals, type ReleaseReport, cleanEnvironment, missingHostTools } from "../scripts/release.ts";
 import { groupAlive, processAlive } from "@gates-local/update/process-state";
 
 const scratch: string[] = [];
 const processCleanups: Array<() => void> = [];
 const originalPath = process.env["PATH"];
+// Each start of release-tag.ts reads the same files; Node keeps their compiled code. The check's own steps never see this.
+process.env["NODE_COMPILE_CACHE"] = path.join(tmpdir(), "release-compiled");
 afterEach(() => {
   for (const cleanup of processCleanups.splice(0)) cleanup();
   if (originalPath === undefined) delete process.env["PATH"]; else process.env["PATH"] = originalPath;
@@ -24,14 +26,36 @@ async function within<T>(work: Promise<T>, what: string): Promise<T> {
     })]);
   } finally { clearTimeout(deadline); }
 }
-function fixture(unitCommand = "node --test unit.cjs") {
+
+interface Folders { dir: string; remote: string; cwd: string; toolchain: string; git(...args: string[]): string }
+function foldersIn(dir: string): Folders {
+  const cwd = path.join(dir, "source");
+  return { dir, cwd, remote: path.join(dir, "remote.git"), toolchain: path.join(dir, "toolchain"),
+    git: (...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim() };
+}
+
+/** Each fixture is built by its git and pnpm commands once; every test that asks for it gets a copy of its own. */
+const built = new Map<string, string>();
+afterAll(() => { for (const dir of built.values()) rmSync(dir, { recursive: true, force: true }); });
+function copyOf(key: string, build: (f: Folders) => void): Folders {
+  let from = built.get(key);
+  if (from === undefined) {
+    from = mkdtempSync(path.join(homedir(), ".cache", "release-test-built-"));
+    build(foldersIn(from));
+    built.set(key, from);
+  }
   const dir = mkdtempSync(path.join(homedir(), ".cache", "release-test-"));
   scratch.push(dir);
-  const remote = path.join(dir, "remote.git");
-  const cwd = path.join(dir, "source");
+  cpSync(from, dir, { recursive: true });
+  const f = foldersIn(dir);
+  f.git("remote", "set-url", "origin", f.remote);
+  process.env["PATH"] = f.toolchain + path.delimiter + (originalPath ?? "");
+  return f;
+}
+
+function buildSource({ remote, cwd, toolchain, git }: Folders, unitCommand: string) {
   // Outside the checkout, so the real clean environment still resolves it
   // through PATH. Every fixture uses this local package-manager protocol.
-  const toolchain = path.join(dir, "toolchain");
   mkdirSync(toolchain);
   writeFileSync(path.join(toolchain, "pnpm"), [
     '#!/usr/bin/env node',
@@ -40,20 +64,30 @@ function fixture(unitCommand = "node --test unit.cjs") {
     '  require(require("node:path").join(process.cwd(), "desktop-build.cjs"));',
     `} else require(${JSON.stringify(new URL("./fixtures/release-pnpm.cjs", import.meta.url).pathname)});`,
   ].join("\n"), { mode: 0o755 });
-  process.env["PATH"] = toolchain + path.delimiter + (process.env["PATH"] ?? "");
-  const git = (...args: string[]) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-  execFileSync("git", ["init", "--bare", "--initial-branch=main", remote], { stdio: "ignore" });
-  execFileSync("git", ["init", "--initial-branch=main", cwd], { stdio: "ignore" });
+  execFileSync("git", ["init", "--bare", "--template=", "--initial-branch=main", remote], { stdio: "ignore" });
+  execFileSync("git", ["init", "--template=", "--initial-branch=main", cwd], { stdio: "ignore" });
   git("config", "user.name", "Release test");
   git("config", "user.email", "release@example.com");
+  // No test cuts the power, so these two repositories neither wait for the disk nor tidy up after themselves.
+  for (const repo of [remote, path.join(cwd, ".git")]) {
+    execFileSync("git", ["--git-dir", repo, "config", "core.fsync", "none"]);
+    execFileSync("git", ["--git-dir", repo, "config", "maintenance.auto", "false"]);
+  }
   writeFileSync(path.join(cwd, "package.json"), JSON.stringify({ name: "release-fixture", private: true, packageManager: "pnpm@11.10.0", scripts: { "verify:no-models": unitCommand, build: 'node -e "process.exit(0)"' } }));
   writeFileSync(path.join(cwd, "unit.cjs"), 'require("node:test")("planted unit test", () => require("node:assert/strict").fail("intentional unit failure"));');
   writeFileSync(path.join(cwd, "desktop-build.cjs"), 'require("node:fs").writeFileSync("desktop-built", "built");');
-  execFileSync("pnpm", ["install", "--lockfile-only"], { cwd, stdio: "ignore" });
+  lock(cwd, toolchain);
   git("add", "package.json", "pnpm-lock.yaml", "unit.cjs", "desktop-build.cjs");
   git("commit", "-m", "fixture");
   git("remote", "add", "origin", remote);
   git("push", "-u", "origin", "main");
+}
+const lock = (cwd: string, toolchain: string) => execFileSync(path.join(toolchain, "pnpm"), ["install", "--lockfile-only"], { cwd, stdio: "ignore" });
+
+function fixture(unitCommand = "node --test unit.cjs") {
+  return withReport(copyOf(unitCommand, (f) => buildSource(f, unitCommand)));
+}
+function withReport({ dir, cwd, remote, git }: Folders) {
   const sha = git("rev-parse", "HEAD");
   const report: ReleaseReport = {
     schemaVersion: 1, commit: sha, remote, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), durationMs: 100,
@@ -297,7 +331,10 @@ test("the browser report lists only the failures that count, not a control that 
 });
 
 function protocolFixture(extraCli: readonly string[] = []) {
-  const f = fixture();
+  return withReport(copyOf(JSON.stringify(extraCli), (f) => buildProtocol(f, extraCli)));
+}
+function buildProtocol(f: Folders, extraCli: readonly string[]) {
+  buildSource(f, "node --test unit.cjs");
   // A local CLI protocol double exercises orchestration without starting a browser.
   const tool = path.join(f.cwd, "tools");
   mkdirSync(tool);
@@ -322,12 +359,10 @@ function protocolFixture(extraCli: readonly string[] = []) {
     `fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE, JSON.stringify({ stats: { expected: failed ? 0 : picked, unexpected: failed ? 1 : 0, flaky: 0, skipped: 0 }, suites: [{ title: "fixture", file: "fixture.spec.ts", specs: [{ title: name, tests: [{ projectName: name, annotations: [{ type: "measured", description: "paint 200 ms" }, { type: "budget", description: "paint <120 ms" }], results: [{ status, duration: 1000, errors: failed ? [{ message: "paint exceeded budget" }] : [] }] }] }] }] }));`,
     'process.exitCode = failed ? 1 : 0;',
   ].join("\n"), { mode: 0o755 });
-  execFileSync("pnpm", ["install", "--lockfile-only"], { cwd: f.cwd, stdio: "ignore" });
+  lock(f.cwd, f.toolchain);
   f.git("add", "unit.cjs", "package.json", "pnpm-lock.yaml", "tools");
   f.git("commit", "-m", "passing protocol fixture");
   f.git("push", "origin", "main");
-  const sha = f.git("rev-parse", "HEAD");
-  return { ...f, sha };
 }
 
 function suppliedBrowserFixture() {
@@ -398,7 +433,8 @@ test("desktop build is blocking and completes before browser tests", async () =>
 }, 30_000);
 
 test.each([
-  ["crash", 'process.kill(process.pid,"SIGABRT");', {completed:false,exitCode:null,signal:"SIGABRT"}],
+  // A limit of one byte is how Linux is told to keep no crash dump: writing Node's takes the machine seconds.
+  ["crash", 'require("node:child_process").spawnSync("prlimit",["--core=1","--pid",String(process.pid)]); process.kill(process.pid,"SIGABRT");', {completed:false,exitCode:null,signal:"SIGABRT"}],
   ["ordinary failure", 'process.exit(1);', {completed:true,exitCode:1}],
   ["stale report", 'fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE,JSON.stringify({stats:{expected:1,unexpected:0,flaky:0,skipped:0},startTime:"2000-01-01",suites:[{specs:[{tests:[{projectName:"e2e",results:[{status:"passed"}]}]}]}]})); process.exit(0);', {completed:true,exitCode:0}],
   ["zero totals", 'fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE,JSON.stringify({stats:{expected:0,unexpected:0,flaky:0,skipped:0},suites:[{specs:[{tests:[{projectName:"timing",results:[{status:"passed"}]}]}]}]})); process.exit(0);', {completed:true,exitCode:0}],

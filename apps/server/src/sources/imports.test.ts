@@ -16,13 +16,19 @@ import { createUpdateAdmission } from "@gates-local/update/admission";
 
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+/** A database a test makes itself: nothing reads it after a power cut, so SQLite does not wait for the disk. */
+function newDatabase(file: string): DatabaseSync {
+  const db = new DatabaseSync(file);
+  db.exec("PRAGMA synchronous = OFF");
+  return db;
+}
 function setup(id = "chinook") {
   const root = mkdtempSync(path.join(tmpdir(), "library-import-"));
   roots.push(root);
   const dataDir = path.join(root, "app");
   const sources = createSources({ dataDir });
   const fixture = path.join(root, "fixture.db");
-  const db = new DatabaseSync(fixture);
+  const db = newDatabase(fixture);
   db.exec("CREATE TABLE albums (title TEXT); INSERT INTO albums VALUES ('First');");
   db.close();
   const bytes = readFileSync(fixture);
@@ -40,7 +46,7 @@ async function finished(imports: ReturnType<typeof createLibraryImports>, id: st
   await vi.waitFor(() => expect(imports.snapshot().jobs.find(j => j.id === id)?.state).toMatch(/^(ready|error|cancelled)$/), { timeout: 8000, interval: 10 });
   return imports.snapshot().jobs.find(j => j.id === id)!;
 }
-function git(cwd: string, ...args: string[]) { return execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: path.join(cwd, "no-global"), GIT_CONFIG_NOSYSTEM: "1" } }); }
+function git(cwd: string, ...args: string[]) { return execFileSync("git", ["-c", "core.fsync=none", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: path.join(cwd, "no-global"), GIT_CONFIG_NOSYSTEM: "1" } }); }
 function bareRepo(root: string, huge = false) {
   const seed = path.join(root, "seed");
   mkdirSync(seed);
@@ -307,7 +313,7 @@ describe("review round 2 durable lifecycle", () => {
 // AUTOINCREMENT makes sqlite_sequence; FTS5 and R-tree each keep their rows in shadow tables beside their virtual table.
 function shop(root: string) {
   const file = path.join(root, "shop.db");
-  const db = new DatabaseSync(file);
+  const db = newDatabase(file);
   db.exec(`CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT); INSERT INTO notes (body) VALUES ('a'), ('b');
     CREATE TABLE tags (name TEXT); INSERT INTO tags VALUES ('x');
     CREATE VIRTUAL TABLE docs USING fts5(body); INSERT INTO docs VALUES ('hello');
@@ -331,7 +337,7 @@ describe("a database's tables", () => {
   it("past 500 tables lists the first 500 and carries how many there are", async () => {
     const s = setup();
     const file = path.join(s.root, "wide.db");
-    const db = new DatabaseSync(file);
+    const db = newDatabase(file);
     // One transaction: 501 separate commits are 501 waits on the disk, which a busy machine turned into a timeout.
     db.exec(`BEGIN;${Array.from({ length: 501 }, (_, i) => `CREATE TABLE t${String(i).padStart(3, "0")} (a);`).join("")}COMMIT;`);
     db.close();
@@ -351,7 +357,7 @@ describe("sample downloads", () => {
   it("a downloaded sample keeps the size its catalog row showed, after adding and after a refresh, though its snapshot is smaller", async () => {
     const s = setup();
     const roomy = path.join(s.root, "roomy.db");
-    const db = new DatabaseSync(roomy);
+    const db = newDatabase(roomy);
     db.exec("CREATE TABLE albums (title TEXT); INSERT INTO albums VALUES ('First'); CREATE TABLE junk (b BLOB);");
     for (let i = 0; i < 50; i++) db.prepare("INSERT INTO junk VALUES (?)").run(new Uint8Array(4096));
     db.exec("DELETE FROM junk;");

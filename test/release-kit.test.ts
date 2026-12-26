@@ -1,7 +1,7 @@
 import { spawnSync, execFileSync } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, test } from "vitest";
@@ -163,7 +163,8 @@ test("verify reports the platform held by a one-platform list", () => {
   expect(run(f.dir, ["verify", f.release, "--public-key", publicKey])).toMatchObject({ status: 0, output: expect.stringContaining("platforms: linux") });
 });
 function run(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}) {
-  const result = spawnSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8", env: { ...process.env, ...env } });
+  // why: every run reads the same files; Node keeps their compiled code between runs
+  const result = spawnSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8", env: { ...process.env, NODE_COMPILE_CACHE: path.join(tmpdir(), "release-kit-compiled"), ...env } });
   if (result.error) throw result.error;
   return { status: result.status, output: result.stdout + result.stderr };
 }

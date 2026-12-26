@@ -5,7 +5,7 @@ import { isValidElement } from "react";
 import { vi } from "vitest";
 import type { Message, Params, Payload, Reply, ReplyListed, ResultOf, Settings, SettingsPatch, SyncDomain, SyncMetadata } from "@gates-local/contracts";
 import { type Numbering, numberServer } from "./numbered-server.ts";
-import { decodeResult } from "@gates-local/contracts";
+import * as contracts from "@gates-local/contracts";
 import { methodSamples } from "@gates-local/contracts/testing";
 import { FakeServer, FakeSocket, installBrowser } from "./harness.ts";
 
@@ -93,7 +93,7 @@ export class OrderingServer extends FakeServer {
       const overrides = { ...this.settings.modelSettings };
       if (patch === null) delete overrides[model];
       else overrides[model] = Object.fromEntries(Object.entries({ ...overrides[model], ...patch }).filter(([, value]) => value !== null));
-      const decoded = decodeResult("settings.model.update", { ...this.settings, modelSettings: overrides });
+      const decoded = contracts.decodeResult("settings.model.update", { ...this.settings, modelSettings: overrides });
       if (!decoded.ok) throw decoded.error;
       const next = decoded.value;
       if (JSON.stringify(next) !== JSON.stringify(this.settings)) this.settingsRevision++;
@@ -266,6 +266,8 @@ export class OrderingWorld {
     installBrowser();
     const world = new OrderingWorld();
     if (serves.length > 0) world.numbering = numberServer(world.server, { serves });
+    // why: the wire's schemas hold no state, and reading them again was most of what a new window cost
+    vi.doMock("@gates-local/contracts", () => contracts);
     vi.stubGlobal("WebSocket", class extends FakeSocket { constructor(url: string) { super(url, world.server); } });
     for (const label of twoWindows ? ["A", "B"] : ["A"]) {
       vi.resetModules();
@@ -315,6 +317,7 @@ export class OrderingWorld {
     for (const socket of this.server.sockets) socket.close();
     await drain();
     vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals();
+    vi.doUnmock("@gates-local/contracts");
     vi.doUnmock("../src/lib/session/index.ts");
   }
 }

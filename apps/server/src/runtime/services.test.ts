@@ -9,6 +9,7 @@ import { sendStarted } from "../chat/send-started.ts";
 import { json, startFakeServer, type FakeServer, type Route } from "../fit/fake-http.ts";
 import type { ImageModule } from "../image/module.ts";
 import { openThreadStore } from "../threads/store.ts";
+import { noDiskWait } from "../../test/no-disk-wait.ts";
 import { httpGet } from "./http.ts";
 import { appModelsDir, installedBinary, ownedLlamaFile } from "@gates-local/runtime-files/paths";
 import { writeGguf } from "./gguf-fixture.ts";
@@ -391,7 +392,7 @@ async function rig(routes: Record<string, Route>, options: RigOptions = {}) {
   if (options.image) s.bindEngine(options.image);
   expect(s.runtime.mode()).toBe("system");
   expect((await s.runtime.ensure()).state).toBe("ready");
-  const store = openThreadStore(path.join(work, "threads.sqlite"));
+  const store = noDiskWait(() => openThreadStore(path.join(work, "threads.sqlite")));
   const events: { turnId: string; type: string; code?: string; message?: string; text?: string; neededBy?: string; partial?: { id: string; content: string; thinking?: string } }[] = [];
   const app = createApp({
     store,

@@ -9,7 +9,7 @@ import { type AddressInfo, createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { type SocketLike, createClient } from "@gates-local/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -41,8 +41,9 @@ interface Launched {
 
 function launch(env: Record<string, string>, dataDir: string): Launched {
   const child = spawn(process.execPath, [ENTRY, "--port", "0", "--data-dir", dataDir], {
+    // why: every start reads the same few hundred files; Node keeps their compiled code between starts
     // never the machine's own ComfyUI (8188) or comfyui.service: a port nothing listens on
-    env: { PATH: process.env["PATH"] ?? "", HOME: os.homedir(), TMPDIR: process.env["TMPDIR"], TMP: process.env["TMP"], TEMP: process.env["TEMP"], GATES_LOCAL_COMFY_URL: "http://127.0.0.1:1", ...env },
+    env: { PATH: process.env["PATH"] ?? "", HOME: os.homedir(), TMPDIR: process.env["TMPDIR"], TMP: process.env["TMP"], TEMP: process.env["TEMP"], NODE_COMPILE_CACHE: path.join(os.tmpdir(), "server-compiled"), GATES_LOCAL_COMFY_URL: "http://127.0.0.1:1", ...env },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
@@ -458,7 +459,10 @@ describe("updates in the running server", () => {
 
   it("in the desktop app, checks for updates on its own when the automatic switch was never set", async () => {
     const tmp = cacheTmp();
-    const s = launch({ ...updateEnv(tmp, `http://127.0.0.1:${await freePort()}`), GATES_LOCAL_DESKTOP: "1" }, path.join(tmp, "data"));
+    // The check waits 15 s after a start (src/update/automatic.test.ts holds it to that); this one waits 0.1 s.
+    const soon = path.join(tmp, "soon.mjs");
+    writeFileSync(soon, "const wait = globalThis.setTimeout; globalThis.setTimeout = (run, ms, ...rest) => wait(run, ms === 15_000 ? 100 : ms, ...rest);");
+    const s = launch({ ...updateEnv(tmp, `http://127.0.0.1:${await freePort()}`), GATES_LOCAL_DESKTOP: "1", NODE_OPTIONS: `--import=${pathToFileURL(soon).href}` }, path.join(tmp, "data"));
     const line = await until("the automatic check", () => s.stderr.find((l) => l.includes("update check failed")), 30_000);
     expect(line).toContain("outside the test root");
   }, 45_000);

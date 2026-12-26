@@ -13,6 +13,7 @@ import { listLoaded } from "../runtime/models.ts";
 import { DEFAULT_CHOICE, imageToolChoice, NO_GPU, PRESETS, resolveChoice, SLOW } from "./presets.ts";
 import { cellsFor } from "./styles.ts";
 import { comfyInfo, KLEIN_COMPACT_FILES, KLEIN_FILES, MOSS_FILES, SDXL_FILES, ZIMAGE_FILES } from "../../test/comfy/info.ts";
+import { noDiskWait } from "../../test/no-disk-wait.ts";
 import { createGpuLease } from "../gpu/lease.ts";
 import { openThreadStore } from "../threads/store.ts";
 import { startWsServer } from "../ws/server.ts";
@@ -118,7 +119,7 @@ async function fixture(options: Partial<ImageDeps> & OwnerOptions = {}, realOlla
   const ollamaPosts: unknown[] = [];
   let fakeFetch!: typeof fetch;
   let socket: EventTarget | undefined;
-  const store = openThreadStore(path.join(dataDir, "threads.sqlite"));
+  const store = noDiskWait(() => openThreadStore(path.join(dataDir, "threads.sqlite")));
   instances.push({ close: async () => store.close() });
   const { onModelUnloaded, replying, waitMs = 50, pollMs = 5, holdsOne, ...imageOptions } = options;
   // The settle after something left reads the same GPU the fit does (services.ts: one nvidia-smi).
@@ -2574,7 +2575,7 @@ async function externalEngine() {
   const dataDir = await mkdtemp(path.join(tmpdir(), "gates-image-"));
   dirs.push(dataDir);
   const lease = createGpuLease();
-  const store = openThreadStore(path.join(dataDir, "threads.sqlite"));
+  const store = noDiskWait(() => openThreadStore(path.join(dataDir, "threads.sqlite")));
   instances.push({ close: async () => store.close() });
   const events: ImageEvent[] = [];
   const order: string[] = [];

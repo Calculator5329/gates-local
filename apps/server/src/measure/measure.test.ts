@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as S from "effect/Schema";
@@ -20,8 +20,17 @@ import type { ChatRequest, FolderRuntime } from "../runtime/engine.ts";
 import { useFolderRuntime } from "../runtime/route.ts";
 import { MEASURE_VERSION, type FitReport, type MeasureChat, type MeasureRun, type MeasureTurn, type ModelInfo, type ModelMeasure } from "@gates-local/contracts";
 import type { Push } from "../app/push.ts";
+import { noDiskWait } from "../../test/no-disk-wait.ts";
 
-const dir = () => mkdtempSync(path.join(tmpdir(), "measure-"));
+const empty = () => mkdtempSync(path.join(tmpdir(), "measure-"));
+/** Measure's fixtures made once. Each case gets a copy of its own, which `ensureFixtures` finds whole. */
+let made: string | undefined;
+const dir = () => {
+  made ??= noDiskWait(() => { const first = empty(); ensureFixtures(first); return first; });
+  const own = empty();
+  cpSync(made, own, { recursive: true });
+  return own;
+};
 
 type Answer = { content?: string; thinking?: string; calls?: unknown[]; evalCount?: number; evalNs?: number; doneReason?: string };
 type Body = { messages: { role: string; content: string }[]; options: Record<string, number>; think?: boolean; tools?: unknown[] };
@@ -147,7 +156,7 @@ const play = (c: MeasureCase | undefined, round: number): Answer => ({ ...refere
 
 describe("Measure's fixtures", () => {
   it("hold the facts the checks ask about", async () => {
-    const [notes, shop] = ensureFixtures(dir());
+    const [notes, shop] = ensureFixtures(empty());
     const read = (name: string) => readFileSync(path.join(notes!.path, name), "utf8");
     expect(read("to-do.md")).toMatch(/1\. Renew the boat insurance/);
     expect(readdirSync(notes!.path).filter((f) => statSync(path.join(notes!.path, f)).isFile())).toHaveLength(6);

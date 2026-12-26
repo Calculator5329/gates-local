@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GpuStatus, ImageChoice, ImageDownload, ImageEvent, ImagePresets } from "@gates-local/contracts";
 import { comfyInfo, KLEIN_COMPACT_FILES, KLEIN_FILES, MOSS_FILES, SDXL_FILES, ZIMAGE_FILES, type FakeFiles } from "../../test/comfy/info.ts";
+import { noDiskWait } from "../../test/no-disk-wait.ts";
 import { readGpu } from "../fit/gpu.ts";
 import type { NvidiaSmiRunner } from "../fit/types.ts";
 import { createGpuLease } from "../gpu/lease.ts";
@@ -39,7 +40,7 @@ const tempDir = async (prefix: string) => {
   return dir;
 };
 const openStore = (dataDir: string) => {
-  const store = openThreadStore(path.join(dataDir, "threads.sqlite"));
+  const store = noDiskWait(() => openThreadStore(path.join(dataDir, "threads.sqlite")));
   instances.push({ close: async () => store.close() });
   return store;
 };

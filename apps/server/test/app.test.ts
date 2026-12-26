@@ -24,6 +24,7 @@ import { OMITTED_IMAGE } from "../src/chat/window.ts";
 import { createGpuLease, type GpuLease } from "../src/gpu/lease.ts";
 import { createImageModule, type ImageModule } from "../src/image/module.ts";
 import { comfyInfo, ZIMAGE_FILES } from "./comfy/info.ts";
+import { noDiskWait } from "./no-disk-wait.ts";
 import { json, startFakeServer, type FakeServer } from "../src/fit/fake-http.ts";
 import { createModelCatalog, listLoaded } from "../src/runtime/models.ts";
 import { useChatList } from "../src/runtime/chat-list.ts";
@@ -202,7 +203,8 @@ async function rig(opts: { ollamaUp?: boolean; image?: (lease: GpuLease, store: 
   cleanups.push(() => ollama.close());
 
   const dir = cacheTmp();
-  const store = openThreadStore(opts.dbPath ?? path.join(dir, "threads.sqlite"));
+  // why: a given file is one a killed writer left, and it is opened as the app opens it.
+  const store = opts.dbPath === undefined ? noDiskWait(() => openThreadStore(path.join(dir, "threads.sqlite"))) : openThreadStore(opts.dbPath);
   cleanups.push(() => store.close());
   // Both ports are ours: the fake (or a dead port) as external, a free port
   // for the app-owned slot, so classify never probes 11434 or 11435.

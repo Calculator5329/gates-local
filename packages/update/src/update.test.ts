@@ -15,6 +15,13 @@ import { createRunner, endTree, groupExists, realRunner, type Runner } from "./r
 import { type Repos, commit, fakePnpm, git, head, makeRepos, publish, removeRepos, testEnv } from "./testing.ts";
 import { TRANSACTION_FILE, readTransaction } from "./transaction.ts";
 
+// Every cut-off here is a throw, never a lost power supply, so the updater's own files need not
+// reach the disk before it goes on: that wait was a third of this file's time.
+vi.mock("node:fs", async (original) => {
+  const unflushed = { ...await original<typeof import("node:fs")>(), fsyncSync: () => undefined };
+  return { ...unflushed, default: unflushed };
+});
+
 let r: Repos;
 const survivors = new Set<number>();
 

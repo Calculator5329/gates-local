@@ -10,6 +10,7 @@ import type { TurnSaid } from "../src/app/turn.ts";
 import type { ReplyRecord } from "../src/chat/times.ts";
 import type { Rules } from "../src/chat/reply.ts";
 import { openThreadStore } from "../src/threads/store.ts";
+import { noDiskWait } from "./no-disk-wait.ts";
 
 export const MODEL = "qwen3.5:9b";
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -49,7 +50,7 @@ export function rig(hooks: RigHooks = {}) {
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(path.join(root, "queue-send-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  const db = openThreadStore(path.join(dir, "threads.sqlite"));
+  const db = noDiskWait(() => openThreadStore(path.join(dir, "threads.sqlite")));
   const thread = db.createThread({ title: "A" });
   const show: unknown = JSON.parse(readFileSync(new URL("../src/fit/fixtures/show-qwen3-5-9b.json", import.meta.url), "utf8"));
   /** Each chat request's model and context. */
