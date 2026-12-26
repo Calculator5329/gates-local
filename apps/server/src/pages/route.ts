@@ -48,7 +48,16 @@ const FORM_STAYS = "window.addEventListener(\"submit\",(e)=>e.preventDefault());
 // why: following a link out of a one-use frame loses the page and everything typed in it
 const LINKS_STAY = 'window.addEventListener("click",e=>{const a=e.composedPath().find(n=>n.matches?.("a[href],area[href]"));'
   + 'if(a&&!a.getAttribute("href").trim().startsWith("#"))e.preventDefault()},true);';
-const head = (nonce: string) => `<script nonce=${nonce}>for(const k of ${JSON.stringify(RTC)}){try{Object.defineProperty(window,k,{value:undefined,writable:false,configurable:false})}catch{}}${STORAGE_STAND_IN}${FORM_STAYS}${LINKS_STAY}</script>`;
+// why: the frame can explain an actual refusal without sending any page data back to the window
+const BLOCKED_RESOURCE = '(()=>{let shown=false;window.addEventListener("securitypolicyviolation",e=>{'
+  + 'if(shown||!e.isTrusted||!/^https?:/.test(e.blockedURI))return;'
+  + 'const kind=e.effectiveDirective.startsWith("script-src")?"script":e.effectiveDirective.startsWith("style-src")?"stylesheet":"";'
+  + 'if(!kind)return;shown=true;const host=new URL(e.blockedURI).host;'
+  + 'const show=()=>{const n=document.createElement("div");n.setAttribute("data-page-blocked","");n.setAttribute("role","status");'
+  + 'n.style.cssText="background:#292929;color:#fff;font:13px/1.5 system-ui;padding:6px 10px;overflow-wrap:anywhere";'
+  + 'n.textContent="Blocked a "+kind+" from "+host+". Pages run offline.";document.body?.prepend(n)};'
+  + 'if(document.body)show();else window.addEventListener("DOMContentLoaded",show,{once:true})},true)})();';
+const head = (nonce: string) => `<script nonce=${nonce}>for(const k of ${JSON.stringify(RTC)}){try{Object.defineProperty(window,k,{value:undefined,writable:false,configurable:false})}catch{}}${STORAGE_STAND_IN}${FORM_STAYS}${LINKS_STAY}${BLOCKED_RESOURCE}</script>`;
 const SCRIPT_TAG = /<script(?=[\s/>])/gi;
 
 export function pageDocument(code: string, nonce: string): string {

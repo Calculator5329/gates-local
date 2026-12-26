@@ -41,6 +41,7 @@ test("the frame is the server's one-time page address, sandboxed to scripts and 
   page.on("response", (r) => { if (PAGE_ADDRESS.test(r.url())) policies.push(r.headers()["content-security-policy"] ?? "none"); });
   await pageOf(page, LOAN_PROMPTS[0]);
   await expect(page.frameLocator('[data-testid="pages.frame"]').locator("#monthly")).toHaveText("$489.15");
+  await expect(page.frameLocator('[data-testid="pages.frame"]').locator("[data-page-blocked]")).toHaveCount(0);
   const attrs = await frameEl(page).evaluate((f: HTMLIFrameElement) => ({ sandbox: f.getAttribute("sandbox"), referrer: f.referrerPolicy, src: f.src, srcdoc: f.hasAttribute("srcdoc") }));
   expect(attrs).toEqual({ sandbox: "allow-scripts allow-forms", referrer: "no-referrer", src: expect.stringMatching(PAGE_ADDRESS), srcdoc: false });
   expect(attrs.src).not.toContain(TOKEN);
@@ -88,6 +89,9 @@ test("a page learns nothing of the app and reaches nothing outside its frame", a
   // its own document stays: a javascript: address is refused as a script element with no nonce
   expect.soft(r["violations"]).toContain("script-src-elem");
   await expect.soft(page.frameLocator('[data-testid="pages.frame"]').locator("#swapped")).toHaveCount(0);
+  const warning = page.frameLocator('[data-testid="pages.frame"]').locator("[data-page-blocked]");
+  await expect(warning).toHaveCount(1);
+  await expect(warning).toHaveText(`Blocked a script from ${new URL(FAKE_URL).host}. Pages run offline.`);
   // a script from another address is never asked for: not one written in the page, not one the page makes and marks as its own
   await holds(page, 500, leftRequests, before, { message: "scripts asked for from another address" });
   // WebRTC and popups: no constructor, and no frame of its own to find one in

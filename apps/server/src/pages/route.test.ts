@@ -174,7 +174,7 @@ function served() {
 describe("what a page's form does when nothing cancels it", () => {
   it("its submit is cancelled after the page's own handlers, so the frame keeps the page", () => {
     const { listeners } = served();
-    expect(listeners.map(([type, , capture]) => [type, capture])).toEqual([["submit", undefined], ["click", true]]);
+    expect(listeners.map(([type, , capture]) => [type, capture])).toEqual([["submit", undefined], ["click", true], ["securitypolicyviolation", true]]);
     let cancelled = false;
     listeners[0]?.[1]({ preventDefault: () => { cancelled = true; } });
     expect(cancelled).toBe(true);
