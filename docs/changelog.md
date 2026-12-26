@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: a Windows clone keeps the line endings the repository has
+
+- Windows: cloning with Git for Windows' default setting rewrote 1,438 files to Windows line endings, and two unit tests that read source text (the feature map and a composer check) failed there and nowhere else. The repository now says its text files keep plain line endings. Measured: a clone with that default setting had 1,438 rewritten files before and none after.
+
 ## 2026-12-23: a reload keeps the whole chat, and four more faults a test bench found
 
 - Chat: reloading just as a reply began could hide the whole earlier conversation until the next reload. The page reads the list of running replies first and the chat a moment later. When the new question was saved between the two, the page took that one question for the whole chat and never read the rest. Now rows that arrive before the chat has been read never count as the chat, so it is always read.
