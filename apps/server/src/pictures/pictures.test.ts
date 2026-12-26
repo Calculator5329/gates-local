@@ -38,6 +38,18 @@ async function fixture(now?: () => number) {
 const ids = (list: { pictures: readonly { jobId: string }[] }) => list.pictures.map((p) => p.jobId);
 
 describe("pictures index", () => {
+  it("a damaged card leaves earlier pictures available to index", async () => {
+    const f = await fixture();
+    const thread = f.store.createThread({ title: "Earlier pictures" });
+    await f.finish(thread.id, "earlier", "a lake");
+    await f.finish(thread.id, "damaged", "a tree");
+    const db = new DatabaseSync(path.join(f.dataDir, "threads.sqlite"));
+    try { db.prepare("UPDATE messages SET image_job_json = '[' WHERE id = 'damaged'").run(); }
+    finally { db.close(); }
+    await backfillPictures(f);
+    expect(ids(f.store.pictures.list({ limit: 50 }))).toEqual(["earlier"]);
+  });
+
   it("backfill indexes each finished card once, from the card and its file, and is safe to run again or after an interruption", async () => {
     const f = await fixture();
     const thread = f.store.createThread({ title: "Mandalorian Background" });
