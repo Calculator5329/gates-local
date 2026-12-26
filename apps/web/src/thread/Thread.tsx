@@ -772,6 +772,8 @@ export function Timeline({ threadId }: { threadId: string }) {
   const tl = useRef<HTMLDivElement>(null);
   const col = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const [away, setAway] = useState(false);
+  const toEnd = useRef<(() => void) | null>(null);
   const own = useRef(-1);
   const toggled = useRef(false);
   let owner: string | undefined;
@@ -850,13 +852,8 @@ export function Timeline({ threadId }: { threadId: string }) {
   const sent = useStore((s) => sentHere(s, threadId));
   // oxlint-disable-next-line gates/effect-needs-reason -- the reader's own send puts the view at its end before paint, and the end is followed from there
   useLayoutEffect(() => {
-    const el = tl.current;
-    if (sent === null || el === null) return;
-    el.scrollTop = el.scrollHeight;
-    own.current = el.scrollTop;
-    stick.current = true;
-    note();
-  }, [sent, note]);
+    if (sent !== null) toEnd.current?.();
+  }, [sent]);
 
   // oxlint-disable-next-line gates/effect-needs-reason -- the whole window in the DOM lets find-in-page and select-all see every turn; each committed slice schedules the next in the browser's idle time until the window is mounted
   useEffect(() => (first === null || skip <= floorAt ? undefined : whenIdle((timeLeft) => {
@@ -899,21 +896,29 @@ export function Timeline({ threadId }: { threadId: string }) {
     tl.current = el;
     const c = col.current;
     if (el === null || c === null) return undefined;
-    el.scrollTop = el.scrollHeight;
-    own.current = el.scrollTop;
-    stick.current = true;
-    toggled.current = false;
-    const atEnd = () => el.scrollHeight - el.scrollTop - el.clientHeight < (toggled.current ? 2 : 120);
+    let held: { at: Element; top: number; until: number } | null = null;
+    toEnd.current = () => {
+      held = null;
+      toggled.current = false;
+      stick.current = true;
+      el.scrollTop = el.scrollHeight;
+      own.current = el.scrollTop;
+      setAway(false);
+      note();
+    };
+    toEnd.current();
+    const distance = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+    const atEnd = () => distance() < (toggled.current ? 2 : 120);
     const onScroll = () => {
       if (Math.abs(el.scrollTop - own.current) > 1) {
         held = null;
         toggled.current = false;
       }
       stick.current = atEnd();
+      setAway(distance() >= 120);
       note();
       if (el.scrollTop < el.clientHeight) grow(SLICE_TURNS);
     };
-    let held: { at: Element; top: number; until: number } | null = null;
     let ease: (() => void) | undefined;
     // why: each frame of a disclosure's ease holds the page under it still
     const keep = (): boolean => {
@@ -935,7 +940,7 @@ export function Timeline({ threadId }: { threadId: string }) {
       if (start) ease = frameLoop(keep);
     };
     const ro = new ResizeObserver(() => {
-      if (!stick.current || held !== null) return;
+      if (!stick.current || held !== null) { setAway(distance() >= 120); return; }
       el.scrollTop = el.scrollHeight;
       own.current = el.scrollTop;
     });
@@ -946,6 +951,7 @@ export function Timeline({ threadId }: { threadId: string }) {
     c.addEventListener("keydown", onToggle, true);
     return () => {
       tl.current = null;
+      toEnd.current = null;
       ease?.();
       ro.disconnect();
       el.removeEventListener("scroll", onScroll);
@@ -999,6 +1005,13 @@ export function Timeline({ threadId }: { threadId: string }) {
           </div>
         ) : null}
       </div>
+      {away ? (
+        <div className="jump-latest">
+          <button type="button" className="ibtn" aria-label="Jump to latest" data-tip="Jump to latest" data-testid="chat.thread.latest" onClick={() => toEnd.current?.()}>
+            <Icon id="down" cls="s18" />
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

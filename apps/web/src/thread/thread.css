@@ -1,4 +1,8 @@
 /* The thread view's own rules. Shared look lives in app/styles.css; these belong to Thread.tsx alone. */
+/* The control occupies no room in the scrollable chat. */
+.jump-latest{position:sticky;bottom:12px;z-index:2;height:0;display:flex;align-items:flex-end;justify-content:center;pointer-events:none}
+.jump-latest .ibtn{pointer-events:auto;width:36px;height:36px;background:var(--popover);border:1px solid var(--border-strong);box-shadow:var(--popover-shadow);color:var(--foreground)}
+.jump-latest .ibtn:hover{border-color:var(--muted-foreground);background:var(--popover)}
 /* a thought is markdown with its own root (.tmd), so the answer's .md rules stay the answer's;
    it keeps the fold's quieter size and colour, with tighter spacing (QA 2026-12-06) */
 .tmd{overflow-wrap:anywhere}

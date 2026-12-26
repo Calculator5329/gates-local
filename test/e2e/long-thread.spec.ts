@@ -174,6 +174,14 @@ test("a 2,000-message thread opens at its end as a window, keeps the turn in vie
   await tl.evaluate((n) => { n.scrollTop = 0; });
   await page.screenshot({ path: test.info().outputPath("row40-button.png") });
 
+  const latest = page.getByRole("button", { name: "Jump to latest" });
+  await expect(latest).toBeInViewport();
+  await latest.click();
+  await expect(turns.last()).toBeInViewport();
+  await expect(latest).toBeHidden();
+  await tl.evaluate(n => { n.scrollTop = 0; });
+  await expect(latest).toBeInViewport();
+
   // The coordinator's pick, awaiting the owner (docs/decisions.md 2026-12-07): a send from far up
   // brings the chat to its end, and the new message and its reply are in view there. The reply
   // comes with no pause between words, so the step costs well under a second.
