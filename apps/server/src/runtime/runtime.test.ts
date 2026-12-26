@@ -105,12 +105,13 @@ describe("existing Ollama", () => {
   });
 
   it("an Ollama on the app port that the app did not start is reused as external", async () => {
-    const fake = await startFakeOllama();
+    const fake = await startFakeOllama({ version: "0.40.4" });
     cleanups.push(() => fake.close());
     const { rt } = await makeRuntime({ externalBaseUrl: await nothingAt(), appPort: fake.port });
     const s = await rt.ensure();
     expect(s.state, s.detail).toBe("ready");
     expect(s.owner).toBe("external");
+    expect(s.version).toBe("0.40.4");
     expect(s.detail).toContain("did not start");
     expect(await rt.stop()).toEqual({ stopped: false, reason: "no-record" });
     expect(await isUp(fake.baseUrl)).toBe(true);

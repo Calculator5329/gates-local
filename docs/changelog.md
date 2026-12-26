@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: deleting and exporting a thread have their own browser checks
+
+- Tests: deleting a thread and exporting one as Markdown were tested only where the two race. A journey now deletes one thread, reloads and sees it gone with every other thread in place; another exports a chat and reads the file: its name, its title and each message in order. Both were watched failing with the fault put into the app.
+
 ## 2026-12-25: nine faults that existed only on Windows
 
 - Library: removing a database while a reply was reading it left the app's copy on disk for good. The copy now goes at the next start. Refreshing one in use showed a raw system error; it waits up to 3 s, then says the copy is in use.

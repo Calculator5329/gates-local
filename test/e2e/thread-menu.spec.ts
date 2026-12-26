@@ -1,8 +1,9 @@
 /// <reference lib="dom" />
 // Thread actions live on the sidebar row, with a reserved slot so revealing
 // the menu button cannot resize the title, timestamp, or row. A right-click
-// opens the same menu at the pointer, and Export as Markdown makes no file for a
-// thread deleted while its history loads.
+// opens the same menu at the pointer. Delete takes one thread and stays done after a reload;
+// Export as Markdown saves the whole chat, and nothing for a thread deleted while it loads.
+import { readFileSync } from "node:fs";
 import type { Download, Locator, Page } from "@playwright/test";
 import { expect, test, waitReady } from "./fixtures.ts";
 import { tap } from "./socket-tap.ts";
@@ -153,4 +154,36 @@ test.describe("Export as Markdown from the thread menu", () => {
       expect(files).toHaveLength(0);
     });
   }
+});
+
+test("Delete thread takes that thread alone, keeps the open chat, and is still done after a reload", async ({ page, open, seededThread }) => {
+  await open(`#thread=${seededThread ?? ""}`);
+  await waitReady(page);
+  const titles = () => page.locator(".sb-row .t").allInnerTexts();
+  const before = await titles();
+  expect(before).toContain(OTHER);
+  await rowNamed(page, OTHER).click({ button: "right" });
+  await page.getByTestId("sidebar.thread-menu.delete").click();
+  await expect(rowNamed(page, OTHER)).toHaveCount(0);
+  const left = before.filter((title) => title !== OTHER);
+  expect(await titles()).toEqual(left);
+  await expect(page.locator(".hdr h2")).toHaveText(OPEN);
+  await page.reload();
+  await waitReady(page);
+  await expect(page.locator(".sb-row .t").first()).toBeVisible();
+  expect(await titles(), "the server deleted it").toEqual(left);
+});
+
+test("Export as Markdown saves one file named after the chat, with its title and every message in order", async ({ page, open, seededThread }) => {
+  await open(`#thread=${seededThread ?? ""}`);
+  await waitReady(page);
+  const files = downloads(page);
+  const [file] = await Promise.all([page.waitForEvent("download"), exportRow(page, OPEN)]);
+  expect(file.suggestedFilename()).toBe("Library Effect Schema books.md");
+  const saved = readFileSync(await file.path(), "utf8");
+  expect(saved.split("\n")[0]).toBe(`# ${OPEN}`);
+  const at = ["Which Effect Schema books are in the library?", "Three books in", "Which one should I start with?", "Start with **Effect Schema in Practice**"].map((words) => saved.indexOf(words));
+  expect(at, "each message is in the file").not.toContain(-1);
+  expect(at, "in the order they were said").toEqual(at.toSorted((a, b) => a - b));
+  expect(files).toHaveLength(1);
 });
