@@ -105,6 +105,17 @@ describe("looseCall: the accepted shapes", () => {
   });
 });
 
+describe("a call with a stray invisible character around it is run, not shown", () => {
+  const call = '{"name":"image","arguments":{"prompt":"a ship"}}';
+  for (const [name, c] of [["byte-order mark", "\uFEFF"], ["no-break space", "\u00A0"], ["form feed", "\f"]] as const)
+    for (const native of [true, false])
+      it.each([["before", c + call], ["after", call + c], ["inside a fence", `\`\`\`json\n${c}${call}${c}\n\`\`\``]])(`${name} %s (native ${native})`, async (_where, text) => {
+        const { queued, shown } = await run(native, [{ deltas: pieces(text) }]);
+        expect(shown).toBe("");
+        expect(queued).toEqual(["a ship"]);
+      });
+});
+
 describe("tool definitions use only the schema words a text call is checked against", () => {
   // fitsProperty and fitsDefinition read these; a new word in a definition needs its check first.
   const CHECKED = ["items", "minItems", "minimum", "type"];
@@ -345,6 +356,18 @@ describe("the hold ends as soon as the text cannot be a call", () => {
       expect(shown).toBe(answer.join(""));
       expect(executed).toEqual([]);
     }
+  });
+  it.each([
+    ['{"arguments":', '[', '1,2],"x":1}'],
+    ['{"parameters":', '1', '2,"x":1}'],
+    ['{"tool_input":', 'null', ',"x":1}'],
+    ['{"name":"image","arguments": ', '[', '"a ship"]}'],
+  ])("%s%s is shown at once: arguments are an object or a string", async (...answer) => {
+    const log: string[] = [];
+    const { shown, executed } = await run(true, [{ deltas: answer }], { log });
+    expect(log.findIndex(entry => entry.startsWith("shown:"))).toBe(2);
+    expect(shown).toBe(answer.join(""));
+    expect(executed).toEqual([]);
   });
   it(`held text past ${HOLD_LIMIT} characters is shown at the piece that passes the limit and is never a call`, async () => {
     const call = `{"name":"image","arguments":{"prompt":"${"a ship ".repeat(1300)}"}}`;

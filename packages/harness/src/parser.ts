@@ -433,6 +433,7 @@ export function createCallHold(offered: readonly ToolDefinition[]): CallHold {
         inString = true; capture = "name"; captured = "";
         return true;
       }
+      if (shapes.some(([, args]) => args === key) && c !== "{" && c !== '"') return false;
       if (key === "function") {
         if (c !== "{") return false;
         depth = 2; keyDepth = 2; shapes = WRAPPED_SHAPES; keys = []; keyNext = true;
@@ -452,7 +453,7 @@ export function createCallHold(offered: readonly ToolDefinition[]): CallHold {
   const step = (c: string): boolean => {
     switch (phase) {
       case "lead":
-        if (isSpace(c)) return true;
+        if (c.trim() === "") return true;
         if (c === FENCE[0]) { phase = "ticks"; ticks = 1; return true; }
         return open(c);
       case "ticks":
@@ -466,11 +467,11 @@ export function createCallHold(offered: readonly ToolDefinition[]): CallHold {
         if (c === " " || c === "\t") { header = "space"; return true; }
         return header === "word" && /[\w-]/.test(c);
       case "open":
-        return isSpace(c) || open(c);
+        return c.trim() === "" || open(c);
       case "object":
         return inObject(c);
       case "after":
-        if (isSpace(c)) { closingDone = ticks > 0; return true; }
+        if (c.trim() === "") { closingDone = ticks > 0; return true; }
         return fenced && c === FENCE[0] && !closingDone && ++ticks <= FENCE.length;
     }
   };

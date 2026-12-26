@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: JSON replies start appearing sooner
+
+- Replies that started with an arguments list could sit blank while the app waited to see whether the text was a tool call. An array, number or null rules a call out as soon as that value starts.
+- An otherwise valid tool call surrounded by a byte-order mark, a no-break space or a form feed could show as raw JSON. The streaming check now trims the same outer space as the final reader.
+
 ## 2026-12-25: a failed reply keeps its words, and big files can be read to the end
 
 - Chat: when the model stopped part way through a reply, the app threw away the words it had saved and tried again. If the second try failed too, only your question was left. The first words now stay until the second try writes its own, and are saved with the reason if it never does. A Retry that failed before its first word lost the earlier answer the same way; now it comes back.
