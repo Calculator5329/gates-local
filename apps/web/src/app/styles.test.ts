@@ -38,7 +38,9 @@ describe("styles.css", () => {
     expect(scrimRules(phone.slice(0, phone.indexOf("\n}\n")))).toEqual(["display:block;z-index:49"]);
   });
   it("keeps Dictate a square icon button: nothing gives it its own width or a visible label", () => {
-    expect(css).not.toMatch(/\.voice\s*\{[^}]*(?:^|[;{\s])(?:width|flex(?:-basis)?):\s*[^;}]*\d+px/m);
+    const own = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => (m[1] ?? "").split(",").some((s) => /\.voice(?:\.[\w-]+)*$/.test(s.trim())));
+    expect(own.length).toBeGreaterThan(0);
+    for (const [, selector, body] of own) expect(body, selector?.trim()).not.toMatch(/(?:^|[;{\s])(?:min-|max-)?(?:width|flex-basis)\s*:|(?:^|[;{\s])flex\s*:/);
     expect(css).not.toMatch(/\.voice span[,{\s]/);
   });
   it("PK-05: declares reachable 44 px phone controls without hover-only favorite actions", () => {

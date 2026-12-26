@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25: seven tests that passed whatever the code did now check their claim
+
+- Tests: a sweep of 5,649 cases found a few that could not fail. The model button "names the chat model" also passed with no button at all; "Dictate stays a square button" missed the way most of the stylesheet is written; a quoted image marker was checked on a field nothing sets any more. Each now states what should be there.
+- Tests: four behaviours had no test that failed without them: Search putting the caret in its field, a right-click opening that thread's menu, a picture download that ended while the window was disconnected going away, and the Linux install refusing a relative folder. Each has one.
+- Every one of the seven was watched failing with its fault put into the code.
+
 ## 2026-12-25: the test clean-up leaves a live run's folder alone
 
 - Tests: every run sweeps scratch folders over a day old, and "old" was all it asked. A watch session left open overnight, or a clock that jumped a day, lost its folder while still running. Each folder now names the test run that owns it, and the sweep takes it only once that run has ended.

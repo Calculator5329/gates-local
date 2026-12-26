@@ -214,6 +214,14 @@ describe("closing returns to the chat as it was", () => {
   });
 });
 
+/** The Search field; what the test's page finds under its own id and no other. */
+const searchField = () => {
+  const field = { focus: vi.fn() };
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("document", { activeElement: null, documentElement: { setAttribute: () => undefined, removeAttribute: () => undefined }, querySelector: (sel: string) => (sel === "#searchIn" ? field : null) });
+  return field;
+};
+
 /** A focused button, as activeElement sees it. */
 const button = (inDialog = false) => ({ tagName: "BUTTON", closest: (sel: string) => (inDialog && sel === '[role="dialog"]' ? {} : null) });
 
@@ -338,8 +346,11 @@ describe("history", () => {
       if (screen === "Settings") session.toggleSettings();
       else session.toggleUsage();
       await tick();
+      const field = searchField();
       openSearch();
       await tick();
+      browser.frame();
+      expect(field.focus).toHaveBeenCalledOnce();
       expect(store.getState()).toMatchObject({ view: "thread", panel: null, drawer: true });
       expect(browser.history.index()).toBe(start + 1);
       history.back();
@@ -390,8 +401,11 @@ describe("history", () => {
     const { openSearch } = await import("./Sidebar.tsx");
     const start = browser.history.index();
     session.toggleSettings();
+    const field = searchField();
     openSearch();
     await tick();
+    browser.frame();
+    expect(field.focus).toHaveBeenCalledOnce();
     expect(store.getState()).toMatchObject({ view: "thread", drawer: false });
     expect(browser.history.index()).toBe(start);
   });

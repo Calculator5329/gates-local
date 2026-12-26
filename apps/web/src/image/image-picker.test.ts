@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { GpuStatus, ImagePreset, ImagePresets, ModelInfo, Settings } from "@gates-local/contracts";
 import { methodSamples } from "@gates-local/contracts/testing";
+import { pickerLabels } from "../picker/picker-models.ts";
 import { imageCard } from "./image-choice.ts";
 import type { State } from "../lib/store/store.ts";
 
@@ -23,6 +24,7 @@ const MOSS: ImagePreset = { id: "moss-image", name: "MOSS-Image", family: "moss"
 const presetsOf = (...presets: ImagePreset[]): ImagePresets => ({ presets, readAt: 1, current: { preset: presets[0] ?? PIXEL, width: 768, height: 768 } });
 const SETTINGS: Settings = { ...methodSamples["settings.get"].result, imageGen: true };
 const CHAT: ModelInfo = methodSamples["models.list"].result.models[0]!;
+const CHAT_TRIGGER = `<span class="ptn-f">${pickerLabels([CHAT.name], undefined).get(CHAT.name)}</span>`;
 
 let Composer: typeof import("../composer/Composer.tsx")["Composer"];
 let ImagePicker: typeof import("./ImagePicker.tsx")["ImagePicker"];
@@ -45,6 +47,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("Image off: the button names the chat model", () => {
   const html = button();
+  expect(html).toContain(CHAT_TRIGGER);
   expect(html).not.toContain(PIXEL.name);
   expect(html).not.toContain("768×768");
 });
@@ -66,7 +69,9 @@ it("Image on: the button follows the saved choice", () => {
 
 it("Image on with image generation off in Settings: the button stays the chat model's", () => {
   setState({ image: true, settings: { ...SETTINGS, imageGen: false } });
-  expect(button()).not.toContain(PIXEL.name);
+  const html = button();
+  expect(html).toContain(CHAT_TRIGGER);
+  expect(html).not.toContain(PIXEL.name);
 });
 
 it("the picker lists only the presets the server read, with their sizes", () => {

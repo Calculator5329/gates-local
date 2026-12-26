@@ -11,6 +11,10 @@ const assets = path.join(desktopDir, "assets");
 const work = mkdtempSync(path.join(tmpdir(), "gates-linux-install-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
+it("a relative data folder is refused, so nothing is written under the working folder", () => {
+  for (const dir of ["share", "./share", ""]) expect(() => absoluteDataHome(dir)).toThrow("must be absolute");
+});
+
 let n = 0;
 const fresh = (): DataHome => {
   const dir = path.join(work, `case-${++n}`);

@@ -90,6 +90,18 @@ it("a folded Older keeps the row of the open thread and of a thread with a reply
   expect(rows()).toEqual(["today", "week", "old-3"]);
 });
 
+it("a right-click on a row, on its title as much as beside it, opens that thread's menu where the pointer is", () => {
+  mount({ pop: null });
+  const row = all((el) => el.getAttribute("data-thread") === "week")[0]!;
+  const key = Object.keys(row).find((k) => k.startsWith("__reactProps$")) ?? "";
+  const { onContextMenu } = (row as unknown as Record<string, { onContextMenu?: (e: object) => void }>)[key]!;
+  const preventDefault = vi.fn();
+  act(() => onContextMenu?.({ preventDefault, clientX: 40, clientY: 90 }));
+  expect(preventDefault).toHaveBeenCalledOnce();
+  expect(store.getState().pop).toEqual({ id: "thread", kb: false, thread: "week", at: { x: 40, y: 90 } });
+  act(() => store.setState({ pop: null }));
+});
+
 it("one older thread is counted as one thread, and a search looks through a folded Older", () => {
   mount({ threads: [thread("today", 0), thread("old-1", 30)] });
   expect(fold()?.getAttribute("aria-label")).toBe("Older, 1 thread");

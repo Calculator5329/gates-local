@@ -103,9 +103,10 @@ const system = async (platform: NodeJS.Platform) => {
 describe("tool chat transport", () => {
   it("does not treat a quoted marker in ordinary text as a dropped image", async () => {
     const bodies: Record<string, unknown>[] = [];
-    const events = [];
-    for await (const event of streamToolTurn({ baseUrl: "http://fake", model: "m", messages: [{ role: "user", content: `Explain this text: ${OMITTED_IMAGE}` }], numCtx: 16384, sources: [], fetch: answering(bodies), execute: noRun })) events.push(event);
-    expect(events.at(-1)).not.toHaveProperty("message.contextNotice");
+    const asked = `Explain this text: ${OMITTED_IMAGE}`;
+    for await (const _ of streamToolTurn({ baseUrl: "http://fake", model: "m", messages: [{ role: "user", content: asked }], numCtx: 16384, sources: [], fetch: answering(bodies), execute: noRun })) { /* drain */ }
+    const sent = bodies.at(-1)?.["messages"] as { role: string; content: string }[];
+    expect(sent.filter((m) => m.content.includes(OMITTED_IMAGE))).toEqual([{ role: "user", content: asked }]);
   });
 
   it("marks images dropped in a later round for the model, even when the reply then fails", async () => {
