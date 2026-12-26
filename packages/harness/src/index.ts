@@ -5,3 +5,4 @@ export * from "./loop.ts";
 export * from "./tools.ts";
 export * from "./prompt.ts";
 export * from "./workspace.ts";
+export { workspaceList } from "./made-files.ts";

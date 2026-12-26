@@ -1,6 +1,6 @@
 import type { BigIntStats } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
-import { bytePath, childName, fileKind, shownName, type ByteName } from "./workspace.ts";
+import { bytePath, childName, fileKind, shownName, sizeWords, type ByteName } from "./workspace.ts";
 import type { FileRef } from "./types.ts";
 
 // why: a build that writes thousands of files must not flood the reply; the rest are counted
@@ -52,6 +52,28 @@ function cardPath(relative: ByteName): string | undefined {
 
 const depth = (p: string) => p.split("/").length;
 const byPlace = (a: FileRef, b: FileRef) => depth(a.path) - depth(b.path) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+
+/** A bounded list for the next turn. The Library already lists attached files. */
+export async function workspaceList(root: string, attached: ReadonlySet<string>): Promise<string> {
+  const snapshot = await snapshotWorkspace(root).catch(() => undefined);
+  if (!snapshot) return "";
+  const names: string[] = [];
+  let total = 0;
+  let length = 0;
+  for (const [relative, { bytes }] of snapshot) {
+    const name = cardPath(relative);
+    if (name === undefined || attached.has(name)) continue;
+    total++;
+    if (names.length >= 20) continue;
+    const size = bytes < 1024 ? `${bytes} ${bytes === 1 ? "byte" : "bytes"}` : sizeWords(bytes);
+    const entry = `${JSON.stringify(name)} ${size}`;
+    if (length + entry.length > 1024) continue;
+    names.push(entry);
+    length += entry.length + 2;
+  }
+  if (total > names.length) names.push(`+${total - names.length} more`);
+  return names.join(", ");
+}
 
 // why: top-level files first, so a script's output shows before a build's many pages
 export function madeFiles(before: WorkspaceSnapshot, after: WorkspaceSnapshot): { files: FileRef[]; more: number } {
