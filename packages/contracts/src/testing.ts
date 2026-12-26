@@ -199,6 +199,7 @@ export const methodSamples: { readonly [M in MethodName]: { readonly params: Par
   "threads.list": { params: {}, result: [thread] },
   "threads.create": { params: { title: "First" }, result: thread },
   "threads.get": { params: { threadId: "t1" }, result: { thread, messages: [userMessage, assistantMessage] } },
+  "threads.search": { params: { query: "hello" }, result: [{ threadId: "t1", excerpt: "Hello" }] },
   "threads.pages": { params: { threadId: "t1", before: "m2" }, result: [{ messageId: "m0", code: "<!doctype html><title>Loan</title>" }] },
   "threads.rename": { params: { threadId: "t1", title: "Renamed" }, result: { ...thread, title: "Renamed" } },
   "threads.setImageChoice": { params: { threadId: "t1", choice: { preset: "moss-image", width: 1024, height: 1024 } }, result: { ...thread, imageChoice: { preset: "moss-image", width: 1024, height: 1024 } } },

@@ -157,6 +157,17 @@ for (const overlay of [false, true]) {
   });
 }
 
+test("a phrase only in a saved answer finds the chat and shows why", async ({ page, open }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open();
+  await waitReady(page);
+  await page.locator("#searchIn").fill("least Effect background");
+  const match = page.locator(".sb-row").filter({ hasText: "Library: Effect Schema books" });
+  await expect(match.locator(".sb-excerpt")).toContainText("least Effect background");
+  await match.locator(".sb-thread").click();
+  await expect(page.locator(".turn.a").filter({ hasText: "least Effect background" })).toBeVisible();
+});
+
 test("title search matches and marks every word in any order", async ({ page, open }) => {
   await open();
   await waitReady(page);

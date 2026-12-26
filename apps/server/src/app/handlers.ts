@@ -156,6 +156,7 @@ export function createHandlers({
       if (page === undefined) throw new AppError("message-not-found", `message ${before ?? ""} is not in thread ${threadId}`);
       return page;
     },
+    "threads.search": ({ query }) => store.searchMessages(query),
     "threads.pages": ({ threadId, before }) => threadPages(store, threadId, before, byThread.get(threadId)?.draftId),
     "threads.rename": ({ threadId, title }, ctx) => {
       const thread = store.renameThread(threadId, title);
