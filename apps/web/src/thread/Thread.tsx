@@ -856,7 +856,11 @@ export function Timeline({ threadId }: { threadId: string }) {
 
   // oxlint-disable-next-line gates/effect-needs-reason -- the whole window in the DOM lets find-in-page and select-all see every turn; each committed slice schedules the next in the browser's idle time until the window is mounted
   useEffect(() => (first === null || skip <= floorAt ? undefined : whenIdle((timeLeft) => {
-    do grow(turnsNow.current.length - skipNow.current <= FIRST_TURNS ? SLICE_TURNS : FILL_TURNS); while (skipNow.current > floorNow.current && timeLeft() > SLICE_MS);
+    if (turnsNow.current.length - skipNow.current <= FIRST_TURNS) {
+      grow(SLICE_TURNS);
+      return;
+    }
+    do grow(FILL_TURNS); while (skipNow.current > floorNow.current && timeLeft() > SLICE_MS);
   }, IDLE_WAIT_MS)), [first, skip, floorAt, grow]);
 
   const unloadedNow = useRef(unloaded);
