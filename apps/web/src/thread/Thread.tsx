@@ -308,10 +308,13 @@ function callLine(line: string): { cmd: string; shell: boolean } {
     const input = typeof call === "object" && call !== null ? (call as { input?: unknown }).input : undefined;
     if (typeof input === "object" && input !== null) {
       const i = input as Record<string, unknown>;
-      if (typeof i["command"] === "string") return { cmd: i["command"], shell: true };
-      const prompts = Array.isArray(i["prompts"]) && i["prompts"].every((p) => typeof p === "string") ? i["prompts"].join("\n") : undefined;
-      const arg = [i["query"], i["path"], i["prompt"], prompts].find((v) => typeof v === "string");
-      if (typeof arg === "string") return { cmd: arg, shell: false };
+      const main = ["command", "query", "path", "prompt", "prompts"].find(k => typeof i[k] === "string" || (k === "prompts" && Array.isArray(i[k])));
+      if (main !== undefined) {
+        const value = i[main];
+        const first = Array.isArray(value) ? value.join("\n") : String(value);
+        const rest = Object.entries(i).filter(([key]) => key !== main).map(([key, v]) => `${key}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+        return { cmd: [first, ...rest].join("\n"), shell: main === "command" };
+      }
     }
   } catch {}
   return { cmd: line, shell: true };
@@ -608,7 +611,7 @@ const failWords = (code: string | undefined, retryable: boolean): string => {
 
 // why: a message too long for the context fails the same way again, so it gets no Retry
 function failView(code: string | undefined, why: string, canRetry: boolean): { words: string; why: string; retryable: boolean } {
-  const retryable = canRetry && code !== "context-too-small";
+  const retryable = canRetry && code !== "context-too-small" && code !== "model-not-found" && code !== "num-ctx-invalid";
   return { words: code !== undefined && SAYS_WHY.has(code) && why !== "" ? why : failWords(code, retryable), why, retryable };
 }
 
@@ -661,7 +664,7 @@ function Reply({ msg, live, text, paced, thinking, tools, rounds, secs, allowedL
       {end?.kind === "error" ? (
         <FailLine {...failView(end.code, end.message, true)} />
       ) : note?.kind === "failed" ? <FailLine {...failView(note.code, note.why, regen)} /> : null}
-      {!streaming && !pending && !msg?.imageJob && !(text === "" && msg?.tools?.every(t => t.name === "image")) ? (
+      {!streaming && !pending && !msg?.imageJob && (stop !== undefined || !(text === "" && msg?.tools?.every(t => t.name === "image"))) ? (
         <ActRow text={text} meta={meta} wait={wait} regen={regen} regenOff={stopping(live ?? undefined)} stop={stop} empty={text === "" && !folded && notes.length === 0 && !msg?.images?.length} />
       ) : null}
     </div>

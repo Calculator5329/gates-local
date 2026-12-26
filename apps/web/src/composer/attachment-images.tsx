@@ -3,7 +3,7 @@ import { fileUrl, openSettings } from "../lib/session/index.ts";
 import { NA, setState, useStore } from "../lib/store/store.ts";
 import { currentDraftKey, getDraft, replaceDraft } from "../lib/store/drafts.ts";
 import { Icon } from "../lib/ui/icons.tsx";
-import { removeRefused, sizeOf, useRefused } from "./refused-files.ts";
+import { removeRefused, sizeOf, useRefused, type RefusedFile } from "./refused-files.ts";
 import { esc } from "../lib/ui/ui.tsx";
 import { releaseFiles } from "./file-holds.ts";
 import "./attachments.css";
@@ -14,7 +14,7 @@ const bringIntoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "n
 export function RefusedFiles() {
   const files = useRefused();
   return files.map(f => (
-    <span className="attachment file refused" key={f.id} ref={bringIntoView}>
+    <span className="attachment file refused" key={f.id} ref={el => revealFile(f, el)}>
       <Icon id="alert" />
       <span className="af-t"><b>{f.name}</b><small>{f.folder ? "Folder" : sizeOf(f.size)} · {f.short}</small></span>
       <span className="vh" id={`refused-${f.id}`}>{f.reason}</span>
@@ -24,8 +24,8 @@ export function RefusedFiles() {
   ));
 }
 
-const seen = new WeakSet<AttachedFile>();
-function revealFile(file: AttachedFile, el: HTMLElement | null) {
+const seen = new WeakSet<AttachedFile | RefusedFile>();
+function revealFile(file: AttachedFile | RefusedFile, el: HTMLElement | null) {
   if (el === null || seen.has(file)) return;
   seen.add(file);
   bringIntoView(el);

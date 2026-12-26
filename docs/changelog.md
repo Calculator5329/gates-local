@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: Show why a reply stopped and what a tool did
+
+- A missing model or invalid context offered a Retry that would fail again. Those errors point to the model menu. A stopped image tool now shows the same time and stop marker as other tools.
+- Opening a tool call hid the source, limits, position and timeout. These now follow the main argument. Returning to a draft no longer scrolls a previously refused file into view again.
+
 ## 2026-12-25: Keep the answer and pictures through Retry
 
 - Retry could lose words already shown when the next attempt failed before answering. The old draft stays on disk until replacement. A refused drawing also keeps the previous question and answer.

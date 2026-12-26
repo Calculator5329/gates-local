@@ -194,7 +194,8 @@ never shows a whisper stop, start or restart.
 - [x] <!-- workspace:id=work:2d09ce4d-1223-52b1-ad86-8aad3cabcb4e --> The fake model's slow-drip scenario repeats the same failed read three times, which trips the repeat-failure stop, so `work-fold.spec.ts` :69 and :120 fail (red before the QA fixes too).
       *Accept:* both journeys pass with the stop rule unchanged.
       *Done 2026-12-06:* confirmed on the page (both replies ended at "3 steps, 3 failed" with the stop line); the fake now reads a new path each round. Both journeys passed 3 of 3 beside the other specs that drive the same scenario, and went red with the fold broken on purpose.
-- [ ] <!-- workspace:id=work:d1abbd99-f071-55da-8624-f4393799445b --> A failed reply offers Retry for model-not-found and num-ctx-invalid, where a retry can only fail again.
+- [x] <!-- workspace:id=work:d1abbd99-f071-55da-8624-f4393799445b --> A failed reply offers Retry for model-not-found and num-ctx-invalid, where a retry can only fail again.
+      *Done 2026-12-25:* `reply-row.test.ts` checks the model menu guidance without Retry in a live and a reloaded chat.
       *Accept:* neither failure shows Retry; each names what to change.
 - [ ] <!-- workspace:id=work:11cc2101-744d-5e18-9a1f-e01a3460b715 --> The picker flashes "Couldn't read installed models" while the first models read is still running (the session store has no read-failed state).
       *Accept:* a slow first read shows looking, and only a failed one shows the error.
@@ -775,7 +776,8 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Done 2026-11-11:* "Stop follow-ups, and browser tests that wait for the app's data"; saved as `"error"` with `stopped: true`, shown as stopped.
 - [ ] <!-- workspace:id=work:25fd9761-b8ac-5db9-b616-a53122419763 --> On desktop, clicking the pencil on a queued message while a reply runs shifts Dictate and the model button 38 px; they shift back when the reply ends.
       *Accept:* the owner picks where Stop sits while a queued message is edited (holding an empty slot from the moment a message is queued was tried on 2026-11-11 and taken out: it moved the same shift to every queued message); nothing in the row moves on the pencil click or on Enter, and a browser check reads equal left edges at both moments.
-- [ ] <!-- workspace:id=work:bb688358-2d42-5866-9c6c-1deaca30c0fc --> A stopped reply that is only an image shows no stop square.
+- [x] <!-- workspace:id=work:bb688358-2d42-5866-9c6c-1deaca30c0fc --> A stopped reply that is only an image shows no stop square.
+      *Done 2026-12-25:* `work-fold.test.ts` checks the shared stop marker with 18 seconds for an image tool alone.
       *Accept:* the square leads that row too, with the same tooltip.
 - [ ] <!-- workspace:id=work:0a7960eb-4f24-5510-9751-35814ba811a3 --> Model picker: the cut point of a long name moves when "Checking…" becomes a size; the disk size and the tag are shown nowhere (`Picker.tsx`). The keyboard tip that stayed open after typing was fixed on 2026-11-11.
       *Accept:* the name's room is fixed before the size arrives, and the tag and disk size have one place.
@@ -899,7 +901,8 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [x] <!-- workspace:id=work:a3401491-dd13-54bc-b25e-fefa10f035b1 --> A reply this window joined part-way shows no thinking time at all, although the server knows when the turn began.
       *Accept:* the replayed start carries the thinking time so far, or the chip says the time is unknown in its tip.
       *Done 2026-11-14:* "A running reply shows one mark and the server's time"; `turns.active` and each push carry the server's reply record with its work time so far (`ReplyRecord` in `packages/contracts/src/shapes.ts`, replayed in `apps/web/src/lib/session/reconnect-live.test.ts`).
-- [ ] <!-- workspace:id=work:948a47ed-3fce-57f8-ae44-185d5dfa0ab4 --> The line beside an opened call's `$` hides `source`, `limit`, `offset` and `timeoutMs`.
+- [x] <!-- workspace:id=work:948a47ed-3fce-57f8-ae44-185d5dfa0ab4 --> The line beside an opened call's `$` hides `source`, `limit`, `offset` and `timeoutMs`.
+      *Done 2026-12-25:* `tool-rows.test.ts` checks all four extra arguments across SQL, read and shell calls.
       *Accept:* the opened call shows every argument the model sent.
 - [ ] <!-- workspace:id=work:8c16196b-90a8-5d77-b7ca-bff62c209798 --> A round of thinking that finishes while it is being read closes under the reader.
       *Accept:* something the reader opened stays open until they close it.
