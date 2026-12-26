@@ -1,6 +1,6 @@
 // Layout adapts T3 Code (MIT, Copyright (c) 2026 T3 Tools Inc.); full notice in LICENSES/T3-Code-MIT.txt.
 import type { PullProgress } from "@gates-local/contracts";
-import { Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, isValidElement, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, isValidElement, useEffect, useRef, useState } from "react";
 import { debounce } from "../lib/ui/kit/async.ts";
 import { observeBox } from "../lib/ui/kit/events.ts";
 import { requestFocus } from "../lib/ui/kit/focus.ts";
@@ -10,7 +10,7 @@ import { finishedInBurst, modelsIcon, settingsIcon } from "./footer-state.ts";
 import { describeModel, shortAge, when } from "../lib/words/format.ts";
 import { Icon, type IconId } from "../lib/ui/icons.tsx";
 import { focusComposer } from "../composer/focus.ts";
-import { cancelPendingSettings, closeSettings, closeUsage, leavePictures, leaveSettings, newThread, openSettings, openThread, preloadThread, spareScreenEntry, toggleModels, togglePictures, toggleUsage } from "../lib/session/index.ts";
+import { call, cancelPendingSettings, closeSettings, closeUsage, leavePictures, leaveSettings, newThread, openSettings, openThread, preloadThread, spareScreenEntry, toggleModels, togglePictures, toggleUsage } from "../lib/session/index.ts";
 import { NA, type Section, getState, overChat, runningThreads, setState, useStore, waitingReplies } from "../lib/store/store.ts";
 import { drawsPicture } from "../thread/turn.ts";
 import { PHONE, closePop, closeTip, isTouch, useMedia } from "../lib/ui/ui.tsx";
@@ -203,6 +203,26 @@ function measureFade(el: HTMLElement): void {
   el.style.setProperty("--fade-end", `${end}px`);
 }
 
+function useMessageMatches(query: string) {
+  const connected = useStore(s => s.conn.kind === "open");
+  const threads = useStore(s => s.threads);
+  const [result, show] = useState<{ query: string; matches: ReadonlyMap<string, string> | null }>();
+  // oxlint-disable-next-line gates/effect-needs-reason -- search saved messages after typing pauses and ignore results from a previous search
+  useEffect(() => {
+    if (!query || !connected) return;
+    let current = true;
+    const lookup = debounce(() => {
+      void call("threads.search", { query }).then(rows => {
+        if (current) show({ query, matches: new Map(rows.map(row => [row.threadId, row.excerpt])) });
+      }, () => { if (current) show({ query, matches: null }); });
+    }, 180);
+    lookup();
+    return () => { current = false; lookup.cancel(); };
+  }, [query, connected, threads]);
+  if (!connected) return null;
+  return result?.query === query ? result.matches : undefined;
+}
+
 function ThreadList() {
   // why: one callback for the list's life, which also drops the session's hover preload as it goes
   const ref = useRef((el: HTMLElement | null) => {
@@ -214,6 +234,7 @@ function ThreadList() {
   const q = useStore((s) => s.search);
   const words = [...new Set(searchText(q).split(/\s+/).filter(Boolean))].sort((a, b) => b.length - a.length);
   const searching = words.length > 0;
+  const matches = useMessageMatches(searching ? q.trim() : "");
   const on = useStore((s) => (s.view === "thread" ? s.threadId : null));
   const running = useStore(runningThreads);
   const menuFor = useStore((s) => (s.pop?.id === "thread" ? s.pop.thread : null));
@@ -223,10 +244,12 @@ function ThreadList() {
   const waiting = useStore(notStarted);
   const [olderOpen, setOlderOpen] = useState(olderWasOpen);
   const ordered = listOrder(threads, running, waitingSince(waiting));
-  const shown = searching ? ordered.filter((t) => {
+  const titles = searching ? ordered.filter((t) => {
     const title = searchText(t.title);
     return words.every(word => title.includes(word));
   }) : ordered;
+  const titleIds = new Set(searching ? titles.map(t => t.id) : []);
+  const shown = searching && matches?.size ? [...titles, ...ordered.filter(t => !titleIds.has(t.id) && matches.has(t.id))] : titles;
   // why: row-shaped placeholders until the first read lands, so the list keeps its shape.
   if (boot && threads.length === 0) {
     return (
@@ -240,7 +263,8 @@ function ThreadList() {
     );
   }
   if (shown.length === 0) {
-    return <nav className="sb-list" ref={ref}><MeasurePinned open={openPinned} />{threads.length > 0 ? <div className="sb-empty">No thread matches.</div> : null}</nav>;
+    const empty = matches === undefined ? "Searching messages…" : matches === null ? "No matching title. Messages unavailable." : "No thread matches.";
+    return <nav className="sb-list" ref={ref}><MeasurePinned open={openPinned} />{threads.length > 0 ? <div className="sb-empty">{empty}</div> : null}</nav>;
   }
   let last = "";
   const older = searching ? 0 : shown.filter((t) => when(t.updatedAt, now).group === "Older").length;
@@ -263,6 +287,7 @@ function ThreadList() {
       <MeasurePinned open={openPinned} />
       {searching ?<div className="sb-group">{shown.length} {shown.length === 1 ? "thread" : "threads"}</div> : null}
       {shown.map((t) => {
+        const excerpt = searching && !titleIds.has(t.id) ? matches?.get(t.id) : undefined;
         const w = when(t.updatedAt, now);
         const dateGroup = searching || w.group === last ? null : w.group === "Older" ? fold : <div className="sb-group">{w.group}</div>;
         last = w.group;
@@ -273,7 +298,7 @@ function ThreadList() {
           <Fragment key={t.id}>
             {dateGroup}
             <div
-              className={`sb-row${on === t.id ? " on" : ""}${menuFor === t.id ? " menu-open" : ""}${running.has(t.id) ? " live-row" : ""}`}
+              className={`sb-row${excerpt ? " has-excerpt" : ""}${on === t.id ? " on" : ""}${menuFor === t.id ? " menu-open" : ""}${running.has(t.id) ? " live-row" : ""}`}
               data-thread={t.id}
               data-tipt={t.title}
               onPointerEnter={e => {
@@ -286,7 +311,9 @@ function ThreadList() {
                 // why: a keyboard pause on a row reads it ahead, as a mouse pause does.
                 onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) preloadThread(t.id); }}
                 onBlur={() => preloadThread(null)}>
-                <span className="t">{searching ? marked(t.title, words) : t.title}</span>
+                <span className="t">{searching ? marked(t.title, words) : t.title}
+                  {excerpt ? <small className="sb-excerpt">{marked(excerpt, words)}</small> : null}
+                </span>
                 <span className="sb-status">
                   {running.has(t.id) ?<span className="live" aria-label="Reply in progress" /> : <span className="ago">{drawerWidth ? shortAge(t.updatedAt, now) : w.ago}</span>}
                 </span>
@@ -322,6 +349,7 @@ function ChatNav() {
           <input
             id="searchIn"
             data-testid="sidebar.search.input"
+            maxLength={500}
             type="text"
             placeholder="Search"
             aria-label="Search threads"

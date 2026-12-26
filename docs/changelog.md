@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Find chats from a phrase in a saved reply or question
+
+- A word outside the title could leave Search empty. Title matches still appear first. After typing pauses, the sidebar adds up to 50 chats with a saved message containing the phrase, with a short excerpt from each.
+
 ## 2026-12-25: Keep reply spacing after reopening a chat
 
 - A reload moved the answer 32 pixels closer to the question. A saved reply with timing data now keeps the same space where “Writing” appeared while it streamed.

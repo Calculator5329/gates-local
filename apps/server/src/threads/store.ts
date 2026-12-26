@@ -41,6 +41,7 @@ export interface ThreadStore {
   readonly numbers: { list(): number; chat(threadId: string): number };
   threadRow(threadId: string): Thread | undefined;
   listThreads(): Thread[];
+  searchMessages(query: string): Array<{ threadId: string; excerpt: string }>;
   createThread(input?: { title?: string }): Thread;
   getThread(threadId: string): ThreadWithMessages;
   getThreadPage(threadId: string, page: { before?: string; limit?: number; skip?: string }): (ThreadWithMessages & { earlier: number }) | undefined;
@@ -121,6 +122,10 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
               tools_json, images_json, eval_duration_ms, prompt_eval_duration_ms, interrupted, image_job_json, context_notice, times_json, files_json`;
   const shown = "thread_id = ? AND id IS NOT ?";
   const stmt = {
+    searchMessages: db.prepare(`SELECT thread_id,
+      substr(content, max(1, instr(lower(content), lower(:query)) - 12), 100) AS excerpt
+      FROM messages WHERE role IN ('user', 'assistant') AND instr(lower(content), lower(:query)) > 0
+      ORDER BY seq DESC`),
     listThreads: db.prepare(`SELECT id, title, created_at, updated_at, image_count, ${choiceColumn} FROM threads ORDER BY updated_at DESC, id`),
     getThread: db.prepare(`SELECT id, title, created_at, updated_at, image_count, ${choiceColumn} FROM threads WHERE id = ?`),
     insertThread: db.prepare("INSERT INTO threads (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)"),
@@ -254,6 +259,19 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
         else replies.push({ model, at: Number(row["created_at"]), promptTokens: prompt, completionTokens: completion, evalDurationMs: opt(row["eval_duration_ms"]), promptEvalDurationMs: opt(row["prompt_eval_duration_ms"]), durationMs: opt(row["duration_ms"]) });
       }
       return { replies, lacking };
+    },
+
+    searchMessages(query) {
+      guard();
+      const text = query.trim();
+      if (!text) return [];
+      const found = new Map<string, string>();
+      for (const row of stmt.searchMessages.iterate({ query: text })) {
+        const id = String(row["thread_id"]);
+        if (!found.has(id)) found.set(id, String(row["excerpt"]));
+        if (found.size === 50) break;
+      }
+      return Array.from(found, ([threadId, excerpt]) => ({ threadId, excerpt }));
     },
 
     listThreads() {

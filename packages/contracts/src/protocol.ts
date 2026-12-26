@@ -182,6 +182,11 @@ export const methods = {
     phone: "allow",
     sync: CHAT,
   },
+  "threads.search": {
+    params: S.Struct({ query: S.String.check(S.isMinLength(1), S.isMaxLength(500)) }),
+    result: S.Array(S.Struct({ threadId: S.String, excerpt: S.String })),
+    phone: "allow",
+  },
   "threads.pages": { params: S.Struct({ threadId: S.String, before: S.optional(S.String) }), result: S.Array(ThreadPage), phone: "allow" },
   "threads.rename": { params: S.Struct({ threadId: S.String, title: S.String }), result: Thread, phone: "allow", sync: THREADS },
   "threads.setImageChoice": { params: S.Struct({ threadId: S.String, choice: ImageChoice }), result: Thread, phone: "allow", sync: THREADS },

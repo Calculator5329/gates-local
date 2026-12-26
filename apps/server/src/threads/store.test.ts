@@ -303,6 +303,18 @@ describe("threads", () => {
 });
 
 describe("messages", () => {
+  it("finds saved message text once per chat, treating % and _ literally and keeping system text out", () => {
+    const s = store();
+    const { id } = s.createThread({ title: "Harbour" });
+    const other = s.createThread();
+    s.appendMessage({ threadId: id, role: "user", content: "Earlier 20%_off" });
+    s.appendMessage({ threadId: id, role: "assistant", content: "Today 20%_OFF" });
+    s.appendMessage({ threadId: other.id, role: "assistant", content: "Today 20xYoff" });
+    s.appendMessage({ threadId: other.id, role: "system", content: "Private 20%_off" });
+    expect(s.searchMessages(" 20%_off ")).toEqual([{ threadId: id, excerpt: "Today 20%_OFF" }]);
+    expect(s.searchMessages(" ")).toEqual([]);
+  });
+
   it("chat row 32: a reply's times and a question's turn end survive a reopen", () => {
     const path = join(dir, "times.db");
     const s = store(path);

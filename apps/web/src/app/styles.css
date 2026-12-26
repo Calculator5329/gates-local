@@ -192,6 +192,8 @@ button:focus-visible,[tabindex]:focus-visible,input:focus-visible,select:focus-v
 .sb-clear{flex:none;width:20px;height:20px;margin-right:-4px;display:grid;place-items:center;border-radius:var(--r-sm);color:var(--muted-foreground)}
 .sb-clear:hover{background:var(--hover);color:var(--foreground)}
 .sb-row mark{background:none;color:var(--foreground);font-weight:600}
+.sb-row.has-excerpt{height:calc(var(--row-h) + 18px)}
+.sb-excerpt{display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:400;color:var(--muted-foreground)}
 /* the thread list hides its bar the way T3's sidebar does (hideScrollbars scrollFade): no bar, and a 24 px fade
    at an edge only as far as there are more threads past it (--fade-top/--fade-end, set by fadeEdges in Sidebar.tsx);
    wheel, trackpad and keys scroll as before, and the rest of the app keeps its 6 px bar */
