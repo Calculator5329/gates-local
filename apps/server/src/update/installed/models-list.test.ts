@@ -209,7 +209,7 @@ describe("with the hourly check", () => {
     l.feed.serve(signedList("1.2.3", ["linux"], key.privateKey));
     const module = copy(l.feed, l);
     expect(await module.check()).toMatchObject({ state: "up-to-date" });
-    expect(l.feed.reads).toEqual([LIST_URL, SIG_URL, MODELS_URL, MODELS_SIG_URL]);
+    await vi.waitFor(() => expect(l.feed.reads).toEqual([LIST_URL, SIG_URL, MODELS_URL, MODELS_SIG_URL]));
     await module.close();
   });
 
@@ -219,7 +219,7 @@ describe("with the hourly check", () => {
     l.feed.serve(signedList("1.2.3", ["linux"], key.privateKey));
     const module = copy(l.feed, l);
     await module.check();
-    expect(names(l.held.inUse())).toContain(NEW_MODEL);
+    await vi.waitFor(() => expect(names(l.held.inUse())).toContain(NEW_MODEL));
     await module.close();
   });
 

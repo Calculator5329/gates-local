@@ -1,5 +1,6 @@
 // IR-01: rows B2a and B2b, resumed from every store state the design names
 // (docs/design/installed-updates.md, section 2 table and section 10).
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -127,6 +128,17 @@ describe("IR-01, the restore", () => {
     expect(restoreEntry(dataDir, 4)).toEqual({ kind: "copy-wrong", copy: copyPath(dataDir, 4), holds: null });
     expect(liveFiles(dataDir)).toEqual([STORE_NAME, `${STORE_NAME}-wal`, `${STORE_NAME}-shm`]);
     expect(contents(live)).toEqual({ version: 6, ids: MIGRATED });
+  });
+
+  it("a store copy that is a named pipe is a wrong copy, never opened", { timeout: 5_000 }, () => {
+    const { dataDir } = migrated();
+    const copy = copyPath(dataDir, 4);
+    rmSync(copy);
+    execFileSync("mkfifo", [copy]);
+    // Opening a pipe nothing writes to never returns, so the look runs in a process this test can end.
+    const look = `import { restoreEntry } from ${JSON.stringify(new URL("./restore.ts", import.meta.url).href)}; process.stdout.write(JSON.stringify(restoreEntry(${JSON.stringify(dataDir)}, 4)));`;
+    const ran = spawnSync(process.execPath, ["--input-type=module", "-e", look], { encoding: "utf8", timeout: 3_000 });
+    expect(ran.stdout).toBe(JSON.stringify({ kind: "copy-wrong", copy, holds: null }));
   });
 
   it("intermediate copies present: the copy at storeBefore is the one restored", () => {

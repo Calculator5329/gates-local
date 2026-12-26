@@ -1,9 +1,10 @@
 import type { Settings, UpdateCheck, UpdateStatus, UpdateVersion } from "@gates-local/contracts";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useRef, useState } from "react";
 import { Icon } from "../lib/ui/icons.tsx";
-import { canShowUpdate, canUpdateHere, checkForUpdates, downloadUpdate, showUpdate, updateAndRestart, updateSettings } from "../lib/session/index.ts";
+import { canShowUpdate, canUpdateHere, checkForUpdates, downloadUpdate, showUpdate, updateSettings } from "../lib/session/index.ts";
 import { Grp, Na, Row, Skel, useAct } from "../lib/ui/settings-ui.tsx";
 import { type Maybe, NA, useStore } from "../lib/store/store.ts";
+import { useUpdateAsk } from "./UpdateAsk.tsx";
 import { ITSELF, RESTART, clock, outdated, retryable, ver } from "./update-state.ts";
 
 export const SHOWN_CHANGES = 3;
@@ -26,10 +27,10 @@ function versionLabel(v: UpdateVersion): ReactNode {
   }
 }
 
-function cloneDetail(v: UpdateVersion): string | undefined {
-  if (v.kind === "release") return `Commit ${v.commit}${v.date === undefined ? "" : `, ${day(v.date)}`}.`;
-  if (v.kind === "commit") return v.date === undefined ? undefined : `A commit from ${day(v.date)}.`;
-  return undefined;
+function cloneDetail(v: UpdateVersion, every: boolean): string | undefined {
+  if (v.kind !== "release" && v.kind !== "commit") return undefined;
+  const name = v.kind === "release" ? ver(v.tag) : v.commit;
+  return `Installed: ${name}${v.date === undefined ? "" : `, ${day(v.date)}`}. ${every ? "Off waits for the next release." : "On adds changes between releases."}`;
 }
 
 function linksPage(check: UpdateCheck, folder: boolean): string | undefined {
@@ -153,6 +154,9 @@ export interface UpdatesViewProps {
   readonly downloadErrSince?: number | null;
   readonly folderErr?: string | null;
   readonly open?: boolean;
+  readonly ask?: ReactNode;
+  readonly live?: ReactNode;
+  readonly acts?: Ref<HTMLSpanElement>;
   readonly onCheck: () => void;
   readonly onDownload?: () => void;
   readonly onFolder?: () => void;
@@ -191,7 +195,7 @@ export function UpdatesView(p: UpdatesViewProps) {
   const folderErr = keptDownload(check) ? (p.folderErr ?? null) : null;
   const err = canControl ? (updateErr ?? folderErr ?? downloadErr ?? checkErr) : null;
   const switches = settings !== undefined && !p.settingsLocked && canControl;
-  const detail = p.status === undefined ? undefined : cloneDetail(p.status.version);
+  const detail = p.status === undefined ? undefined : cloneDetail(p.status.version, every);
   const fold = clone && switches;
   const label = p.status === undefined ? <>Version <Skel w="4em" /></> : versionLabel(p.status.version);
   const desc =
@@ -208,7 +212,7 @@ export function UpdatesView(p: UpdatesViewProps) {
     <Grp title="Updates" busy={p.status === undefined} {...(more === undefined ? {} : { action: more })}>
       <Row label={label} desc={desc}>
         {(clone || installed) && canControl ? (
-          <span className="upd-acts">
+          <span className="upd-acts" ref={p.acts}>
             <PageLink check={check} folder={canShow} />
             <StateAction
               check={check}
@@ -222,9 +226,11 @@ export function UpdatesView(p: UpdatesViewProps) {
               onDownload={p.onDownload}
               onFolder={p.onFolder}
             />
+            {p.live}
           </span>
         ) : null}
       </Row>
+      {p.ask}
       {(clone || installed) && switches ? (
         <Row label="Check for updates automatically" desc={installed ? "Checks hourly and downloads newer versions." : "Asks this clone's git remote hourly."} err={p.switchErr ?? null}>
           <button type="button" className="switch" role="switch" data-testid="settings.updates.automatic" aria-checked={automatic} aria-label="Check for updates automatically" onClick={() => p.onAutomatic?.(!automatic)} />
@@ -255,6 +261,8 @@ export function Updates() {
   const [downloadErr, runDownload] = useAct();
   const [downloadErrSince, setDownloadErrSince] = useState<number | null>(null);
   const [folderErr, runFolder] = useAct();
+  const acts = useRef<HTMLSpanElement>(null);
+  const ask = useUpdateAsk({ name: "settings.updates", covered: (s) => s.panel !== null, focusBack: () => acts.current?.querySelector("button")?.focus() });
   const updateErr = useStore((s) => s.updateError);
   const updating = useStore((s) => s.updateInstalling || (s.update !== NA && s.update?.installing === true));
   const target = status === NA || status?.lastCheck?.state !== "newer" ? undefined : status.lastCheck.target;
@@ -287,7 +295,10 @@ export function Updates() {
       }}
       onEveryChange={(on) => void runSwitch(updateSettings({ updateEveryChange: on }))}
       onAutomatic={(on) => void runSwitch(updateSettings({ updateAutomatic: on }))}
-      onUpdate={() => void updateAndRestart()}
+      onUpdate={ask.press}
+      ask={ask.panel}
+      live={ask.live}
+      acts={acts}
     />
   );
 }

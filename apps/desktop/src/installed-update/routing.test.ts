@@ -7,10 +7,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { acquireFileLock } from "@gates-local/update/lock";
+import { decideLaunch } from "./launch-kinds.ts";
 import { copyOf, launchFacts, probeUpdateLock, routeUnrouted, takeProfileLock, tokenWait } from "./routing.ts";
 import { writeResult } from "./results.ts";
 import { approve, LOCK_NAME, transactionFile, writeIntent } from "@gates-local/update/installed/transaction";
-import { earlierFailure, otherCopy, secondLaunch } from "@gates-local/update/installed/words";
+import { earlierFailure, otherCopy, secondLaunch, transactionUnreadable } from "@gates-local/update/installed/words";
 
 const roots: string[] = [];
 const pids: number[] = [];
@@ -64,6 +65,17 @@ describe("launch routing facts", () => {
     rmSync(transactionFile(dir));
     writeResult(dir, { id: "tx", from: "1", to: "2", outcome: "rollback-failed", keeps: [], words: { text: "x" } });
     expect(launchFacts(copy, ["/app"], {}).rollbackFailed).toBe(true);
+  });
+
+  it("RT-09 an update record that is there and cannot be read is a page naming it, never a crash before any window", () => {
+    const states: ((file: string) => void)[] = [file => mkdirSync(file)];
+    if (process.getuid?.() !== 0) states.push(file => writeFileSync(file, "{}", { mode: 0o000 }));
+    for (const spoil of states) {
+      const dir = dataDir(), file = transactionFile(dir);
+      spoil(file);
+      expect(decideLaunch(launchFacts({ program: "/apps/Gates-Local.AppImage", dataDir: dir }, ["/app"], {}))).toEqual({ kind: "transaction-unreadable", transactionFile: file, words: transactionUnreadable(file) });
+      expect(route(dir)).toEqual({ started: [], said: [transactionUnreadable(file).text] });
+    }
   });
 
   it("RT-03 this copy is named by real paths, and a data folder not made yet by its resolved path", () => {

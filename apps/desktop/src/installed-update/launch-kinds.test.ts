@@ -2,7 +2,7 @@
 // launch, one lock rule each") and each refusal.
 import { expect, it } from "vitest";
 import { STARTUP_TOKEN_ENV } from "@gates-local/update/startup";
-import { decideLaunch, decideUnrouted, WATCH_FLAG, type LaunchFacts, type LaunchKind, type UnroutedFacts } from "./launch-kinds.ts";
+import { AS_IT_IS_FLAG, decideLaunch, decideUnrouted, WATCH_FLAG, type LaunchFacts, type LaunchKind, type UnroutedFacts } from "./launch-kinds.ts";
 import { approve, transactionFile, type InstalledTransaction } from "@gates-local/update/installed/transaction";
 import * as words from "@gates-local/update/installed/words";
 
@@ -18,6 +18,7 @@ const elsewhere: InstalledTransaction = { ...launchNew, copy: { ...here, program
 
 const facts = (f: Partial<LaunchFacts>): LaunchFacts => ({ argv: ["/apps/Gates-Local.AppImage"], env: {}, copy: here, transaction: null, updateLock: "free", rollbackFailed: false, ...f });
 const watch = [`/apps/Gates-Local.AppImage`, `${WATCH_FLAG}=${file}`];
+const asItIs = ["/apps/Gates-Local.AppImage", AS_IT_IS_FLAG];
 const token = (t: string) => ({ [STARTUP_TOKEN_ENV]: t });
 
 const rows: readonly [string, Partial<LaunchFacts>, LaunchKind][] = [
@@ -50,6 +51,12 @@ const rows: readonly [string, Partial<LaunchFacts>, LaunchKind][] = [
   ["ordinary, this copy's transaction at cleanup, update.lock free: retry row C, then start", { transaction: at("cleanup", { ending: "updated" }) }, { kind: "ordinary-after-cleanup", transactionFile: file }],
   ["ordinary, at cleanup with update.lock held", { transaction: at("cleanup", { ending: "updated" }), updateLock: "held" }, { kind: "say-and-exit", why: "updating", words: words.secondLaunch() }],
   ["ordinary, a transaction that does not decode", { transaction: "unreadable" }, { kind: "transaction-unreadable", transactionFile: file, words: words.transactionUnreadable(file) }],
+  // The page of an update that could not carry on starts the app as it is, only while the update has moved nothing.
+  ["start as it is, nothing moved yet", { argv: asItIs, transaction: at("keep-previous") }, { kind: "ordinary" }],
+  ["start as it is, nothing moved yet, an undismissed rollback-failed result", { argv: asItIs, transaction: base, rollbackFailed: true }, { kind: "show-earlier-failure", words: words.earlierFailure() }],
+  ["start as it is, from the replace on", { argv: asItIs, transaction: at("replace") }, { kind: "become-watcher", transactionFile: file }],
+  ["start as it is, a store set aside", { argv: asItIs, transaction: at("restore-install", { t1: { token: "T1", boot: "b" } }) }, { kind: "become-watcher", transactionFile: file }],
+  ["start as it is, update.lock held", { argv: asItIs, transaction: base, updateLock: "held" }, { kind: "say-and-exit", why: "updating", words: words.secondLaunch() }],
   ["an empty token is no token", { env: token(""), transaction: launchNew }, { kind: "become-watcher", transactionFile: file }],
 ];
 

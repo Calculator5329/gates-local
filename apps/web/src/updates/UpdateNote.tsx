@@ -27,6 +27,11 @@ export function UpdateNoteView({ result, onDismiss }: { result: UpdateResult; on
           <button type="button" className="btn outline" data-testid="ui.update-note.dismiss" onClick={onDismiss}>
             Dismiss
           </button>
+          {result.page === undefined ? null : (
+            <a className="btn ghost" href={result.page} data-testid="ui.update-note.release-page" target="_blank" rel="noreferrer noopener">
+              Release page
+            </a>
+          )}
         </div>
       </div>
     </div>

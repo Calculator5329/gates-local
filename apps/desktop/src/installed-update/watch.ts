@@ -7,7 +7,8 @@ import { verifyManifest, type ReleaseArtifact, type ReleaseManifest } from "@gat
 import { compare, parseRelease } from "@gates-local/update/semver";
 import { exists, identify, ioCode, ioDest, ioPath, isFullDisk, realFileOps, sameIdentity, savedFile, type FileOps, type Identity } from "@gates-local/update/installed/files";
 import { inUse } from "@gates-local/update/installed/in-use";
-import { flushProgramFolder, holds, keepPrevious, programPaths, putBack, recoverStage, removeKept, removeStaging, renameIntoPlace, type ProgramPaths } from "./linux.ts";
+import { inTheWay, pauseCause, stillTheOldProgram } from "./halt.ts";
+import { flushProgramFolder, holds, keepPrevious, keptFiles, programPaths, putBack, recoverStage, removeKept, removeStaging, renameIntoPlace, type ProgramPaths } from "./linux.ts";
 import { asideFolder, copyPath, installCopy, restoreEntry, setAside, STORE_NAME, storeVersion } from "./restore.ts";
 import type { StopPoint } from "./stop-points.ts";
 import {
@@ -15,7 +16,7 @@ import {
   type Approval, type Ending, type InstalledTransaction, type Intent, type TokenLaunch,
 } from "@gates-local/update/installed/transaction";
 import * as words from "@gates-local/update/installed/words";
-import type { PauseCause, Words } from "@gates-local/update/installed/words";
+import type { Words } from "@gates-local/update/installed/words";
 
 export const ACK_TIMEOUT_MS = 60_000;
 
@@ -77,7 +78,7 @@ export function beginUpdate(a: Approval, fx: BeginEffects): Begin {
   const file = transactionFile(a.copy.dataDir);
   const tx = approve(a);
   if (exists(file)) {
-    const pending = finishCleanup(file, fs, fx.lock, downloadFolder(tx));
+    const pending = settleLeft(file, a, fs, fx.lock, downloadFolder(tx));
     if (pending !== null) return { kind: "refused", words: pending };
   }
   fs.mkdir(path.dirname(file), 0o700);
@@ -88,24 +89,46 @@ export function beginUpdate(a: Approval, fx: BeginEffects): Begin {
   return { kind: "begun", transaction: tx };
 }
 
-function finishCleanup(file: string, fs: FileOps, lock: LockOptions | undefined, keep: string): Words | null {
-  const tx = readTransaction(file);
-  if (tx === null) return null;
-  if (tx.intent !== "cleanup" || !ownCopy(file, tx)) throw new Error(`${file} is an unfinished update at ${tx.intent}: the launch routing resumes it first`);
-  const acquired = acquireFileLock(path.join(path.dirname(file), LOCK_NAME), lock);
-  if (!acquired.ok) return words.cleanupPending(leftOver(tx, keep));
-  let cleaned: boolean;
+function settleLeft(file: string, a: Approval, fs: FileOps, lock: LockOptions | undefined, keep: string): Words | null {
+  let tx: InstalledTransaction | null;
   try {
-    cleaned = cleanupFiles(file, tx, fs, keep);
+    tx = readTransaction(file);
+  } catch (e) {
+    if (e instanceof UnreadableTransaction) return words.transactionUnreadable(file);
+    throw e;
+  }
+  if (tx === null) return null;
+  const ours = ownCopy(file, tx);
+  if (tx.intent !== "cleanup" && !(ours && putOff(tx, a.main))) throw new Error(`${file} is an unfinished update at ${tx.intent}: the launch routing resumes it first`);
+  const pending = words.cleanupPending(ours ? leftOver(tx, keep) : path.dirname(file));
+  const acquired = acquireFileLock(path.join(path.dirname(file), LOCK_NAME), lock);
+  if (!acquired.ok) return pending;
+  try {
+    if (ours ? cleanupFiles(file, tx, fs, keep) : putAside(file, tx, fs)) return null;
   } finally {
     acquired.lock.release();
   }
-  return cleaned ? null : words.cleanupPending(leftOver(tx, keep));
+  return ours ? words.cleanupPending(leftOver(tx, keep)) : pending;
+}
+
+// why: a watcher this same app approved may not have taken the lock yet.
+const putOff = (tx: InstalledTransaction, main: ProcessRecord): boolean =>
+  !(tx.processes.main.pid === main.pid && tx.processes.main.start === main.start) && stillTheOldProgram(tx);
+
+function putAside(file: string, tx: InstalledTransaction, fs: FileOps): boolean {
+  try {
+    fs.rename(file, `${file}.old-${tx.id}`);
+    fs.fsyncDir(path.dirname(file));
+    return true;
+  } catch (e) {
+    if (ioCode(e) === null) throw e;
+    return false;
+  }
 }
 
 function leftOver(tx: InstalledTransaction, keep: string | null): string {
   const p = programPaths(tx.copy.program, tx.id);
-  if ([p.previous, p.incoming, p.previousPart].some(exists)) return p.dir;
+  if (keptFiles(p).length > 0) return p.dir;
   const download = downloadFolder(tx);
   if (download !== keep && exists(download)) return download;
   return path.join(tx.copy.dataDir, UPDATES_FOLDER);
@@ -226,20 +249,11 @@ function stopSentence(r: Run, e: unknown, folder: string): Words | null {
     const volume = target !== null && inProgramFolder(r, target) ? r.p.dir : tx.copy.dataDir;
     return words.disk(volume, tx.to, megabytes(tx.artifact.size, Math.ceil), megabytes(r.fx.freeBytes(volume), Math.floor));
   }
+  const blocked = inTheWay(e);
+  if (blocked !== null) return words.couldNotStartUpdate(blocked);
   if (code !== "EROFS" && code !== "EACCES" && code !== "EPERM") return null;
   if (target !== null && inProgramFolder(r, target)) return words.cannotReplace(code === "EROFS" ? "read-only" : "no-permission", tx.to);
   return words.couldNotStartUpdate(target ?? folder);
-}
-
-function pauseCause(r: Run, e: unknown): PauseCause | null {
-  const code = ioCode(e);
-  if (code === null) return null;
-  if (isFullDisk(code)) return { kind: "disk" };
-  if (code === "EACCES" || code === "EPERM" || code === "EROFS") {
-    const file = ioPath(e);
-    return { kind: "permission", path: file === null ? r.tx.copy.dataDir : path.dirname(file) };
-  }
-  return null;
 }
 
 function stop(r: Run, sentence: Words, relaunch: boolean): undefined {
@@ -274,7 +288,7 @@ function goingBack(r: Run, body: () => GoingBackDecision): Finished | undefined 
   try {
     decision = body();
   } catch (e) {
-    const cause = pauseCause(r, e);
+    const cause = pauseCause(e, r.tx.copy.dataDir);
     if (cause === null) throw e;
     return stuck(r, words.goBackPaused(r.tx.from, cause));
   }
@@ -436,7 +450,7 @@ async function replaceProgram(r: Run): Promise<Finished | undefined> {
   try {
     flushProgramFolder(r.p, r.fs);
   } catch (e) {
-    const cause = pauseCause(r, e);
+    const cause = pauseCause(e, r.tx.copy.dataDir);
     if (cause === null) throw e;
     return stuck(r, words.replacePaused(cause));
   }

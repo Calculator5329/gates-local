@@ -211,14 +211,16 @@ function decode(file: string, text: string): InstalledTransaction {
   return tx;
 }
 
-/** The unfinished transaction, or null when there is none. Throws UnreadableTransaction for a file that is there and does not decode. */
+/** The unfinished transaction, or null when there is none. Throws UnreadableTransaction for one that is there and cannot be read or does not decode. */
 export function readTransaction(file: string): InstalledTransaction | null {
   let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch (e) {
-    if (ioCode(e) === "ENOENT") return null;
-    throw e;
+    const code = ioCode(e);
+    if (code === "ENOENT") return null;
+    if (code === null) throw e;
+    throw new UnreadableTransaction(file, code);
   }
   return decode(file, text);
 }

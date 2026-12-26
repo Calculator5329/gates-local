@@ -730,7 +730,7 @@ div.think.fold:hover{color:var(--muted-foreground);background:none}
 .grp-a{display:flex;gap:8px}
 .box{border-radius:var(--r-xl);box-shadow:inset 0 0 0 1px var(--border);background:var(--card)}
 .srow{display:flex;align-items:center;gap:16px;padding:14px 16px;min-height:60px}
-.srow+.srow{border-top:1px solid var(--border)}
+.srow+.srow,.cfm+.srow{border-top:1px solid var(--border)}
 .sl{flex:1;min-width:0}
 .sl b{display:block;font-size:14px;font-weight:500}
 .sl .d{display:block;font-size:13px;color:var(--muted-foreground);margin-top:2px;text-wrap:pretty}

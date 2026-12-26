@@ -8,8 +8,8 @@ export interface Words {
   readonly link?: true;
 }
 
-/** Why a replace or a go-back stopped part way: the two returned errors the design names. */
-export type PauseCause = { readonly kind: "disk" } | { readonly kind: "permission"; readonly path: string };
+/** Why an update stopped part way: the two returned errors the design names, or whatever else it met. */
+export type PauseCause = { readonly kind: "disk" } | { readonly kind: "permission"; readonly path: string } | { readonly kind: "error"; readonly message: string };
 
 const say = (text: string): Words => ({ text });
 const withLink = (text: string): Words => ({ text, link: true });
@@ -78,10 +78,20 @@ export const stuck = (version: string): Words =>
   say(`Gates Local could not confirm that version ${version} stopped. Restart your computer and start Gates Local; it will finish going back.`);
 
 // why: a `permission` cause also covers a read-only volume (EROFS), so the clause names neither.
-const because = (cause: PauseCause): string => cause.kind === "disk" ? "the disk is full" : `it cannot change ${cause.path}`;
+function because(cause: PauseCause): string {
+  switch (cause.kind) {
+    case "disk": return "the disk is full";
+    case "permission": return `it cannot change ${cause.path}`;
+    case "error": return `of an error (${cause.message})`;
+  }
+}
 const CARRY_ON = "Nothing was deleted. Fix that, then start Gates Local again; it will carry on from where it stopped.";
 export const replacePaused = (cause: PauseCause): Words => say(`Gates Local could not finish replacing its program file because ${because(cause)}. ${CARRY_ON}`);
 export const goBackPaused = (oldVersion: string, cause: PauseCause): Words => say(`Gates Local could not finish going back to version ${oldVersion} because ${because(cause)}. ${CARRY_ON}`);
+const HALTED = "Gates Local could not carry on with the update because";
+export const updatePaused = (cause: PauseCause): Words => say(`${HALTED} ${because(cause)}. ${CARRY_ON}`);
+/** The update moved nothing yet, so its page has a button that starts the app as it is. */
+export const updateHalted = (cause: PauseCause): Words => say(`${HALTED} ${because(cause)}. You can still start it as it is. Fix that before you update again.`);
 
 export const rollbackFailedStoreCopy = (o: { readonly newVersion: string; readonly oldVersion: string; readonly storeCopy: string; readonly previous: string; readonly dataFolder: string }): Words =>
   withLink(`Version ${o.newVersion} did not start, and Gates Local could not go back to ${o.oldVersion}, because the copy of your chats made before the update was not found at ${o.storeCopy}. Nothing was moved. Version ${o.oldVersion} is saved at ${o.previous}, but it cannot open chats that version ${o.newVersion} has already upgraded. Your chats are in ${o.dataFolder}. Start Gates Local to try version ${o.newVersion} again, or download it again from the release page.`);

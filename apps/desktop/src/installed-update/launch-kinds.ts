@@ -1,10 +1,14 @@
 import { brokenForTest } from "@gates-local/update/break-for-test";
 import { STARTUP_TOKEN_ENV } from "@gates-local/update/startup";
-import { transactionFile, type InstalledTransaction } from "@gates-local/update/installed/transaction";
+import { transactionFile, type InstalledTransaction, type Intent } from "@gates-local/update/installed/transaction";
 import * as words from "@gates-local/update/installed/words";
 import type { Words } from "@gates-local/update/installed/words";
 
 export const WATCH_FLAG = "--gates-local-update-watch";
+// why: a halted update that has moved nothing must not keep the person out of the app.
+export const AS_IT_IS_FLAG = "--gates-local-update-as-it-is";
+const MOVED_NOTHING: ReadonlySet<Intent> = new Set(["approved", "identified", "stage", "keep-previous"]);
+export const movedNothing = (intent: Intent): boolean => MOVED_NOTHING.has(intent) || brokenForTest("as-it-is-from-any-step");
 // why: a double-click's launch still on its way out must not read as a failed start and go back.
 export const PROFILE_LOCK_RETRY_MS = 5_000;
 
@@ -91,5 +95,6 @@ export function decideLaunch(f: LaunchFacts): LaunchKind {
   }
   if (f.updateLock === "held") return { kind: "say-and-exit", why: "updating", words: words.secondLaunch() };
   if (tx.intent === "cleanup") return { kind: "ordinary-after-cleanup", transactionFile: ours };
+  if (f.argv.includes(AS_IT_IS_FLAG) && movedNothing(tx.intent)) return startOrEarlierFailure(f.rollbackFailed);
   return { kind: "become-watcher", transactionFile: ours };
 }

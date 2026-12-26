@@ -100,13 +100,14 @@ describe("section 8, word for word", () => {
   });
 
   it("replace paused and go-back paused, for a full disk and for a path it cannot change (no permission, or a read-only volume)", () => {
-    for (const [state, make] of [["replace paused", (c: words.PauseCause) => words.replacePaused(c)], ["go-back paused", (c: words.PauseCause) => words.goBackPaused("1.4.0", c)]] as const) {
+    for (const [state, make] of [["replace paused", (c: words.PauseCause) => words.replacePaused(c)], ["go-back paused", (c: words.PauseCause) => words.goBackPaused("1.4.0", c)], ["update halted, nothing moved", words.updateHalted], ["update halted, part way", words.updatePaused]] as const) {
       const text = quoted(cell(state))[0] ?? "";
       const open = text.indexOf("<the disk is full / ");
       const close = text.indexOf(">>", open) + 2;
       const before = text.slice(0, open), after = text.slice(close);
       expect(make({ kind: "disk" })).toEqual({ text: fill(`${before}the disk is full${after}`, v) });
       expect(make({ kind: "permission", path: "/apps" })).toEqual({ text: fill(`${before}it cannot change /apps${after}`, v) });
+      expect(make({ kind: "error", message: "EIO: i/o error" })).toEqual({ text: fill(`${before}of an error (EIO: i/o error)${after}`, v) });
     }
   });
 

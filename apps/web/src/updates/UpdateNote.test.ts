@@ -29,3 +29,13 @@ it("a phone, where update.dismissResult is computer-only, still offers Dismiss f
   (dismiss.props["onClick"] as () => void)();
   expect(store.dismiss).toHaveBeenCalledTimes(1);
 });
+
+it("a failed update's note that sends the person to the release page has the link beside Dismiss", () => {
+  const line = "The update to version 1.3.0 did not finish. Run Setup.exe or download version 1.3.0 from the release page to finish or repair it.";
+  const links = (page?: string) => {
+    store.state = { update: { result: { at: 1, outcome: "stopped", line, ...(page === undefined ? {} : { page }) } } };
+    return nodes(UpdateNote()).filter(n => n.type === "a").map(n => [n.props["href"], n.props["children"]]);
+  };
+  expect(links("https://example.invalid/releases/latest")).toEqual([["https://example.invalid/releases/latest", "Release page"]]);
+  expect(links()).toEqual([]);
+});

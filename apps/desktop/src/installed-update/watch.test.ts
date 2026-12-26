@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { acquireFileLock } from "@gates-local/update/lock";
 import { holds } from "./linux.ts";
 import { contents, copyStore } from "./store-fixture.ts";
-import { updateLockFile, type InstalledTransaction } from "@gates-local/update/installed/transaction";
+import { approve, updateLockFile, type InstalledTransaction } from "@gates-local/update/installed/transaction";
 import { beginUpdate, resumeWatcher, retryCleanup, runWatcher, type WatcherEffects } from "./watch.ts";
 import { attempt, BEFORE, checkInvariants, FROM, MIGRATED, newLog, removeWorlds, STORE_AFTER, STORE_BEFORE, TO, World, type Fault, type RunEnd, type RunLog } from "./watch-fixture.ts";
 import * as words from "@gates-local/update/installed/words";
@@ -210,6 +210,38 @@ describe("an error while writing a failure ending is a crash, never a stop", () 
     expect(again.outcome).toBe("rollback-failed");
     expect(w.transaction()).toBeNull();
     expect(w.named()).toEqual(kept);
+  });
+});
+
+describe("a folder where the update keeps a file of its own", () => {
+  const inTheWay = (file: string) => { mkdirSync(file); writeFileSync(path.join(file, "kept.txt"), "the person's"); };
+  const kept = (file: string) => readFileSync(path.join(file, "kept.txt"), "utf8") === "the person's";
+  const cases = [
+    ["the staged copy", (w: World) => w.paths.incoming],
+    ["the kept old program", (w: World) => w.paths.previous],
+    ["the kept old program's part file", (w: World) => w.paths.previousPart],
+  ] as const;
+  it.each(cases)("at %s: the update stops naming it, leaves it alone, and the app starts", async (_name, at) => {
+    const w = new World(), folder = at(w);
+    inTheWay(folder);
+    const log = newLog();
+    const fx = w.effects(log);
+    beginUpdate(w.approval, { spawnWatcher: () => undefined, fs: fx.fs, earlierFailure: false });
+    // A volume without hard links is the only way to the part file.
+    w.faults = folder === w.paths.previousPart ? [{ op: "link", match: is(w.paths.previous), code: "EPERM" }] : [];
+    const end = await attempt(() => runWatcher(w.file, fx));
+    expect(end).toEqual({ outcome: "stopped", words: words.couldNotStartUpdate(folder), cleaned: true, startApp: true });
+    expect([holds(w.program, w.old, w.new), kept(folder), w.transaction()]).toEqual(["old", true, null]);
+  });
+
+  it("at the store's restoring file: the go-back pauses naming it, and finishes once it is gone", async () => {
+    const w = new World({ newAcks: false }), folder = `${w.live}.restoring`;
+    inTheWay(folder);
+    const { end } = await update(w);
+    expect(end).toEqual({ outcome: "stuck", words: words.goBackPaused(FROM, { kind: "permission", path: folder }), intent: "restore-install" });
+    expect(kept(folder)).toBe(true);
+    rmSync(folder, { recursive: true });
+    expect((await resume(w)).end).toEqual({ outcome: "rolled-back", cleaned: true, startApp: false });
   });
 });
 
@@ -801,6 +833,36 @@ describe("row H is the one door: a new approval is refused, changing nothing, wh
     } finally {
       held.lock.release();
     }
+  });
+
+  it("another data folder's leftover record is put aside and the update goes on, touching no file the record names", () => {
+    const w = new World(), other = new World();
+    const record = JSON.stringify({ ...approve(other.approval), id: "theirs", intent: "cleanup", ending: "updated" });
+    writeFileSync(w.file, record);
+    const theirs = other.snapshot();
+    const begun = beginUpdate(next(w), { spawnWatcher: spawnNothing, fs: w.effects(newLog()).fs, earlierFailure: false });
+    expect(begun).toMatchObject({ kind: "begun", transaction: { id: "tx2" } });
+    expect(readFileSync(`${w.file}.old-theirs`, "utf8")).toBe(record);
+    expect(other.snapshot()).toEqual(theirs);
+    lockIsFree(w);
+  });
+
+  it("an update put off before it moved anything is dropped for the next approval, but not while its own approval may still be starting", async () => {
+    const w = new World();
+    const fx = w.effects(newLog(), "S2.after");
+    beginUpdate(w.approval, { spawnWatcher: spawnNothing, fs: fx.fs, earlierFailure: false });
+    expect(await attempt(() => runWatcher(w.file, fx))).toEqual({ outcome: "crashed", point: "S2.after" });
+    const again = (approval: World["approval"]) => beginUpdate(approval, { spawnWatcher: spawnNothing, fs: w.effects(newLog()).fs, earlierFailure: false });
+    expect(() => again(next(w))).toThrow(/unfinished update at keep-previous/);
+    const laterApp = { ...next(w), main: { pid: 900, start: "start-900", uptime: w.uptime } };
+    expect(again(laterApp)).toMatchObject({ kind: "begun", transaction: { id: "tx2", intent: "approved" } });
+    expect([holds(w.program, w.old, w.new), existsSync(w.paths.previous), existsSync(w.paths.incoming), existsSync(w.artifactFile)]).toEqual(["old", false, false, true]);
+  });
+
+  it("a record that cannot be read: the click is refused with the sentence that names it", () => {
+    const w = new World();
+    mkdirSync(w.file);
+    expect(beginUpdate(w.approval, { spawnWatcher: spawnNothing, fs: w.effects(newLog()).fs, earlierFailure: false })).toEqual({ kind: "refused", words: words.transactionUnreadable(w.file) });
   });
 
   it("an undismissed rollback-failed result of an earlier update: the earlier-failure sentence, nothing written", () => {

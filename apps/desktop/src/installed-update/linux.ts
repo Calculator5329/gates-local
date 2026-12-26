@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import path from "node:path";
 import { brokenForTest } from "@gates-local/update/break-for-test";
 import { exists, identify, ioCode, removeIfPresent, sameIdentity, type FileOps, type Identity } from "@gates-local/update/installed/files";
@@ -89,12 +90,17 @@ export function putBack(p: ProgramPaths, ops: FileOps): void {
   ops.fsyncDir(p.dir);
 }
 
-export function removeStaging(p: ProgramPaths, ops: FileOps): void {
-  const removed = [removeIfPresent(p.incoming, ops), removeIfPresent(p.previousPart, ops)];
-  if (removed.some(Boolean)) ops.fsyncDir(p.dir);
+// why: the update makes only files at these names, so a folder there is someone else's.
+const ourFiles = (files: readonly string[]): string[] => files.filter(file => exists(file) && !lstatSync(file).isDirectory());
+
+function removeOurs(p: ProgramPaths, files: readonly string[], ops: FileOps): void {
+  const present = ourFiles(files);
+  for (const file of present) ops.unlink(file);
+  if (present.length > 0) ops.fsyncDir(p.dir);
 }
 
-export function removeKept(p: ProgramPaths, ops: FileOps): void {
-  const removed = [removeIfPresent(p.previous, ops), removeIfPresent(p.incoming, ops), removeIfPresent(p.previousPart, ops)];
-  if (removed.some(Boolean)) ops.fsyncDir(p.dir);
-}
+export const keptFiles = (p: ProgramPaths): string[] => ourFiles([p.previous, p.incoming, p.previousPart]);
+
+export const removeStaging = (p: ProgramPaths, ops: FileOps): void => removeOurs(p, [p.incoming, p.previousPart], ops);
+
+export const removeKept = (p: ProgramPaths, ops: FileOps): void => removeOurs(p, keptFiles(p), ops);

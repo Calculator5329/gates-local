@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, wr
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { rule } from "@gates-local/update/rules-testing";
 import { replaceability, type ReplaceFacts } from "./replaceable.ts";
 
 const roots: string[] = [];
@@ -25,7 +26,9 @@ function appImage(dir: string, name = "Gates-Local.AppImage"): string {
   writeFileSync(file, "program");
   return file;
 }
-const facts = (f: Partial<ReplaceFacts>): ReplaceFacts => ({ platform: "linux", packaged: true, env: {}, testBuild: false, ...f });
+/** This process runs from the folder the AppImage runtime opened, unless a case says otherwise. */
+const OPENED = { APPDIR: path.dirname(process.execPath) };
+const facts = (f: Partial<ReplaceFacts>): ReplaceFacts => ({ platform: "linux", packaged: true, testBuild: false, execPath: process.execPath, ...f, env: { ...OPENED, ...f.env } });
 const error = (code: string) => () => { throw Object.assign(new Error(code), { code }); };
 
 describe("Restart to update: who may update", () => {
@@ -63,6 +66,17 @@ describe("Restart to update: who may update", () => {
     mkdirSync(path.join(root, "dir.AppImage"));
     expect(replaceability(facts({ env: { APPIMAGE: path.join(root, "dir.AppImage") } })).restart).toBe("not-appimage");
     expect(replaceability(facts({ env: { APPIMAGE: appImage(path.join(root, "app"), "gates-local") } })).restart).toBe("not-appimage");
+  });
+
+  rule("RP-07 another program's AppImage, inherited from a terminal inside it, is never this copy's file", { without: "any-appimage-is-ours", fails: /another program's file would be replaced/ }, () => {
+    const editor = folder();
+    const file = appImage(path.join(editor, "app"), "Editor.AppImage");
+    mkdirSync(path.join(editor, "opened"));
+    const inherited = { APPIMAGE: file, APPDIR: path.join(editor, "opened") };
+    expect(replaceability(facts({ env: inherited })), "another program's file would be replaced").toEqual({ restart: "not-appimage", program: null });
+    // Its pinned-folder sentence names no file either, and a runtime that left no folder proves nothing.
+    expect(replaceability(facts({ env: { ...inherited, GATES_LOCAL_DATA_DIR: "/data" } }))).toEqual({ restart: "pinned", program: null });
+    expect(replaceability(facts({ env: { ...inherited, APPDIR: "" } }))).toEqual({ restart: "not-appimage", program: null });
   });
 
   it("RP-04 a data folder pinned by GATES_LOCAL_DATA_DIR is refused, except in a test build", () => {

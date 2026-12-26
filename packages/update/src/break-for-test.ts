@@ -14,6 +14,8 @@
  * - delete-a-folder-in-use: a version folder is deleted without asking whether it is in use.
  * - go-back-drops-the-store: going back deletes the thread store it should move aside.
  * - any-ready-note-counts: a ready note from any launch counts as this one's.
+ * - as-it-is-from-any-step: a halted update's page starts the app as it is whatever the update has moved.
+ * - any-appimage-is-ours: the AppImage the environment names is taken for this copy's own file without checking that this program runs from it.
  */
 export const BREAKS = [
   "grace-is-the-short-one",
@@ -30,6 +32,8 @@ export const BREAKS = [
   "delete-a-folder-in-use",
   "go-back-drops-the-store",
   "any-ready-note-counts",
+  "as-it-is-from-any-step",
+  "any-appimage-is-ours",
 ] as const;
 
 export type Break = (typeof BREAKS)[number];

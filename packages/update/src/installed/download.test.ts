@@ -168,8 +168,16 @@ describe("downloading a version", () => {
 
   it("says it could not download when the server fails, and keeps nothing", async () => {
     page.serve(good());
-    expect(await downloadRelease(options())).toMatchObject({ kind: "could-not-download", detail: "the server has no such file" });
+    expect(await downloadRelease(options())).toMatchObject({ kind: "could-not-download", why: "missing", detail: "the server has no such file" });
     expect(fs.existsSync(folder())).toBe(false);
+  });
+
+  it("says it could not save the file when the updates folder takes no write, and asks the server for nothing", async (ctx) => {
+    if (platform === "win32" || process.getuid?.() === 0) ctx.skip();
+    page.serve(good(), { file: FILE, bytes: BYTES });
+    fs.mkdirSync(updatesDir(), { mode: 0o500 });
+    expect(await downloadRelease(options())).toMatchObject({ kind: "could-not-download", why: "write" });
+    expect(page.requests).toEqual([]);
   });
 
   it("gives up on a server that trickles below the minimum rate", async () => {
@@ -182,7 +190,7 @@ describe("downloading a version", () => {
       return true;
     });
     const outcome = await downloadRelease(options(good(), { slowest: { windowMs: 300, bytes: 1_000 } }));
-    expect(outcome).toEqual({ kind: "could-not-download", detail: "the download was slower than 1000 bytes in 0.3 seconds" });
+    expect(outcome).toEqual({ kind: "could-not-download", why: "network", detail: "the download was slower than 1000 bytes in 0.3 seconds" });
     await page.hangUps[0];
     expect(fs.existsSync(folder())).toBe(false);
   });
@@ -422,7 +430,7 @@ describe("the folder's place", () => {
       const look: Look = { ...nothing, launchers: () => [path.join(folder(), FILE)] };
       expect(await verifyPrepared({ ...identity(), version: VERSION, look })).toMatchObject({ ok: false });
       expect(await preparedRelease({ ...identity(), version: VERSION, list: good().list, look })).toMatchObject({ ok: false });
-      expect(await downloadRelease(options(good(), { look }))).toEqual({ kind: "could-not-download", detail: "its folder is in use: a launcher starts a file in it" });
+      expect(await downloadRelease(options(good(), { look }))).toEqual({ kind: "could-not-download", why: "in-use", detail: "its folder is in use: a launcher starts a file in it" });
       expect(inFolder()).toEqual([FILE, LIST_FILE, SIGNATURE_FILE].toSorted());
       expect(page.requests).toEqual([]);
     });

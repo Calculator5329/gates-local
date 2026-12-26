@@ -127,8 +127,8 @@ has a path.
 
 | Feature | What it is, and where | Code | Tests |
 | --- | --- | --- | --- |
-| **General › Updates** | Version, Check for updates, Update, and the switches for automatic checks and every change. Settings › General. | web: `updates/SettingsUpdates.tsx`, `updates/update-state.ts`, `updates/updates.ts`<br>server: `update`<br>packages: `update` | `updates` |
-| **Update icon** | The footer icon that turns into the one click to update, and asks once if a reply is running. The sidebar footer, on the desktop. | web: `updates/Updates.tsx`, `updates/update-install.ts`, `updates/update-work.ts` | `updates`, `sidebar-footer` |
+| **General › Updates** | Version, Check for updates, Update, and the switches for automatic checks and every change. Settings › General. | web: `updates/SettingsUpdates.tsx`, `updates/UpdateAsk.tsx`, `updates/update-state.ts`, `updates/updates.ts`<br>server: `update`<br>packages: `update` | `updates` |
+| **Update icon** | The footer icon that turns into the one click to update, and asks once if a reply is running. The sidebar footer, on the desktop. | web: `updates/Updates.tsx`, `updates/UpdateAsk.tsx`, `updates/update-install.ts`, `updates/update-work.ts` | `updates`, `sidebar-footer` |
 | **Update note** | After an update, a note that says it worked or why it did not, until dismissed. The top of the window after a restart. | web: `updates/UpdateNote.tsx`<br>server: `update/module.ts` | `updates` |
 
 ## Voice

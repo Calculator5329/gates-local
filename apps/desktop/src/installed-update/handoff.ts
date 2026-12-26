@@ -9,7 +9,7 @@ import { STARTUP_TOKEN_ENV } from "@gates-local/update/startup";
 import { processAlive } from "@gates-local/update/process-state";
 import { relaunchEnv } from "../update-launch.ts";
 import { waitForAck } from "./ack.ts";
-import { WATCH_FLAG } from "./launch-kinds.ts";
+import { AS_IT_IS_FLAG, WATCH_FLAG } from "./launch-kinds.ts";
 import { readResult, writeResult } from "./results.ts";
 import { STOP_POINTS, type StopPoint } from "./stop-points.ts";
 import { UPDATES_FOLDER } from "@gates-local/update/installed/transaction";
@@ -134,6 +134,11 @@ export function spawnWatcher(s: HandoffSetup): (transactionFile: string) => void
     const pid = spawnProgram(s.program, [...forwardedArgs(s.argv, s.env, false), `${WATCH_FLAG}=${file}`], launchEnv(s.env, null), spawnedOutput(s.dataDir, s.testBuild));
     logLine(s.dataDir, `watcher started (pid ${pid}) for ${file}`);
   };
+}
+
+export function startAsItIs(s: HandoffSetup): void {
+  const pid = spawnProgram(s.program, [...forwardedArgs(s.argv, s.env, s.testBuild), AS_IT_IS_FLAG], launchEnv(s.env, null), spawnedOutput(s.dataDir, s.testBuild));
+  logLine(s.dataDir, `started as it is, past the update (pid ${pid})`);
 }
 
 export function watcherEffects(s: HandoffSetup): WatcherEffects {

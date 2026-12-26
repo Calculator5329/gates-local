@@ -1,31 +1,15 @@
 import type { UpdateCheck, UpdateInstallRequest, UpdateStatus } from "@gates-local/contracts";
 import type { ActionCall, ActionResult } from "../lib/session/connection.ts";
 import type { setState } from "../lib/store/store.ts";
-import { updateWork, workLines } from "./update-work.ts";
 
 type StartUpdate = (request: UpdateInstallRequest) => Promise<{ readonly ok: true } | { readonly ok: false; readonly message: string }>;
 
-interface Offer {
-  readonly seen: string;
-  readonly ask: string;
-  readonly matches: (target: string) => boolean;
-}
-
-function offerOf(status: UpdateStatus): Offer | undefined {
+// why: an installed copy's target is its version and the digest of the exact signed list
+function takes(status: UpdateStatus): ((target: string) => boolean) | undefined {
   const check = status.lastCheck;
   if (status.approval === undefined) return undefined;
-  if (check?.state === "available" && check.targetCommit !== undefined) {
-    const commit = check.targetCommit;
-    return {
-      seen: commit,
-      ask: `Update to ${check.target} (${commit}) and restart Gates Local?\n\n${check.notes ?? check.changes.slice(0, 3).join("\n")}`,
-      matches: (target) => target === commit,
-    };
-  }
-  if (check?.state === "newer" && check.restart === true) {
-    const version = check.target;
-    return { seen: version, ask: `Restart Gates Local to update to version ${version}?\n\nGates Local will close, update and reopen.`, matches: (target) => target.startsWith(`${version}:`) };
-  }
+  if (check?.state === "available" && check.targetCommit !== undefined) return (target) => target === check.targetCommit;
+  if (check?.state === "newer" && check.restart === true) return (target) => target.startsWith(`${check.target}:`);
   return undefined;
 }
 
@@ -34,7 +18,7 @@ function nothing(check: UpdateCheck | null): string {
   return "Check for updates and review the target before installing.";
 }
 
-export async function installUpdate(act: ActionCall, start: StartUpdate, prior: string | undefined, applyServerEvent: typeof setState, approved?: string): Promise<ActionResult> {
+export async function installUpdate(act: ActionCall, start: StartUpdate, applyServerEvent: typeof setState, approved: string): Promise<ActionResult> {
   let error: string | null = null;
   let accepted = false;
   let reservation: string | undefined;
@@ -45,34 +29,29 @@ export async function installUpdate(act: ActionCall, start: StartUpdate, prior: 
     let snapshot = status.value;
     if (snapshot.installing === true) { error = "Gates Local is already closing to update. Try again after it reopens."; return error; }
     installed = snapshot.version.kind === "installed";
-    if (!installed && offerOf(snapshot) === undefined) {
+    if (!installed && takes(snapshot) === undefined) {
       const checked = await act("update.check", {}, "check the update target");
       if (!checked.ok) { error = checked.message; return error; }
       snapshot = checked.value;
     }
-    let changed = prior !== offerOf(snapshot)?.seen;
-    for (;;) {
-      applyServerEvent({ update: snapshot });
-      const offer = offerOf(snapshot);
-      if (offer === undefined || snapshot.approval === undefined) {
-        error = nothing(snapshot.lastCheck);
-        return error;
-      }
-      if (approved !== undefined && snapshot.approval !== approved) return null;
-      const work = updateWork(snapshot.activity);
-      const stops = (snapshot.activity?.length ?? 1) > 0;
-      if (approved === undefined && (changed || stops) && !window.confirm([offer.ask, ...(work?.length === 0 ? [] : ["", ...workLines(work)])].join("\n"))) return null;
-      const prepared = await act("update.prepare", { approval: snapshot.approval }, "reserve the approved update");
-      if (!prepared.ok) { error = prepared.message; return error; }
-      if (prepared.value.state === "blocked") { error = prepared.value.message; return error; }
-      if (prepared.value.state === "changed") { snapshot = prepared.value.status; changed = true; continue; }
-      reservation = prepared.value.reservation;
-      if (!offer.matches(prepared.value.target)) { error = "The approved update target changed. Check for updates again before installing."; return error; }
-      const result = await start({ reservation, target: prepared.value.target });
-      accepted = result.ok;
-      error = result.ok ? null : result.message;
+    applyServerEvent({ update: snapshot });
+    const matches = takes(snapshot);
+    if (matches === undefined) { error = nothing(snapshot.lastCheck); return error; }
+    if (snapshot.approval !== approved) return null;
+    const prepared = await act("update.prepare", { approval: approved }, "reserve the approved update");
+    if (!prepared.ok) { error = prepared.message; return error; }
+    if (prepared.value.state === "blocked") { error = prepared.value.message; return error; }
+    if (prepared.value.state === "changed") {
+      applyServerEvent({ update: prepared.value.status });
+      if (takes(prepared.value.status) === undefined) error = nothing(prepared.value.status.lastCheck);
       return error;
     }
+    reservation = prepared.value.reservation;
+    if (!matches(prepared.value.target)) { error = "The approved update target changed. Check for updates again before installing."; return error; }
+    const result = await start({ reservation, target: prepared.value.target });
+    accepted = result.ok;
+    error = result.ok ? null : result.message;
+    return error;
   } catch (cause) {
     const instead = installed ? "Try Restart to update again." : "Run pnpm run app-update in the Gates Local folder instead.";
     error = `Couldn't start the update (${cause instanceof Error ? cause.message : String(cause)}). ${instead}`;

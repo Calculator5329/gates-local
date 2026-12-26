@@ -1,4 +1,4 @@
-// The footer's update button and its ask, mounted for real (react-dom on the fake DOM).
+// The one ask before an update, from the footer's button and from Settings' row, mounted for real (react-dom on the fake DOM).
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import type { UpdateStatus } from "@gates-local/contracts";
@@ -12,19 +12,23 @@ const h = vi.hoisted(() => ({
   downloadUpdate: vi.fn<() => Promise<string | null>>(),
   dismissUpdateResult: vi.fn<() => Promise<void>>(),
   openSettings: vi.fn(),
+  confirm: vi.fn(() => true),
   closeTip: vi.fn(),
   tipOpen: false,
 }));
 vi.mock("../lib/session/index.ts", () => ({
+  canShowUpdate: () => false,
   canUpdateHere: () => true,
   checkForUpdates: h.checkForUpdates,
   dismissUpdateResult: h.dismissUpdateResult,
   downloadUpdate: h.downloadUpdate,
   openSettings: h.openSettings,
   readUpdateStatus: h.readUpdateStatus,
+  showUpdate: vi.fn(),
   updateAndRestart: h.updateAndRestart,
+  updateSettings: vi.fn(),
 }));
-vi.mock("../lib/ui/ui.tsx", () => ({ closeTip: h.closeTip, esc: (s: string) => s }));
+vi.mock("../lib/ui/ui.tsx", async (original) => ({ ...await original<typeof import("../lib/ui/ui.tsx")>(), closeTip: h.closeTip }));
 
 const doc = new FakeDocument();
 type Listener = { type: string; fn: (e: unknown) => void };
@@ -32,6 +36,7 @@ const listeners: Listener[] = [];
 let root: Root;
 let store: typeof import("../lib/store/store.ts");
 let SidebarUpdate: typeof import("./Updates.tsx").SidebarUpdate;
+let SettingsUpdates: typeof import("./SettingsUpdates.tsx").Updates;
 
 const OFFERED: UpdateStatus = {
   version: { kind: "commit", commit: "abc1234" },
@@ -80,6 +85,7 @@ beforeAll(async () => {
     HTMLIFrameElement: FakeIFrame,
     addEventListener() {},
     removeEventListener() {},
+    confirm: h.confirm,
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
     clearTimeout: (id: number) => clearTimeout(id),
   };
@@ -100,6 +106,7 @@ beforeAll(async () => {
   const { createRoot } = await import("react-dom/client");
   store = await import("../lib/store/store.ts");
   ({ SidebarUpdate } = await import("./Updates.tsx"));
+  ({ Updates: SettingsUpdates } = await import("./SettingsUpdates.tsx"));
   root = createRoot(doc.body.appendChild(doc.createElement("div")) as unknown as Element);
 });
 beforeEach(() => {
@@ -111,7 +118,8 @@ beforeEach(() => {
   h.downloadUpdate.mockReset().mockResolvedValue(null);
   h.dismissUpdateResult.mockReset().mockResolvedValue(undefined);
   h.closeTip.mockReset();
-  store.setState({ update: OFFERED, updateChecking: false, updateInstalling: false, updateError: null, drawer: false, pop: null });
+  h.confirm.mockClear();
+  store.setState({ update: OFFERED, updateChecking: false, updateInstalling: false, updateError: null, drawer: false, pop: null, view: "thread", panel: null });
   act(() => root.render(createElement("div", { className: "sb-foot" }, createElement(SidebarUpdate, { via: (then: () => void) => then() }))));
 });
 afterEach(() => { act(() => root.render(null)); vi.useRealTimers(); });
@@ -181,6 +189,64 @@ it("Go that finds the approval moved on installs nothing, and the ask opens agai
   expect(items().map((li) => li.textContent)).toEqual([REPLY, DOWNLOAD]);
   expect(changedNote()).toBe(`Changed: ${DOWNLOAD}`);
   expect(props(go())["disabled"]).toBe(true);
+});
+
+it("says what changed: the version it updates to, that work only went, and nothing when nothing on it changed", async () => {
+  const region = find((el) => el.getAttribute("role") === "status");
+  expect(region, "a screen reader hears a region only when it was there before its words").not.toBeNull();
+  await click(button());
+  const check = OFFERED.lastCheck as Extract<NonNullable<UpdateStatus["lastCheck"]>, { state: "available" }>;
+  const title = () => ask()?.childNodes.find((c): c is FakeElement => c instanceof FakeElement && c.tagName === "B");
+  await push({ ...OFFERED, approval: "approval-2" });
+  expect([changedNote(), props(go())["disabled"]]).toEqual(["", false]);
+  await push({ ...OFFERED, approval: "approval-3", lastCheck: { ...check, target: "aaa1111" } });
+  expect(title()?.textContent).toBe("Update to aaa1111 and restart?");
+  expect([changedNote(), props(go())["disabled"]]).toEqual(["Changed: now updates to aaa1111.", true]);
+  await act(async () => { vi.advanceTimersByTime(1000); });
+  expect([changedNote(), props(go())["disabled"]]).toEqual(["", false]);
+  await push({ ...OFFERED, approval: "approval-4", activity: [], lastCheck: { ...check, target: "aaa1111" } });
+  expect([changedNote(), props(go())["disabled"]]).toEqual(["What is running changed.", true]);
+  expect(find((el) => el.getAttribute("role") === "status")).toBe(region);
+});
+
+it("the ask closes when Settings or Usage covers it, so Escape reaches what is on top", async () => {
+  for (const over of [{ view: "settings" }, { panel: "usage" }] as const) {
+    await click(button());
+    expect(ask()).not.toBeNull();
+    await act(async () => { store.setState(over); });
+    expect(ask() === null, "the ask stays open behind what covers it").toBe(true);
+    const stopPropagation = vi.fn();
+    await fire("keydown", { key: "Escape", stopPropagation });
+    expect(stopPropagation).not.toHaveBeenCalled();
+    await act(async () => { store.setState({ view: "thread", panel: null }); });
+  }
+  let answer = (_: string | null) => undefined as void;
+  h.readUpdateStatus.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  await click(button());
+  await act(async () => { store.setState({ view: "settings" }); answer(null); });
+  await settle();
+  expect(ask(), "an ask whose read ended after Settings opened").toBeNull();
+});
+
+it("Settings asks in its own row, never with the browser's dialog: what stops, Cancel, and Go for the approval it showed", async () => {
+  store.setState({ view: "settings" });
+  act(() => root.render(createElement(SettingsUpdates)));
+  await click(byTestId("settings.updates.update"));
+  expect(ask()?.getAttribute("aria-label")).toBe("Confirm update");
+  expect(items().map((li) => li.textContent)).toEqual([REPLY]);
+  expect(h.updateAndRestart).not.toHaveBeenCalled();
+  const stopPropagation = vi.fn();
+  await fire("keydown", { key: "Escape", stopPropagation });
+  expect(ask()).toBeNull();
+  expect(stopPropagation, "Settings stays open").toHaveBeenCalledOnce();
+  expect(doc.activeElement).toBe(byTestId("settings.updates.update"));
+  await click(byTestId("settings.updates.update"));
+  await click(byTestId("settings.updates.go"));
+  expect(h.updateAndRestart).toHaveBeenCalledExactlyOnceWith("approval-1");
+  await push({ ...OFFERED, approval: "approval-5", activity: [] });
+  await click(byTestId("settings.updates.update"));
+  expect(h.updateAndRestart).toHaveBeenLastCalledWith("approval-5");
+  expect(h.confirm).not.toHaveBeenCalled();
 });
 
 it("the ask closes when the click stops being an update and with the drawer; Escape leaves an open menu, closes a tooltip first, then the ask, focus back on the button", async () => {
@@ -267,19 +333,20 @@ it("Download says Downloading the moment it is pressed, before the server answer
   expect(button()?.getAttribute("aria-label")).toBe("Download failed");
 });
 
-it("a stopped update's note goes with the press that acts on it: Go dismisses it, Cancel leaves it, a check dismisses it at once", async () => {
+it("a stopped update's note stays through Cancel and through a Go that was refused, and a check dismisses it at once", async () => {
   const stopped = { at: 1, outcome: "stopped" as const, line: "The update stopped. The previous version is restored." };
   await push({ ...OFFERED, result: stopped });
   await click(button());
   expect(h.dismissUpdateResult).not.toHaveBeenCalled();
   await click(cancel());
   expect(h.dismissUpdateResult).not.toHaveBeenCalled();
+  h.updateAndRestart.mockImplementation(async () => { store.setState({ updateError: "Wait for an import to finish before updating." }); return "refused"; });
   await click(button());
   await click(go());
-  expect(h.dismissUpdateResult).toHaveBeenCalledOnce();
-  expect(h.dismissUpdateResult.mock.invocationCallOrder[0]).toBeLessThan(h.updateAndRestart.mock.invocationCallOrder[0] ?? 0);
+  expect(h.updateAndRestart).toHaveBeenCalledOnce();
+  expect(h.dismissUpdateResult, "the note is gone before the update went ahead").not.toHaveBeenCalled();
+  store.setState({ updateError: null });
 
-  h.dismissUpdateResult.mockClear();
   await push({ ...OFFERED, approval: undefined, lastCheck: null, result: stopped });
   await click(button());
   expect(h.dismissUpdateResult).toHaveBeenCalledOnce();

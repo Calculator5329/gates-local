@@ -12,7 +12,8 @@ import { openOutside } from "../links.ts";
 import { clearRunning, writeRunning } from "../running.ts";
 import { dataUrl } from "../status-page.ts";
 import { cannotStartUpdater, finisherEnv, finisherLaunch } from "../update-launch.ts";
-import { logLine, sweepOwnTmp, watcherEffects } from "./handoff.ts";
+import { haltOf } from "./halt.ts";
+import { logLine, startAsItIs, sweepOwnTmp, watcherEffects, type HandoffSetup } from "./handoff.ts";
 import { decideLaunch, WATCH_FLAG } from "./launch-kinds.ts";
 import { pageAction, renderUpdatePage, type PageAction } from "./page.ts";
 import { launchFacts, routeUnrouted, takeProfileLock, type Copy } from "./routing.ts";
@@ -42,21 +43,29 @@ export const updatePageUrl = (words: Words, releasePage: string, actions: readon
 
 export type PageHost = Pick<InstalledHost, "window" | "releasePage">;
 
-function pageWindow(host: PageHost): BrowserWindow {
+function pageWindow(host: PageHost, carryOn?: () => void): BrowserWindow {
   if (hidesMenu(process.platform)) Menu.setApplicationMenu(null);
   const window = new BrowserWindow(host.window());
   const contents = window.webContents;
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
   contents.on("will-navigate", (event, url) => {
     event.preventDefault();
-    if (pageAction(url) === null) openOutside(url, { openExternal: (target) => shell.openExternal(target), log });
+    if (pageAction(url) === "continue") carryOn?.();
+    else openOutside(url, { openExternal: (target) => shell.openExternal(target), log });
   });
   return window;
 }
 
-function openPage(host: PageHost, words: Words): BrowserWindow {
-  const window = pageWindow(host);
-  void window.loadURL(updatePageUrl(words, host.releasePage));
+function openPage(host: PageHost, words: Words, carryOn?: () => void): BrowserWindow {
+  const window = pageWindow(host, carryOn === undefined ? undefined : () => {
+    try {
+      carryOn();
+      window.close();
+    } catch (error) {
+      log(`could not start Gates Local from its update page: ${(error as Error).message}`);
+    }
+  });
+  void window.loadURL(updatePageUrl(words, host.releasePage, carryOn === undefined ? [] : ["continue"]));
   return window;
 }
 
@@ -65,16 +74,16 @@ function ownProfile(name: string): void {
   app.setPath("userData", path.join(app.getPath("userData"), name));
 }
 
-function pageCounter(host: PageHost): { show: (words: Words) => void; done: (code: number) => void } {
+function pageCounter(host: PageHost): { show: (words: Words, carryOn?: () => void) => void; done: (code: number) => void } {
   let open = 0;
   let finished: number | null = null;
   // why: the watcher may still be working when the last page closes.
   app.on("window-all-closed", () => undefined);
   return {
-    show: (words) => {
+    show: (words, carryOn) => {
       open++;
       void app.whenReady().then(() => {
-        openPage(host, words).on("closed", () => {
+        openPage(host, words, carryOn).on("closed", () => {
           open--;
           if (finished !== null && open === 0) app.exit(finished);
         });
@@ -100,15 +109,17 @@ async function runAsWatcher(host: InstalledHost, file: string, resumed: boolean)
   let code = 0;
   // why: a launch this watcher starts gets an empty folder that its runtime fills only later.
   sweepOwnTmp(process.env);
+  const setup: HandoffSetup = { program: host.copy.program, dataDir: host.copy.dataDir, env: process.env, argv: process.argv, testBuild: host.testBuild, trustedKeys: host.trustedKeys, showPage: (words) => pages.show(words) };
   try {
-    const fx = watcherEffects({ program: host.copy.program, dataDir: host.copy.dataDir, env: process.env, argv: process.argv, testBuild: host.testBuild, trustedKeys: host.trustedKeys, showPage: pages.show });
-    const outcome = await (resumed ? resumeWatcher : runWatcher)(file, fx);
+    const outcome = await (resumed ? resumeWatcher : runWatcher)(file, watcherEffects(setup));
     logLine(host.copy.dataDir, `watcher ended: ${outcome.outcome}`);
     // why: a stop that starts no app (the old app did not close in time) is said here or nowhere.
     if (outcome.outcome === "stopped" && !outcome.startApp && outcome.words !== null) pages.show(outcome.words);
   } catch (error) {
     // why: a watcher crash is no ending; the transaction stays for the next launch.
     logLine(host.copy.dataDir, `watcher crashed: ${(error as Error).message}`);
+    const halt = haltOf(file, host.copy.dataDir, error);
+    pages.show(halt.words, halt.canStart ? () => startAsItIs(setup) : undefined);
     code = 1;
   }
   pages.done(code);

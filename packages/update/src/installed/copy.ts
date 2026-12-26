@@ -2,6 +2,7 @@ import type { UpdateDownload } from "@gates-local/contracts";
 import fs from "node:fs";
 import { REPO_URL } from "../cli.ts";
 import { parseReleaseKey, TRUSTED_RELEASE_KEYS } from "../release-manifest.ts";
+import type { NoDownload } from "./download.ts";
 import { refusedAddress } from "./feed.ts";
 import { type CannotReplace, downloaded, keptDownload, readyWindows } from "./words.ts";
 
@@ -75,7 +76,18 @@ export const installedTarget = (version: string, listDigest: string) => `${versi
 export type Fetch =
   | { readonly state: "downloading"; readonly received: number; readonly total: number }
   | { readonly state: "disk"; readonly volume: string; readonly needed: number; readonly free: number }
-  | { readonly state: Exclude<UpdateDownload, "downloading" | "disk"> };
+  | { readonly state: "failed"; readonly why: NoDownload; readonly folder: string }
+  | { readonly state: Exclude<UpdateDownload, "downloading" | "disk" | "failed"> };
+
+function couldNotDownload(target: string, why: NoDownload, folder: string): string {
+  switch (why) {
+    case "network": return `Could not download version ${target}. Check your connection.`;
+    case "missing": return `The release page does not have the file for version ${target} yet.`;
+    case "write": return `Could not save version ${target} in ${folder}. Check that Gates Local can write there.`;
+    case "in-use": return `Could not save version ${target} because ${folder} is in use.`;
+    case "other": return `Could not download version ${target}.`;
+  }
+}
 
 const MB = 1_000_000;
 function mb(bytes: number, round: (n: number) => number = Math.round): string {
@@ -93,7 +105,7 @@ export function downloadLines(target: string, fetch: Fetch, restart: Restart = "
     case "bad":
       return [`The download of version ${target} did not match the signed release list, so it was deleted.`];
     case "failed":
-      return [`Could not download version ${target}. Check your connection.`];
+      return [couldNotDownload(target, fetch.why, fetch.folder)];
     case "disk":
       return [`Not enough free space on ${fetch.volume} for version ${target} (needs ${mb(fetch.needed, Math.ceil)} MB, ${mb(fetch.free, Math.floor)} MB free). Free some space, then use Check for updates.`];
     case "ready":

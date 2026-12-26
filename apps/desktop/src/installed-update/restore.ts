@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { statSync } from "node:fs";
 import path from "node:path";
 import { brokenForTest } from "@gates-local/update/break-for-test";
 import { exists, identify, moveInto, removeIfPresent, sameIdentity, type FileOps } from "@gates-local/update/installed/files";
@@ -15,6 +16,8 @@ export const restoringPath = (dataDir: string): string => path.join(dataDir, `${
 
 export function storeVersion(file: string): number | null {
   if (!exists(file)) return null;
+  // why: SQLite waits for ever on a named pipe.
+  if (!statSync(file).isFile()) throw new Error(`${file} is not a regular file`);
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     const value = db.prepare("PRAGMA user_version").get()?.["user_version"];

@@ -131,9 +131,10 @@ describe("the Updates group", () => {
     expect(rows(open)).toBe(3);
     expect(open).toMatch(/data-testid="settings.updates.more" aria-expanded="true"/);
     expect(text(open)).toContain("Get every change, not only releases");
-    expect(text(open)).toMatch(/A commit from \w+ \d+, 2026\./);
+    expect(text(open)).toMatch(/Installed: abc1234, \w+ \d+, 2026\. On adds changes between releases\./);
     expect(open).toContain('aria-checked="false"');
     expect(view({ open: true, settings: { ...SETTINGS, updateEveryChange: true } })).toMatch(/settings.updates.every-change" aria-checked="true"/);
+    expect(text(view({ open: true, settings: { ...SETTINGS, updateEveryChange: true }, status: { ...CLONE, version: { kind: "release", tag: "v0.2.6", commit: "abc1234", date: Date.UTC(2026, 10, 7) } } }))).toMatch(/Installed: 0\.2\.6, \w+ \d+, 2026\. Off waits for the next release\./);
     untipped(open);
   });
 
@@ -453,35 +454,19 @@ describe("the check runs only on a click", () => {
     vi.stubGlobal("gatesLocal", { getServerUrl: async () => "ws://127.0.0.1:1/?token=t", updateAndRestart: async () => ({ ok: true }) });
     expect(session.canUpdateHere()).toBe(false);
   });
-  it("AU-01 changed work at server confirmation shows the new list and cancel installs nothing", async () => {
+  it.each([
+    ["AU-01 more work", { activity: ["1 running reply", "model download: new-model"] }],
+    ["AU-02 a new remote target", { lastCheck: { state: "available" as const, checkedAt: 2, channel: "main" as const, current: "abc1234", target: "ccccccc", targetCommit: "c".repeat(40), total: 2, changes: ["Unapproved C", "Approved B"] } }],
+  ])("%s at server confirmation installs nothing and leaves the new offer for the ask", async (_name, over) => {
     const updateAndRestart = vi.fn(async () => ({ ok: true as const }));
-    const confirm = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
-    vi.stubGlobal("confirm", confirm);
-    vi.stubGlobal("gatesLocal", { updateApprovalVersion: 2, getServerUrl: async () => "ws://127.0.0.1:1/?token=t", updateAndRestart });
-    b.server.answer("update.status", () => ({ ...OFFERED, activity: ["1 running reply"] }));
-    b.server.answer("update.prepare", () => ({ state: "changed", status: { ...OFFERED, approval: "approval-new-work", activity: ["1 running reply", "model download: new-model"] } }));
-    disconnect = session.connect();
-    await until(hydrated, 2000, "hydration");
-    await session.updateAndRestart();
-    expect(confirm).toHaveBeenCalledTimes(2);
-    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Download of new-model stops."));
-    expect(updateAndRestart).not.toHaveBeenCalled();
-    expect(store.getState().updateInstalling).toBe(false);
-  });
-
-  it("AU-02 a new remote target requires its own approval and keeps the full target in the handoff", async () => {
-    const updateAndRestart = vi.fn(async () => ({ ok: true as const }));
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal("confirm", confirm);
     vi.stubGlobal("gatesLocal", { updateApprovalVersion: 2, getServerUrl: async () => "ws://127.0.0.1:1/?token=t", updateAndRestart });
     b.server.answer("update.status", () => OFFERED);
-    const newer = { ...OFFERED, approval: "approval-c", lastCheck: { state: "available" as const, checkedAt: 2, channel: "main" as const, current: "abc1234", target: "ccccccc", targetCommit: "c".repeat(40), total: 2, changes: ["Unapproved C", "Approved B"] } };
-    b.server.answer("update.prepare", () => ({ state: "changed", status: newer }));
+    b.server.answer("update.prepare", () => ({ state: "changed", status: { ...OFFERED, approval: "approval-c", ...over } }));
     disconnect = session.connect();
     await until(hydrated, 2000, "hydration");
-    await session.updateAndRestart();
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("ccccccc"));
+    expect(await session.updateAndRestart("approval-b")).toBeNull();
     expect(updateAndRestart).not.toHaveBeenCalled();
+    expect(store.getState()).toMatchObject({ updateInstalling: false, updateError: null, update: { approval: "approval-c", ...over } });
   });
   it("hydrate reads the status, opening Settings checks nothing, and the button checks once", async () => {
     disconnect = session.connect();
@@ -574,42 +559,20 @@ describe("the check runs only on a click", () => {
     disconnect = session.connect();
     await until(hydrated, 2000, "hydration");
     expect(session.canUpdateHere()).toBe(true);
-    expect(await session.updateAndRestart()).toBe("This folder is not a git clone of Gates Local, so it cannot update itself.");
+    expect(await session.updateAndRestart("approval-b")).toBe("This folder is not a git clone of Gates Local, so it cannot update itself.");
     expect(updateAndRestart).toHaveBeenCalledTimes(1);
   });
 
-  it("23 confirms work that would stop, names it, and keeps the app open when cancelled", async () => {
+  it("23 the approved update starts once; Settings and sidebar share installation state", async () => {
     const updateAndRestart = vi.fn(async () => ({ ok: true as const }));
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal("confirm", confirm);
-    vi.stubGlobal("gatesLocal", { updateApprovalVersion: 2, getServerUrl: async () => "ws://127.0.0.1:1/?token=t", updateAndRestart });
-    b.server.answer("update.status", () => ({ ...OFFERED, activity: ["2 running replies (including other windows)", "model download: alpha:7b", "1 image generation job"] }));
-    disconnect = session.connect();
-    await until(hydrated, 2000, "hydration");
-    expect(await session.updateAndRestart()).toBeNull();
-    // the same lines as the footer's ask (update-work.ts), each said once
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Download of alpha:7b stops. It resumes."));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("2 replies stop. Their text is kept."));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("1 image job stops."));
-    expect(confirm).not.toHaveBeenCalledWith(expect.stringMatching(/Falls back|including other windows|Save unsent drafts|kept as interrupted/));
-    expect(updateAndRestart).not.toHaveBeenCalled();
-    expect(store.getState().updateInstalling).toBe(false);
-    expect(store.getState().updateError).toBeNull();
-  });
-
-  it("23 one click updates idle work; Settings and sidebar share installation state", async () => {
-    const updateAndRestart = vi.fn(async () => ({ ok: true as const }));
-    const confirm = vi.fn(() => true);
-    vi.stubGlobal("confirm", confirm);
     vi.stubGlobal("gatesLocal", { updateApprovalVersion: 2, getServerUrl: async () => "ws://127.0.0.1:1/?token=t", updateAndRestart });
     b.server.answer("update.status", () => OFFERED);
     disconnect = session.connect();
     await until(hydrated, 2000, "hydration");
-    const first = session.updateAndRestart();
-    const second = session.updateAndRestart();
+    const first = session.updateAndRestart("approval-b");
+    const second = session.updateAndRestart("approval-b");
     expect(await Promise.all([first, second])).toEqual([null, null]);
     expect(updateAndRestart).toHaveBeenCalledTimes(1);
-    expect(confirm).not.toHaveBeenCalled();
     expect(updateAndRestart).toHaveBeenCalledWith({ reservation: "reservation-1", target: "b".repeat(40) });
     expect(store.getState().updateInstalling).toBe(true);
     const count = b.server.calls("update.check").length;

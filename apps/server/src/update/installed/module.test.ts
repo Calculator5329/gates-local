@@ -145,6 +145,23 @@ describe("Settings' words for an installed copy", () => {
 });
 
 describe("the installed module's checks", () => {
+  it("says whether there is a new version before it reads the chat model list", async () => {
+    const feed = memoryFeed();
+    feed.serve(signedList("1.3.0", ["win32"], key.privateKey));
+    let answer = () => undefined as void;
+    const listed = new Promise<void>((resolve) => { answer = resolve; });
+    const refresh = vi.fn(() => listed);
+    const module = createInstalledUpdateModule({ ...offline(), version: "1.2.3", platform: "linux", arch: "x64", feed: feedWith([key.publicKey]), get: feed.get, models: { loadStored: () => undefined, refresh } });
+    let said: UpdateCheck | undefined;
+    void module.check().then((check) => { said = check; });
+    await eventually(() => expect(refresh).toHaveBeenCalledOnce());
+    try {
+      await eventually(() => expect(said, "the check waits on the model list").toMatchObject({ state: "newer", target: "1.3.0" }));
+      expect(module.status().lastCheck).toMatchObject({ state: "newer", target: "1.3.0" });
+    } finally { answer(); }
+    await module.close();
+  });
+
   it("shares one read between two clicks and keeps background failures silent", async () => {
     const { module, feed, changed } = copy();
     feed.serve(signedList("1.3.0", ["linux"], key.privateKey));
@@ -573,6 +590,23 @@ describe("downloading a newer version", () => {
     await module.close();
   });
 
+  it("a release whose file is not there yet, or a folder that takes no write, is not a connection to check", async (ctx) => {
+    page.serve(listFor(VERSION, BYTES, key.privateKey));
+    const missing = installed(true);
+    await missing.module.check();
+    await settled(missing.module);
+    expect(shown(missing.module)).toMatchObject({ download: "failed", lines: ["The release page does not have the file for version 1.3.0 yet."] });
+    await missing.module.close();
+    if (process.platform === "win32" || process.getuid?.() === 0) ctx.skip();
+    fs.chmodSync(path.dirname(folder()), 0o500);
+    const { module } = installed(true);
+    await module.check();
+    await settled(module);
+    expect(shown(module)).toMatchObject({ download: "failed", lines: [`Could not save version 1.3.0 in ${folder()}. Check that Gates Local can write there.`] });
+    await module.close();
+    fs.chmodSync(path.dirname(folder()), 0o700);
+  });
+
   it("with the switch off, a failed download is not retried; Check for updates offers Download again", async () => {
     serveGood();
     page.route((p, res) => {
@@ -955,10 +989,15 @@ describe("downloading a newer version", () => {
       await next.module.close();
       writeRecord(dataDir, { at: 2, outcome: "updated", installed: { id: "tx-1", from: "1.2.2", to: "1.2.3", text: "Updated to version 1.2.3.", token: "t1", shown: true } });
       expect(typeof module.status().approval).toBe("string");
-      // Dismissing it ends the note on disk too.
+      // Dismissing it keeps the record, marked shown, until an ordinary start: a watcher that died before it finished finds it and says nothing twice.
       expect(module.dismissResult()).toEqual({ dismissed: true });
-      expect(fs.existsSync(path.join(dataDir, RECORD_FILE))).toBe(false);
+      expect(module.status().result).toBeNull();
+      expect(readRecord(dataDir)?.installed).toMatchObject({ id: "tx-1", token: "t1", shown: true });
       await module.close();
+      const after = installed(true, { restart: "yes" });
+      expect(after.module.status().result).toBeNull();
+      expect(fs.existsSync(path.join(dataDir, RECORD_FILE))).toBe(false);
+      await after.module.close();
     });
 
     it("IM-05 an ordinary start shows a result once, keeps a rollback-failed note and its folders until dismissed, and offers nothing until then", async () => {

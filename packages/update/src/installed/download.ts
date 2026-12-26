@@ -55,11 +55,14 @@ export interface PreparedRelease {
 
 export type Verified = { readonly ok: true; readonly prepared: PreparedRelease } | { readonly ok: false; readonly reason: string };
 
+/** Why nothing was downloaded: the connection, no such file on the release page, the disk, a folder in use, or something else. */
+export type NoDownload = "network" | "missing" | "write" | "in-use" | "other";
+
 /** `bad-download`: the bytes did not match the signed list (size or hash); `received` is how many were taken. */
 export type DownloadOutcome =
   | { readonly kind: "ready"; readonly prepared: PreparedRelease; readonly fetched: boolean }
   | { readonly kind: "bad-download"; readonly detail: string; readonly received: number }
-  | { readonly kind: "could-not-download"; readonly detail: string }
+  | { readonly kind: "could-not-download"; readonly why: NoDownload; readonly detail: string }
   | { readonly kind: "disk"; readonly volume: string; readonly needed: number; readonly free: number }
   | { readonly kind: "cancelled" };
 
@@ -374,19 +377,19 @@ function toFile(handle: fs.promises.FileHandle, artifact: ReleaseArtifact, o: Do
 export async function downloadRelease(o: DownloadOptions): Promise<DownloadOutcome> {
   let folder: string;
   try { folder = versionFolder(o.dataDir, o.version); }
-  catch (error) { return { kind: "could-not-download", detail: message(error) }; }
+  catch (error) { return { kind: "could-not-download", why: "other", detail: message(error) }; }
   const trusted = trustList(o.list, o.signature, o.version, o);
-  if (typeof trusted === "string") return { kind: "could-not-download", detail: trusted };
+  if (typeof trusted === "string") return { kind: "could-not-download", why: "other", detail: trusted };
   const { artifact } = trusted;
   let final: string;
   try { final = fileIn(folder, artifact.file); }
-  catch (error) { return { kind: "could-not-download", detail: message(error) }; }
+  catch (error) { return { kind: "could-not-download", why: "other", detail: message(error) }; }
   try {
     const existing = await preparedRelease(o);
     if (existing?.ok === true) return { kind: "ready", prepared: existing.prepared, fetched: false };
     // why: preparedRelease deleted a folder that failed; anything else left is not trusted either.
     const used = await removeVersion(o.dataDir, o.version, o);
-    if (used !== null) return { kind: "could-not-download", detail: `its folder is in use: ${used}` };
+    if (used !== null) return { kind: "could-not-download", why: "in-use", detail: `its folder is in use: ${used}` };
     if (o.signal.aborted) return { kind: "cancelled" };
     const outcome = await fetchInto(folder, final, artifact, o);
     if (outcome !== undefined) {
@@ -397,7 +400,7 @@ export async function downloadRelease(o: DownloadOptions): Promise<DownloadOutco
     await removeVersion(o.dataDir, o.version, o).catch(() => undefined);
     if (o.signal.aborted) return { kind: "cancelled" };
     if (errorCode(error) === "ENOSPC") return disk(o, artifact);
-    return { kind: "could-not-download", detail: message(error) };
+    return { kind: "could-not-download", why: errorCode(error) === undefined ? "other" : "write", detail: message(error) };
   }
   const verified = await verifyPrepared(o);
   return verified.ok ? { kind: "ready", prepared: verified.prepared, fetched: true } : { kind: "bad-download", detail: verified.reason, received: artifact.size };
@@ -443,8 +446,9 @@ async function failure(r: Streamed<Read> | undefined, taken: number, artifact: R
   switch (r?.kind) {
     case "mismatch": return { kind: "bad-download", detail: r.detail, received: taken };
     case "no-space": return disk(o, artifact);
-    case "missing": return { kind: "could-not-download", detail: "the server has no such file" };
-    case "failed": case "write-failed": case "too-slow": return { kind: "could-not-download", detail: r.detail };
-    default: return { kind: "could-not-download", detail: "the download ended without an answer" };
+    case "missing": return { kind: "could-not-download", why: "missing", detail: "the server has no such file" };
+    case "write-failed": return { kind: "could-not-download", why: "write", detail: r.detail };
+    case "failed": case "too-slow": return { kind: "could-not-download", why: "network", detail: r.detail };
+    default: return { kind: "could-not-download", why: "other", detail: "the download ended without an answer" };
   }
 }

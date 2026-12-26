@@ -8,7 +8,7 @@ import { readRecord, removeRecord, takeRecord, type UpdateRecord, writeRecord } 
 import type { ReleaseArtifact } from "@gates-local/update/release-manifest";
 import { checkInstalled, type InstalledOutcome } from "./check.ts";
 import { canRestart, downloadLines, type Fetch, type GoBack, INSTALL_REFUSAL, INSTALLED_VERSION_ENV, type InstalledFeed, installedTarget, type Restart, runningAppImage } from "@gates-local/update/installed/copy";
-import { type DownloadOutcome, downloadRelease, inUpdatesFolder, listHash, noteStartedFrom, preparedRelease, removeVersions, type Space, type Verified, verifyKept } from "@gates-local/update/installed/download";
+import { type DownloadOutcome, downloadRelease, inUpdatesFolder, listHash, noteStartedFrom, preparedRelease, removeVersions, type Space, type Verified, verifyKept, versionFolder } from "@gates-local/update/installed/download";
 import { boundedGet, type Get, type Stream, streamGet } from "@gates-local/update/installed/feed";
 import { INSTALLED_APPROVAL_MS } from "@gates-local/update/installed/transaction";
 import type { ModelLists } from "./models-list.ts";
@@ -51,11 +51,11 @@ export function installedCheck(outcome: InstalledOutcome, o: { readonly version:
   }
 }
 
-function fetchOf(outcome: Exclude<DownloadOutcome, { readonly kind: "cancelled" }>): Fetch {
+function fetchOf(outcome: Exclude<DownloadOutcome, { readonly kind: "cancelled" }>, folder: string): Fetch {
   switch (outcome.kind) {
     case "ready": return { state: "ready" };
     case "bad-download": return { state: "bad" };
-    case "could-not-download": return { state: "failed" };
+    case "could-not-download": return { state: "failed", why: outcome.why, folder };
     case "disk": return { state: "disk", volume: outcome.volume, needed: outcome.needed, free: outcome.free };
   }
 }
@@ -105,6 +105,7 @@ export function createInstalledUpdateModule(deps: InstalledModuleDeps): UpdateMo
   const controller = new AbortController();
   let lastCheck: UpdateCheck | null = null;
   let running: Promise<UpdateCheck> | undefined;
+  let listing: Promise<unknown> | undefined;
   let closed = false;
   let found: Found | undefined;
   let fetch: { readonly target: string; readonly fetch: Fetch } | undefined;
@@ -165,6 +166,13 @@ export function createInstalledUpdateModule(deps: InstalledModuleDeps): UpdateMo
   } catch (error) {
     log(`could not read the last update result: ${(error as Error).message}`);
   }
+
+  // why: a watcher that died before it finished writes its result again when none is there.
+  const hideRecord = () => {
+    const own = readRecord(deps.dataDir);
+    if (own?.installed?.token === undefined) return removeRecord(deps.dataDir);
+    writeRecord(deps.dataDir, { ...own, installed: { ...own.installed, shown: true } });
+  };
 
   const shown = (c: UpdateCheck | null): UpdateCheck | null => {
     if (c?.state !== "newer" || !c.forThisCopy || fetch?.target !== c.target) return c;
@@ -241,13 +249,13 @@ export function createInstalledUpdateModule(deps: InstalledModuleDeps): UpdateMo
         if (t - pushedAt >= progressMs) { pushedAt = t; push(); }
       },
     })
-      .catch((error: unknown): DownloadOutcome => ({ kind: "could-not-download", detail: error instanceof Error ? error.message : String(error) }))
+      .catch((error: unknown): DownloadOutcome => ({ kind: "could-not-download", why: "other", detail: error instanceof Error ? error.message : String(error) }))
       .then((outcome) => {
         if (active?.controller === own) active = undefined;
         if ("detail" in outcome) log(`update download ${f.target}: ${outcome.kind}: ${outcome.detail}`);
         if (outcome.kind === "bad-download") refused = list;
         else if (outcome.kind !== "cancelled") refused = undefined;
-        fetch = outcome.kind === "cancelled" ? undefined : { target: f.target, fetch: fetchOf(outcome) };
+        fetch = outcome.kind === "cancelled" ? undefined : { target: f.target, fetch: fetchOf(outcome, versionFolder(deps.dataDir, f.target)) };
         push();
       });
     active = { target: f.target, list, controller: own, done };
@@ -303,7 +311,9 @@ export function createInstalledUpdateModule(deps: InstalledModuleDeps): UpdateMo
     if ("detail" in outcome) log(`update check: ${outcome.kind}: ${outcome.detail}`);
     await settle(outcome);
     if (deps.models !== undefined && (outcome.kind === "none-found" || outcome.kind === "newer") && !closed) {
-      await deps.models.refresh(controller.signal).catch((error: unknown) => log(`chat model list: ${error instanceof Error ? error.message : String(error)}`));
+      listing ??= deps.models.refresh(controller.signal)
+        .catch((error: unknown) => log(`chat model list: ${error instanceof Error ? error.message : String(error)}`))
+        .finally(() => { listing = undefined; });
     }
     return installedCheck(outcome, { version: deps.version, page: deps.feed.page, checkedAt });
   };
@@ -341,6 +351,7 @@ export function createInstalledUpdateModule(deps: InstalledModuleDeps): UpdateMo
       clearInterval(looking);
       controller.abort(new Error("Gates Local is closing"));
       await running;
+      await listing;
       await active?.done;
       await queue;
     },
@@ -353,7 +364,7 @@ export function createInstalledUpdateModule(deps: InstalledModuleDeps): UpdateMo
     dismissResult: () => {
       const dismissed = result !== null;
       if (dismissed) {
-        try { removeRecord(deps.dataDir); } catch (error) { log(`could not remove the update result: ${(error as Error).message}`); }
+        try { hideRecord(); } catch (error) { log(`could not remove the update result: ${(error as Error).message}`); }
       }
       result = null;
       failed = undefined;

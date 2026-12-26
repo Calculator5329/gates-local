@@ -21,14 +21,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import { identify, sameIdentity, type Identity } from "@gates-local/update/installed/files";
 import { inUse, STARTED_FILE, type Look } from "@gates-local/update/installed/in-use";
 import { rule } from "@gates-local/update/rules-testing";
+import { updateHalted, updatePaused } from "@gates-local/update/installed/words";
 import { readAck, waitForAck, writeAck } from "./ack.ts";
-import { decideLaunch, type LaunchKind } from "./launch-kinds.ts";
+import { haltOf } from "./halt.ts";
+import { AS_IT_IS_FLAG, decideLaunch, type LaunchKind } from "./launch-kinds.ts";
 import { holds } from "./linux.ts";
 import { STORE_FILES } from "./restore.ts";
 import { launchFacts } from "./routing.ts";
 import { rowOf, STOP_POINTS, type Row, type StopPoint } from "./stop-points.ts";
 import { contents } from "./store-fixture.ts";
-import { attempt, BEFORE, checkInvariants, MIGRATED, newLog, removeWorlds, STORE_AFTER, STORE_BEFORE, World, type RunEnd } from "./watch-fixture.ts";
+import { attempt, BEFORE, checkInvariants, ioError, MIGRATED, newLog, removeWorlds, STORE_AFTER, STORE_BEFORE, World, type RunEnd } from "./watch-fixture.ts";
 import { beginUpdate, resumeWatcher, retryCleanup, runWatcher } from "./watch.ts";
 
 afterEach(removeWorlds);
@@ -132,6 +134,29 @@ describe("the guards these rules rest on", () => {
     expect(existsSync(w.live)).toBe(false);
     expect((await personStartsTheApp(w)).kind).toBe("become-watcher");
     expect(expectOpenOnOneVersion(w)).toBe("old");
+  });
+
+  rule("a halted update's page starts the app as it is only while the update has moved nothing", { without: "as-it-is-from-any-step", fails: /the app would start with its chats set aside/ }, async () => {
+    const asItIs = (w: World) => decideLaunch(launchFacts(w.approval.copy, [w.program, AS_IT_IS_FLAG], {})).kind;
+    const w = new World({ newAcks: false });
+    expect(await update(w, "B2a.after")).toEqual({ outcome: "crashed", point: "B2a.after" });
+    expect(existsSync(w.live)).toBe(false);
+    expect(asItIs(w), "the app would start with its chats set aside").toBe("become-watcher");
+    expect(haltOf(w.file, w.dataDir, ioError("ENOSPC", w.file))).toEqual({ words: updatePaused({ kind: "disk" }), canStart: false });
+    const replacing = new World();
+    expect(await update(replacing, "S3.before")).toEqual({ outcome: "crashed", point: "S3.before" });
+    expect(asItIs(replacing)).toBe("become-watcher");
+  });
+
+  it.each(["W1.before", "W2.after", "S1.after", "S2.after"] as const)("a full disk at %s: the page starts the app as it is, and a later start finishes or ends the update", async point => {
+    const w = new World();
+    expect(await update(w, point)).toEqual({ outcome: "crashed", point });
+    expect(haltOf(w.file, w.dataDir, ioError("ENOSPC", w.file))).toEqual({ words: updateHalted({ kind: "disk" }), canStart: true });
+    expect(decideLaunch(launchFacts(w.approval.copy, [w.program, AS_IT_IS_FLAG], {})).kind).toBe("ordinary");
+    expect(expectOpenOnOneVersion(w)).toBe("old");
+    expect((await startsUntilOpen(w)).at(-1)).toBe("become-watcher");
+    expect(w.transaction()).toBeNull();
+    expectOpenOnOneVersion(w);
   });
 
   rule("the old program is kept whole until the new one is accepted", { without: "program-written-in-place", fails: /the kept old program no longer holds the old version/ }, async () => {

@@ -2,7 +2,7 @@
 // download's words.
 import { describe, expect, it, vi } from "vitest";
 import { TRUSTED_RELEASE_KEYS } from "../release-manifest.ts";
-import { DEFAULT_FEED, downloadLines, installedFeed } from "./copy.ts";
+import { DEFAULT_FEED, downloadLines, type Fetch, installedFeed } from "./copy.ts";
 import { releaseKey } from "./testing.ts";
 
 describe("the test-build gate", () => {
@@ -47,7 +47,12 @@ describe("the download's words", () => {
     expect(downloadLines("1.3.0", { state: "downloading", received: 12_345_678, total: 98_765_432 })).toEqual(["Downloading version 1.3.0 (12 of 99 MB). You can keep chatting."]);
     expect(downloadLines("1.3.0", { state: "downloading", received: 1_250_000, total: 4_000_000 })).toEqual(["Downloading version 1.3.0 (1.2 of 4.0 MB). You can keep chatting."]);
     expect(downloadLines("1.3.0", { state: "bad" })).toEqual(["The download of version 1.3.0 did not match the signed release list, so it was deleted."]);
-    expect(downloadLines("1.3.0", { state: "failed" })).toEqual(["Could not download version 1.3.0. Check your connection."]);
+    const failed = (why: Extract<Fetch, { state: "failed" }>["why"]) => downloadLines("1.3.0", { state: "failed", why, folder: "/d/updates/1.3.0" });
+    expect(failed("network")).toEqual(["Could not download version 1.3.0. Check your connection."]);
+    expect(failed("missing")).toEqual(["The release page does not have the file for version 1.3.0 yet."]);
+    expect(failed("write")).toEqual(["Could not save version 1.3.0 in /d/updates/1.3.0. Check that Gates Local can write there."]);
+    expect(failed("in-use")).toEqual(["Could not save version 1.3.0 because /d/updates/1.3.0 is in use."]);
+    expect(failed("other")).toEqual(["Could not download version 1.3.0."]);
     expect(downloadLines("1.3.0", { state: "disk", volume: "/home", needed: 98_100_000, free: 97_900_000 })).toEqual(["Not enough free space on /home for version 1.3.0 (needs 99 MB, 97 MB free). Free some space, then use Check for updates."]);
     // A copy that cannot install it keeps the file and says, in one line, why and what to do with it.
     // On Linux the sentence names the running file when there is one to put the download in place of.
