@@ -35,19 +35,62 @@ export function defaultSettings(runtimeMode: Settings["runtimeMode"]): Settings 
   return { defaultNumCtx: 16384, thinking: true, theme: "dark", runtimeMode, tools: true, imageGen: false };
 }
 
-const SettingsFile = S.Struct({ version: S.Number, settings: S.Unknown });
-// why: a file from before the limits holds any finite number; it is clamped, then decoded strictly.
-const StoredSettings = S.Struct({
-  ...Settings.fields,
-  modelSettings: S.optional(S.Record(S.String, S.Struct({
-    systemPrompt: S.optional(S.String),
-    temperature: S.optional(S.Finite), top_p: S.optional(S.Finite), top_k: S.optional(S.Finite),
-    repeat_penalty: S.optional(S.Finite), seed: S.optional(S.Finite), num_predict: S.optional(S.Finite), keep_alive: S.optional(S.Finite),
-    flags: S.optional(S.Array(S.String)),
-  }))),
-});
+const SettingsFile = S.Struct({ version: S.Number, settings: S.Record(S.String, S.Unknown) });
+const RETIRED = new Set(["textSize"]);
 
-type Loaded = { kind: "ok"; settings: Settings } | { kind: "absent" } | { kind: "bad"; why: string };
+// why: a raw value this build cannot use is written back for the version that wrote it
+interface Held { readonly at: readonly string[]; readonly value: unknown }
+interface Found { readonly settings: Partial<Settings>; readonly held: readonly Held[]; readonly unusable: readonly string[] }
+type Loaded = ({ readonly kind: "ok" } & Found) | { readonly kind: "absent" } | { readonly kind: "bad"; readonly why: string };
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+function readModel(raw: Record<string, unknown>): { good: ModelSettings; bad: string[]; unknown: string[] } {
+  const good: Record<string, unknown> = {};
+  const bad: string[] = [];
+  const unknown: string[] = [];
+  for (const [key, value] of Object.entries(raw)) {
+    if (!Object.hasOwn(ModelSettings.fields, key)) { unknown.push(key); continue; }
+    // why: a file from before the limits holds any finite number; it is clamped, then decoded strictly
+    const bounded = boundedModelSettings({ [key]: value })[key as keyof ModelSettings];
+    if (bounded === undefined || Result.isFailure(S.decodeUnknownResult(ModelSettings)({ [key]: bounded }))) bad.push(key);
+    else good[key] = bounded;
+  }
+  return { good: S.decodeUnknownSync(ModelSettings)(good), bad, unknown };
+}
+
+function readSettings(raw: Record<string, unknown>): Found {
+  const settings: Record<string, unknown> = {};
+  const held: Held[] = [];
+  const unusable: string[] = [];
+  const hold = (value: unknown, known: boolean, ...at: string[]) => {
+    held.push({ at, value });
+    if (known) unusable.push(at.join("."));
+  };
+  for (const [key, value] of Object.entries(raw)) {
+    if (RETIRED.has(key)) continue;
+    if (!Object.hasOwn(Settings.fields, key)) hold(value, false, key);
+    else if (key === "modelSettings" && isRecord(value)) {
+      const models = Object.entries(value).flatMap(([model, controls]) => {
+        if (!isRecord(controls)) { hold(controls, true, key, model); return []; }
+        const { good, bad, unknown } = readModel(controls);
+        for (const control of bad) hold(controls[control], true, key, model, control);
+        for (const control of unknown) hold(controls[control], false, key, model, control);
+        return Object.keys(good).length > 0 ? [[model, good] as const] : [];
+      });
+      if (models.length > 0) settings[key] = Object.fromEntries(models);
+    } else if (Result.isSuccess(S.decodeUnknownResult(Settings)({ ...defaultSettings("system"), [key]: value }))) settings[key] = value;
+    else hold(value, true, key);
+  }
+  return { settings: settings as Partial<Settings>, held, unusable };
+}
+
+function putBack(into: unknown, at: readonly string[], value: unknown): unknown {
+  const [key, ...rest] = at;
+  if (key === undefined) return value;
+  const record = isRecord(into) ? into : {};
+  return { ...record, [key]: putBack(Object.hasOwn(record, key) ? record[key] : undefined, rest, value) };
+}
 
 function readFile(file: string): Loaded {
   let text: string;
@@ -68,18 +111,14 @@ function readFile(file: string): Loaded {
   const { version, settings } = envelope.success;
   if (version > SETTINGS_FILE_VERSION) return { kind: "bad", why: `was written by a newer Gates Local (format ${version}; this build reads ${SETTINGS_FILE_VERSION})` };
   if (version !== SETTINGS_FILE_VERSION) return { kind: "bad", why: `has an unknown format version ${version}` };
-  const stored = S.decodeUnknownResult(StoredSettings)(settings);
-  if (Result.isFailure(stored)) return { kind: "bad", why: `does not match the settings shape (${stored.failure.message})` };
-  const models = stored.success.modelSettings;
-  const decoded = S.decodeUnknownResult(Settings)({ ...stored.success, ...(models === undefined ? {} : { modelSettings: Object.fromEntries(Object.entries(models).map(([model, value]) => [model, boundedModelSettings(value)])) }) });
-  if (Result.isFailure(decoded)) return { kind: "bad", why: `does not match the settings shape (${decoded.failure.message})` };
-  return { kind: "ok", settings: decoded.success };
+  return { kind: "ok", ...readSettings(settings) };
 }
 
-function writeAtomic(file: string, settings: Settings, rename: (from: string, to: string) => void = renameSync): void {
+function writeAtomic(file: string, settings: Settings, held: readonly Held[], rename: (from: string, to: string) => void = renameSync): void {
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ version: SETTINGS_FILE_VERSION, settings }, null, 2)}\n`);
+  const kept = held.reduce<unknown>((all, { at, value }) => putBack(all, at, value), settings);
+  writeFileSync(tmp, `${JSON.stringify({ version: SETTINGS_FILE_VERSION, settings: kept }, null, 2)}\n`);
   try {
     rename(tmp, file);
   } catch (e) {
@@ -134,24 +173,33 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   const file = path.join(options.dataDir, SETTINGS_FILE_NAME);
   const loaded = readFile(file);
   let current: Settings;
+  let held: readonly Held[] = [];
   let loadNote: string | undefined;
+  const runtimeMode = async () => (await options.systemOllamaAnswers()) ? "system" as const : "app" as const;
   if (loaded.kind === "ok") {
-    current = loaded.settings;
+    const { settings, unusable } = loaded;
+    current = { ...defaultSettings(settings.runtimeMode ?? await runtimeMode()), ...settings };
+    held = loaded.held;
+    // why: names only, never a value: this line goes to the log
+    if (unusable.length > 0) loadNote = `${file} holds values this version cannot use: ${unusable.join(", ")}; their defaults stand in and the file keeps them.`;
   } else {
     if (loaded.kind === "bad") {
       const aside = `${file}.bad-${stamp(now())}`;
       renameSync(file, aside);
       loadNote = `${file} ${loaded.why}; kept it as ${aside} and loaded the defaults.`;
     }
-    current = defaultSettings((await options.systemOllamaAnswers()) ? "system" : "app");
-    writeAtomic(file, current, options.rename);
+    current = defaultSettings(await runtimeMode());
+    writeAtomic(file, current, held, options.rename);
   }
 
   const listeners = new Set<SettingsListener>();
   const revisions = createRevisions<Settings>("settings", current);
-  const persist = (next: Settings): Settings => {
-    if (sameSettings(next, current)) return current;
-    writeAtomic(file, next, options.rename);
+  const persist = (next: Settings, keep: readonly Held[]): Settings => {
+    const same = sameSettings(next, current);
+    if (same && keep.length === held.length) return current;
+    writeAtomic(file, next, keep, options.rename);
+    held = keep;
+    if (same) return current;
     const previous = current;
     current = revisions.commit(next);
     for (const l of listeners) l(next, previous);
@@ -162,7 +210,9 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     get: () => current,
     stamp: revisions.stamp,
     update(patch) {
-      return persist(S.decodeUnknownSync(Settings)(applyPatch(current, S.decodeUnknownSync(SettingsPatch)(patch))));
+      const decoded = S.decodeUnknownSync(SettingsPatch)(patch);
+      const chosen = new Set(Object.entries(decoded).filter(([, value]) => value !== undefined).map(([key]) => key));
+      return persist(S.decodeUnknownSync(Settings)(applyPatch(current, decoded)), held.filter(({ at }) => !chosen.has(at[0] ?? "")));
     },
     updateModel(model, patch) {
       const key = canonicalTag(model);
@@ -179,7 +229,14 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
         else entries.delete(key);
       }
       const { modelSettings: _old, ...rest } = current;
-      return persist(S.decodeUnknownSync(Settings)({ ...rest, ...(entries.size ? { modelSettings: Object.fromEntries(entries) } : {}) }));
+      const keep = held.flatMap(({ at, value }) => {
+        const [field, name, control] = at;
+        if (field !== "modelSettings") return [{ at, value }];
+        if (name === undefined) return [];
+        if (name !== key && name !== model) return [{ at, value }];
+        return control === undefined || decoded === null || control in decoded ? [] : [{ at: [field, key, control], value }];
+      });
+      return persist(S.decodeUnknownSync(Settings)({ ...rest, ...(entries.size ? { modelSettings: Object.fromEntries(entries) } : {}) }), keep);
     },
     onChange(listener) {
       listeners.add(listener);

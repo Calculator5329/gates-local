@@ -8,8 +8,6 @@
 .ctl.speak { flex-shrink: 0; }
 .ctl.speak.on { color: var(--green-fg); }
 .voice .vh, .attachment.file .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* reduced motion: the transcribing arc holds still and pulses, still unlike the idle microphone */
-@media (prefers-reduced-motion: reduce) { .ctl.voice .spin { animation: pulse 1.6s ease-in-out infinite; } }
 /* ============================================================
    Gates Local client styles: a verbatim port of the token block and
    component CSS in docs/design/shell.html (decisions in shell.md).
@@ -156,6 +154,7 @@ button:focus-visible,[tabindex]:focus-visible,input:focus-visible,select:focus-v
 .ic.s14,.cb-copy .ic,.pk-favorite .ic,.pk-bottom .ic{width:14px;height:14px}.ic.s12{width:12px;height:12px}.ic.s18,.pk-fam .maker-mark,.pk-fam .maker-mark svg{width:18px;height:18px}
 .mono{font-family:var(--font-mono)}
 .spin{animation:spin .8s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:pulse 1.6s ease-in-out infinite}}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes pulse{0%,40%{opacity:1}50%,90%{opacity:.4}100%{opacity:1}}
 @keyframes popin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
@@ -239,7 +238,6 @@ button:focus-visible,[tabindex]:focus-visible,input:focus-visible,select:focus-v
 .ring{position:absolute;inset:0;margin:auto;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2}
 .sb-foot .end{margin-left:auto;display:flex}
 .sb-foot .cfm{position:absolute;inset:auto 0 100%;background:inherit}
-@media (prefers-reduced-motion:reduce){.sb-foot .spin{animation:none}}
 .dot.off{background:var(--faint)}.dot.ok{background:var(--green)}.dot.warn{background:var(--amber)}.dot.err{background:var(--red)}.dot.run{background:var(--amber);animation:pulse 1.6s infinite steps(6)}
 
 .main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--background);position:relative}
@@ -348,7 +346,7 @@ div.think.fold:hover{color:var(--muted-foreground);background:none}
 .run-dot{width:20px;height:14px;display:flex;align-items:center;justify-content:center;flex:none;margin-right:8px}
 .run-dot::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--foreground);animation:breathe 1.4s ease-in-out infinite}
 .wr-st .run-dot{margin-right:0}
-@media (prefers-reduced-motion:reduce){.run-dot::before{animation:none}}
+@media (prefers-reduced-motion:reduce){.run-dot::before,.sb-row .live{animation:none}}
 /* the mark takes the bulb's 20 px box, so going from thinking to working moves no word */
 .lv-dot,.lv-i{width:20px;height:14px;display:flex;align-items:center;justify-content:center;flex:none;margin-right:8px}
 .lv-dot::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--green)}

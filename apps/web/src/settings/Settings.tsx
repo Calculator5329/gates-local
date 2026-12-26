@@ -839,7 +839,8 @@ function Advanced() {
   );
 }
 
-const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, readonly string[]])[]])[] = [
+type Shortcut = readonly [string, readonly string[]];
+const SHORTCUTS: readonly (readonly [string, readonly Shortcut[]])[] = [
   [
     "Navigation",
     [
@@ -863,11 +864,23 @@ const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, readonl
   ],
 ];
 
+// external: apps/desktop/src/keys.ts answers these in the desktop window; a browser has its own
+const WINDOW_KEYS: readonly Shortcut[] = [
+  ["Zoom in", ["Ctrl", "+"]],
+  ["Zoom out", ["Ctrl", "-"]],
+  ["Normal size", ["Ctrl", "0"]],
+  ["Full screen", ["F11"]],
+  ["Reload", ["Ctrl", "R"]],
+  ["Close", ["Ctrl", "W"]],
+];
+const QUIT_KEYS: Shortcut = ["Quit", ["Ctrl", "Q"]];
+
 function Shortcuts() {
+  const ofWindow = window.gatesLocal === undefined ? [] : [["Window", /\bLinux\b/.test(navigator.userAgent) ? [...WINDOW_KEYS, QUIT_KEYS] : WINDOW_KEYS] as const];
   return (
     <>
       <Head title="Shortcuts" />
-      {SHORTCUTS.map(([group, rows]) => (
+      {[...SHORTCUTS, ...ofWindow].map(([group, rows]) => (
         <Grp key={group} title={group}>
           <table className="kl">
             <tbody>

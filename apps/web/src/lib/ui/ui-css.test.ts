@@ -49,6 +49,7 @@ function last(selector: string, prop: string, where: (at: string) => boolean): s
 
 const everywhere = (at: string) => at === "";
 const onPhone = (at: string) => at === phoneAt;
+const reduced = (at: string) => at === "@media(prefers-reduced-motion:reduce)";
 
 it("popovers turn into bottom sheets at exactly the width the app calls a phone", () => {
   const sheetRule = sheet.find((r) => r.selectors.includes(".pop") && decl(r.body, "position") === "fixed" && decl(r.body, "inset")?.startsWith("auto 0 0") === true);
@@ -77,6 +78,15 @@ it("a conversation's timeline says it is busy while its turns are still being re
   const html = renderToStaticMarkup(createElement(Timeline, { threadId: "never-loaded" }));
   expect(html).toMatch(/^<div class="tl" aria-busy="true">/);
   expect(html).toContain('class="tl-skel"');
+});
+
+it("under reduced motion nothing that works without an end turns or grows", () => {
+  const moving = /\b(?:spin|ldturn|breathe)\b/;
+  const movers = new Set(sheet.filter((r) => r.at === "" && moving.test(decl(r.body, "animation") ?? "")).flatMap((r) => r.selectors));
+  expect(movers.size).toBeGreaterThan(2);
+  expect([...movers].filter((selector) => moving.test(last(selector, "animation", reduced) ?? "spin"))).toEqual([]);
+  // one rule for every spinner: it holds still and its shade says it works
+  expect(sheet.filter((r) => reduced(squash(r.at)) && r.selectors.some((s) => s.includes(".spin"))).map((r) => [r.selectors, r.body])).toEqual([[[".spin"], "animation:pulse 1.6s ease-in-out infinite"]]);
 });
 
 const VERDICTS = [["gpu", "green"], ["spill", "amber"], ["no", "red"]] as const;

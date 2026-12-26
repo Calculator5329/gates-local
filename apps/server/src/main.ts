@@ -90,6 +90,8 @@ function parseFlags(): { port: number; dataDir: string } {
 }
 
 export async function main(options: { imports?: Omit<ImportsDeps, "sources"> } = {}): Promise<void> {
+  // why: with the desktop gone nobody reads these pipes, and a lost line must not stop the clean-up
+  for (const pipe of [process.stdout, process.stderr]) pipe.on("error", () => undefined);
   const { port, dataDir } = parseFlags();
   const token = process.env[TOKEN_ENV] ?? "";
   if (token === "") die(`${TOKEN_ENV} is not set; refusing to start without a per-launch token`);

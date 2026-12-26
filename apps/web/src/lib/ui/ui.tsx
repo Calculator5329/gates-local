@@ -215,7 +215,8 @@ const holdTip = (el: HTMLDivElement | null): (() => void) | undefined => {
     }
     if (top < 6) top = r.bottom + 6;
     el.style.top = `${top}px`;
-    el.style.left = `${was >= 6 && was + w <= window.innerWidth - 6 ? was : clamp(left, 6, window.innerWidth - w - 6)}px`;
+    const stays = was >= 6 && was + w <= window.innerWidth - 6 && was < r.right && was + w > r.left;
+    el.style.left = `${stays ? was : clamp(left, 6, window.innerWidth - w - 6)}px`;
   };
   const focusIn = (e: FocusEvent) => {
     const target = e.target instanceof Element ? e.target : null;

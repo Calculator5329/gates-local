@@ -39,6 +39,7 @@ import { goBackInstaller, settlePending, startInstaller, startWindowsUpdate } fr
 import * as updateWords from "@gates-local/update/installed/words";
 import type { Words } from "@gates-local/update/installed/words";
 import { dataUrl, renderStatusPage, type StatusView } from "./status-page.ts";
+import { openServerLog } from "./server-log.ts";
 import { Supervisor, type SupervisorState } from "./supervisor.ts";
 import { iconFile, windowOptions } from "./window.ts";
 
@@ -106,6 +107,11 @@ if (testBuild) {
 }
 // why: the routing below can move a page-only process to its own profile folder.
 const dataDir = serverDataDir({ platform: process.platform, env: process.env, home: app.getPath("home"), userData: app.getPath("userData"), packaged: app.isPackaged });
+const keepLine = openServerLog(dataDir);
+const log = (line: string) => {
+  console.error(line);
+  keepLine(line);
+};
 const replace = replaceability({ platform: process.platform, packaged: app.isPackaged, env: process.env, testBuild, execPath: process.execPath });
 const installedCopy = replace.program === null ? null : copyOf(replace.program, dataDir);
 const feed = installedFeed(process.env, { testBuild });
@@ -139,7 +145,7 @@ function handOffToUpdater(plan: UpdaterLaunch, env: NodeJS.ProcessEnv): Promise<
     child.once("spawn", () => {
       child.unref();
       resolve({ ok: true });
-      console.error(`[desktop] approved updater started; quitting so it can update ${repoRoot}`);
+      log(`[desktop] approved updater started; quitting so it can update ${repoRoot}`);
       setTimeout(() => app.quit(), 200);
     });
   });
@@ -150,23 +156,23 @@ function run(start: StartApp = {}): void {
   try {
     writeRunning(dataDir, process.pid, Date.now());
   } catch (e) {
-    console.error(`[desktop] could not write the pid file: ${(e as Error).message}`);
+    log(`[desktop] could not write the pid file: ${(e as Error).message}`);
   }
   process.on("exit", () => clearRunning(dataDir, process.pid));
   const windowsUpdates = replace.restart === "windows";
   if (windowsUpdates) {
     try {
       const settled = settlePending(dataDir, app.getVersion());
-      if (settled.kind !== "none") console.error(`[desktop] Windows update note: ${settled.kind === "dropped" ? `dropped, ${settled.why}` : `${settled.kind} ${settled.to}`}`);
+      if (settled.kind !== "none") log(`[desktop] Windows update note: ${settled.kind === "dropped" ? `dropped, ${settled.why}` : `${settled.kind} ${settled.to}`}`);
     } catch (e) {
-      console.error(`[desktop] could not read the Windows update note: ${(e as Error).message}`);
+      log(`[desktop] could not read the Windows update note: ${(e as Error).message}`);
     }
   }
   // why: the server allows only the client's WebSocket Origin, and a file: page sends none.
   const env = serverEnv({ env: process.env, clientOrigin: originOf(clientUrl()), webRoot: webRoot(), installedVersion: app.isPackaged ? app.getVersion() : null });
   // why: the server offers "Restart to update" only when this copy can replace its file.
   if (app.isPackaged) env[RESTART_ENV] = replace.restart;
-  const supervisor = new Supervisor({ entry: serverEntry(), dataDir, env });
+  const supervisor = new Supervisor({ entry: serverEntry(), dataDir, env, log });
   const modelFolders = modelFolderActions({ ownership: () => checkOwnership(ownedStateFile(dataDir)), isFolder, openPath: folder => shell.openPath(folder) });
   let win: BrowserWindow | null = null;
   let lastClientUrl: string | null = null;
@@ -249,7 +255,7 @@ function run(start: StartApp = {}): void {
         if (state.status === "ready") acknowledgeStartup(repoRoot, dataDir, process.env[STARTUP_TOKEN_ENV]);
         if (state.status === "crashed") reportStartupFailure(repoRoot, dataDir, process.env[STARTUP_TOKEN_ENV], "The new version failed before its server became ready.");
       }
-    } catch (error) { console.error(`[desktop] could not acknowledge update startup: ${(error as Error).message}`); }
+    } catch (error) { log(`[desktop] could not acknowledge update startup: ${(error as Error).message}`); }
     if (win === null || win.isDestroyed()) return;
     win.webContents.send(IPC.state, bridgeState(state));
     switch (state.status) {
@@ -259,7 +265,7 @@ function run(start: StartApp = {}): void {
       case "crashed": {
         const current = win.webContents.getURL();
         if (showingClient && isClientUrl(current)) lastClientUrl = current;
-        console.error(`[desktop] server crashed: ${describeCrash(state.reason)}`);
+        log(`[desktop] server crashed: ${describeCrash(state.reason)}`);
         showCrashed(state);
         break;
       }
@@ -339,7 +345,7 @@ function run(start: StartApp = {}): void {
   });
   ipcMain.handle(IPC.openChatFile, async (event, input: unknown): Promise<boolean> => {
     if (!fromOurWindow(event)) throw new Error("refused");
-    return openChatFile(dataDir, input, { openExternal: (url) => shell.openExternal(url), log: (line) => console.error(`[desktop] ${line}`) });
+    return openChatFile(dataDir, input, { openExternal: (url) => shell.openExternal(url), log: (line) => log(`[desktop] ${line}`) });
   });
   ipcMain.handle(IPC.openDataFolder, async (event): Promise<string | null> => {
     if (!fromOurWindow(event)) throw new Error("refused");
@@ -364,9 +370,9 @@ function run(start: StartApp = {}): void {
         running: app.getVersion(),
         verify: (version) => verifyPrepared({ dataDir, running: app.getVersion(), keys: feed.keys, platform: process.platform, arch: process.arch, version }),
         start: (installer) => startInstaller(installer),
-        log: (line) => console.error(`[desktop] ${line}`),
+        log: (line) => log(`[desktop] ${line}`),
         quit: () => {
-          console.error("[desktop] installer started; quitting so it can replace this install");
+          log("[desktop] installer started; quitting so it can replace this install");
           setTimeout(() => app.quit(), 200);
         },
       }))).catch(() => ({ ok: false, message: "Could not validate the update with the app server. Check for updates again to retry." }));
@@ -387,7 +393,7 @@ function run(start: StartApp = {}): void {
       askedAt,
       bootId,
       quit: () => {
-        console.error("[desktop] update watcher started; quitting so it can replace the program file");
+        log("[desktop] update watcher started; quitting so it can replace the program file");
         setTimeout(() => app.quit(), 200);
       },
     }))).catch(() => ({ ok: false, message: "Could not validate the update with the app server. Check for updates again to retry." }));
@@ -467,7 +473,7 @@ function run(start: StartApp = {}): void {
     guardNavigation(contents, {
       isClientUrl,
       openExternal: (url) => shell.openExternal(url),
-      log: (line) => console.error(`[desktop] ${line}`),
+      log: (line) => log(`[desktop] ${line}`),
       pagePort: () => (supervisor.state.status === "ready" ? supervisor.state.port : undefined),
     });
     contents.on("did-fail-load", (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
@@ -477,7 +483,7 @@ function run(start: StartApp = {}): void {
     });
     installWindowKeys(window, contents, { platform: process.platform, devTools: !app.isPackaged, quit: () => app.quit() });
     contents.on("render-process-gone", (_event, details) => {
-      console.error(`[desktop] renderer gone: ${details.reason}`);
+      log(`[desktop] renderer gone: ${details.reason}`);
       route(supervisor.state);
     });
     window.on("closed", () => {

@@ -27,13 +27,32 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("every Ctrl binding the app answers is on the Shortcuts page, and every one listed there is answered", async () => {
+async function page(): Promise<string> {
   const { SettingsView } = await import("./Settings.tsx");
-  const { onKey } = await import("../app/App.tsx");
   store.setState({ section: "shortcuts" });
-  const html = renderToStaticMarkup(createElement(SettingsView));
-  const listed = [...html.matchAll(/<td class="k">((?:<kbd>[^<]*<\/kbd>)+)<\/td>/g)]
-    .map((m) => [...(m[1] ?? "").matchAll(/<kbd>([^<]*)<\/kbd>/g)].map((k) => k[1]).join("+"))
+  return renderToStaticMarkup(createElement(SettingsView));
+}
+const keysOn = (html: string) => [...html.matchAll(/<td class="k">((?:<kbd>[^<]*<\/kbd>)+)<\/td>/g)]
+  .map((m) => [...(m[1] ?? "").matchAll(/<kbd>([^<]*)<\/kbd>/g)].map((k) => k[1]).join("+"));
+
+// The desktop window answers these itself (apps/desktop/src/keys.ts); a browser tab has its own.
+it.each([["X11; Linux x86_64", ["Ctrl+Q"]], ["Windows NT 10.0; Win64; x64", []]] as const)("the desktop app also lists its window's keys, and Quit only where the window answers it: %s", async (os, quit) => {
+  const inBrowser = await page();
+  expect(inBrowser).not.toContain("Window");
+  vi.stubGlobal("navigator", { userAgent: `Mozilla/5.0 (${os}) Electron/45.0.0` });
+  vi.stubGlobal("window", Object.assign(globalThis.window, { gatesLocal: {} }));
+  try {
+    const inApp = await page();
+    expect(inApp).toContain("Window");
+    expect(keysOn(inApp).slice(keysOn(inBrowser).length)).toEqual(["Ctrl++", "Ctrl+-", "Ctrl+0", "F11", "Ctrl+R", "Ctrl+W", ...quit]);
+  } finally {
+    delete globalThis.window.gatesLocal;
+  }
+});
+
+it("every Ctrl binding the app answers is on the Shortcuts page, and every one listed there is answered", async () => {
+  const { onKey } = await import("../app/App.tsx");
+  const listed = keysOn(await page())
     // Ctrl Shift Space is the dictation key, answered by voice/Voice.tsx's own listener
     .filter((keys) => keys.startsWith("Ctrl+") && keys !== "Ctrl+Shift+Space");
   const answers = (key: string, shiftKey: boolean) => {

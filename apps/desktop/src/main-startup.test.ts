@@ -2,8 +2,10 @@
 // system browser (links.test.ts covers the guard with an injected opener;
 // this covers main's hookup to shell.openExternal), and no File/Edit/View
 // menu where hidesMenu says so (owner ruling 2026-11-08).
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import path from "node:path";
 
 const fake = vi.hoisted(() => {
   const events = new Map<string, Array<(...args: unknown[]) => void>>();
@@ -14,7 +16,8 @@ const fake = vi.hoisted(() => {
     getURL: () => "gates-local://app/index.html", send: vi.fn(), paste: vi.fn(), setWebRTCIPHandlingPolicy: vi.fn(),
     setWindowOpenHandler: (handler: (details: { url: string }) => unknown) => { opened.handler = handler; },
   };
-  return { events, opened, contents, openExternal: vi.fn(async (_url: string) => undefined), setApplicationMenu: vi.fn() };
+  const supervised = { log: undefined as undefined | ((line: string) => void) };
+  return { events, opened, contents, supervised, openExternal: vi.fn(async (_url: string) => undefined), setApplicationMenu: vi.fn() };
 });
 vi.mock("electron", () => ({
   app: { setName: vi.fn(), setPath: vi.fn(), getPath: () => ".", requestSingleInstanceLock: () => true, on: vi.fn(), whenReady: () => Promise.resolve(), isPackaged: false, quit: vi.fn(), commandLine: { hasSwitch: () => false, appendSwitch: vi.fn() } },
@@ -34,10 +37,20 @@ vi.mock("@gates-local/update/checkout-start", async (original) => ({
   checkoutStartFacts: () => ({ updating: false, transaction: null, token: undefined, tried: false, left: null }),
 }));
 vi.mock("./running.ts", () => ({ writeRunning: vi.fn(), clearRunning: vi.fn() }));
-vi.mock("./supervisor.ts", () => ({ Supervisor: class { state = { status: "idle" }; subscribe = vi.fn(); start = vi.fn(); killNow = vi.fn(); } }));
+vi.mock("./supervisor.ts", () => ({ Supervisor: class {
+  constructor(options: { log?: (line: string) => void }) { fake.supervised.log = options.log; }
+  state = { status: "idle" }; subscribe = vi.fn(); start = vi.fn(); killNow = vi.fn();
+} }));
 
 const platform = process.platform;
+let dataDir: string;
+beforeEach(() => {
+  dataDir = mkdtempSync(path.join(tmpdir(), "gates-startup-"));
+  vi.stubEnv("GATES_LOCAL_DATA_DIR", dataDir);
+});
 afterEach(() => {
+  rmSync(dataDir, { recursive: true, force: true });
+  vi.unstubAllEnvs();
   Object.defineProperty(process, "platform", { value: platform });
   vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetModules();
   fake.events.clear(); fake.opened.handler = undefined; fake.openExternal.mockClear(); fake.setApplicationMenu.mockClear();
@@ -65,4 +78,14 @@ it("a link the page opens or navigates to goes to the system browser", async () 
 it.each([["linux", true], ["win32", true], ["darwin", false]] as const)("on %s the File/Edit/View menu is removed: %s", async (as, removed) => {
   await start(as);
   expect(fake.setApplicationMenu.mock.calls).toEqual(removed ? [[null]] : []);
+});
+
+it("what the server and the window report is kept in the data folder", async () => {
+  vi.spyOn(console, "error").mockReturnValue();
+  await start("linux");
+  fake.supervised.log?.("[server] turn 1 failed: connect ECONNREFUSED");
+  for (const fn of fake.events.get("render-process-gone") ?? []) fn({}, { reason: "oom" });
+  const kept = readFileSync(path.join(dataDir, "logs", "server.log"), "utf8");
+  expect(kept).toContain("[server] turn 1 failed: connect ECONNREFUSED\n");
+  expect(kept).toContain("[desktop] renderer gone: oom\n");
 });

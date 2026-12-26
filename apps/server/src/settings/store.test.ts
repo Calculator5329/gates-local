@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { decodeRequest } from "@gates-local/contracts";
@@ -19,6 +19,7 @@ function dataDir(): string {
 const NOW = Date.UTC(2026, 10, 7, 21, 4, 5, 123);
 const open = (dir: string, system = true) => openSettingsStore({ dataDir: dir, systemOllamaAnswers: async () => system, now: () => NOW });
 const fileIn = (dir: string) => path.join(dir, SETTINGS_FILE_NAME);
+const savedIn = (dir: string) => (JSON.parse(readFileSync(fileIn(dir), "utf8")) as { settings: Record<string, unknown> }).settings;
 
 describe("settings store", () => {
   it("first run: defaults with the system Ollama when one answers, written to disk", async () => {
@@ -119,13 +120,51 @@ describe("settings store", () => {
     expect(JSON.parse(readFileSync(fileIn(dir), "utf8")).version).toBe(1);
   });
 
-  it("a value outside the schema is a bad file too", async () => {
+  // what a newer version may write into a file of the same format
+  const newer = {
+    defaultModel: "qwen3.5:9b", defaultNumCtx: 131072, thinking: false, theme: "light", runtimeMode: "system", tools: true, imageGen: false,
+    systemPrompt: "Answer briefly.", accent: "teal", newThing: { a: 1 }, textSize: "large",
+    modelSettings: { "qwen3.5:9b": { temperature: 0.4, top_k: "many", newControl: true } },
+  };
+
+  it("a value this version cannot use costs only itself, and the note names it without its value", async () => {
     const dir = dataDir();
-    writeFileSync(fileIn(dir), JSON.stringify({ version: 1, settings: { defaultNumCtx: 12345, thinking: true, theme: "dark", runtimeMode: "system", tools: true, imageGen: false } }));
+    writeFileSync(fileIn(dir), JSON.stringify({ version: 1, settings: newer }));
     const s = await open(dir);
-    expect(s.loadNote).toContain("does not match the settings shape");
-    expect(existsSync(`${fileIn(dir)}.bad-2026-11-07T21-04-05-123Z`)).toBe(true);
-    expect(s.get().defaultNumCtx).toBe(16384);
+    expect(s.get()).toEqual({
+      defaultModel: "qwen3.5:9b", defaultNumCtx: 16384, thinking: false, theme: "light", runtimeMode: "system", tools: true, imageGen: false,
+      systemPrompt: "Answer briefly.", modelSettings: { "qwen3.5:9b": { temperature: 0.4 } },
+    });
+    expect(s.loadNote).toContain("defaultNumCtx, accent, modelSettings.qwen3.5:9b.top_k");
+    expect(s.loadNote).not.toMatch(/teal|many|131072/);
+    expect(readdirSync(dir)).toEqual([SETTINGS_FILE_NAME]);
+  });
+
+  it("a save keeps what this version cannot use for the version that wrote it, until the person changes that setting", async () => {
+    const dir = dataDir();
+    writeFileSync(fileIn(dir), JSON.stringify({ version: 1, settings: newer }));
+    const s = await open(dir);
+    s.update({ theme: "dark" });
+    s.updateModel("qwen3.5:9b", { seed: 7 });
+    const { textSize: _retired, ...kept } = newer;
+    expect(savedIn(dir)).toEqual({ ...kept, theme: "dark", modelSettings: { "qwen3.5:9b": { temperature: 0.4, seed: 7, top_k: "many", newControl: true } } });
+    expect(s.get()).not.toHaveProperty("newThing");
+    // the size on screen already is the stand-in, so choosing it changes only the file
+    s.update({ defaultNumCtx: 16384 });
+    s.updateModel("qwen3.5:9b", { top_k: 20 });
+    expect(savedIn(dir)).toMatchObject({ defaultNumCtx: 16384, accent: "teal", modelSettings: { "qwen3.5:9b": { top_k: 20, newControl: true } } });
+  });
+
+  it("a reset also clears what was kept for the settings it resets", async () => {
+    const dir = dataDir();
+    writeFileSync(fileIn(dir), JSON.stringify({ version: 1, settings: newer }));
+    const s = await open(dir);
+    s.updateModel("qwen3.5:9b", null);
+    expect(savedIn(dir)).not.toHaveProperty("modelSettings");
+    writeFileSync(fileIn(dir), JSON.stringify({ version: 1, settings: newer }));
+    const again = await open(dir);
+    again.update({ defaultModel: null, defaultNumCtx: 16384, thinking: true, theme: "dark", accent: "neutral", systemPrompt: null, modelSettings: null });
+    expect(savedIn(dir)).toEqual({ ...again.get(), newThing: { a: 1 } });
   });
 
   it("an interrupted write (the rename throws) leaves the old file intact, the settings unchanged and no temp file", async () => {

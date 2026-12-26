@@ -7,6 +7,7 @@ import { setState } from "../store/store.ts";
 class ElementFixture {
   isConnected = true;
   text = "Whisper explanation";
+  left = 10;
   top = 100;
   innerHTML = "";
   offsetWidth = 100;
@@ -19,7 +20,7 @@ class ElementFixture {
   querySelector(_selector: string): { scrollWidth: number; clientWidth: number } | null { return null; }
   contains(target: ElementFixture) { return target === this; }
   width = 120;
-  getBoundingClientRect() { return { x: 10, y: this.top, left: 10, top: this.top, right: 10 + this.width, bottom: this.top + 20, width: this.width, height: this.width === 0 ? 0 : 20 }; }
+  getBoundingClientRect() { return { x: this.left, y: this.top, left: this.left, top: this.top, right: this.left + this.width, bottom: this.top + 20, width: this.width, height: this.width === 0 ? 0 : 20 }; }
 }
 let listeners: Map<string, (event: { target: ElementFixture }) => void>;
 let observers: Set<(records: { target: ElementFixture; attributeName?: string }[]) => void>;
@@ -79,6 +80,16 @@ it("follows a changed data-tip in place", async () => {
   tip.offsetWidth = 1420;
   for (const changed of observers) changed([{ target: anchor }]);
   expect(tip.style["left"]).toBe("6px");
+});
+
+it("new words on an anchor that also moved go with it, not stay where it was", async () => {
+  listeners.get("mouseover")!({ target: anchor });
+  await vi.advanceTimersByTimeAsync(400);
+  expect(tip.style["left"]).toBe("20px");
+  anchor.text = "Downloading, 42%";
+  anchor.left = 610;
+  for (const changed of observers) changed([{ target: anchor }]);
+  expect(tip.style["left"]).toBe("620px");
 });
 
 // Send that turns into Stop keeps its place and may keep its words; the tooltip it showed is for the old button.
