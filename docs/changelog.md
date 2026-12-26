@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Join dictation segments in the middle of a sentence
+
+- The speech server could break a sentence across several lines. Single segment breaks become spaces. Blank lines and the line breaks already in the draft stay in place.
+
 ## 2026-12-25: Keep an image paste with its unsent draft
 
 - Pressing New thread while already on the new chat screen kept the words but lost a picture still being read. The picture now follows those words until that draft is cleared or replaced.
