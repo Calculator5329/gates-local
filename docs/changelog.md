@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: recover a send after its chat disappears
+
+- If a chat was deleted while Send waited, a refusal could put the message in an unreachable draft or lose it. The message now returns to New thread alongside any words already there.
+
 ## 2026-12-25: keep drafts saved in another window
 
 - Typing in one chat could erase another tab’s draft. Each write now merges the changed chats with the latest saved words and pictures in the same transaction. The last writer still wins for the same chat, and both windows share the existing limits of 32 drafts and two sets of draft images.

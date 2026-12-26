@@ -16,6 +16,25 @@ beforeEach(async () => {
 });
 afterEach(async () => { disconnect(); browser.server.accepting = false; for (const socket of browser.server.sockets) socket.close(); await tick(); vi.unstubAllGlobals(); });
 
+it.each(["refused", "not reached", "chat deleted"])("a send that outlives its chat puts the question in New thread (%s)", async why => {
+  store.setState({ threads: [{ id: "A", title: "A", createdAt: 1, updatedAt: 1 }] });
+  session.openThread("A");
+  drafts.replaceDraft(null, { text: "newer draft" });
+  drafts.editDraft("lost words");
+  const waiting = browser.server.hold("reply.send"), sent = session.send("lost words");
+  const request = await waiting;
+  if (why === "chat deleted") request.respond({ answer: "gone", why: "chat-deleted" });
+  else {
+    await session.deleteThread("A");
+    if (why === "refused") request.fail("thread-not-found", "gone");
+    else request.fail("closed", "disconnected");
+  }
+  await sent;
+  expect(drafts.savedDrafts().some(slot => slot.key === "A")).toBe(false);
+  expect(drafts.getDraft(null)).toMatchObject({ text: "lost words\nnewer draft", sendId: null });
+  expect(store.getState().notice).toContain("New thread");
+});
+
 it.each([false, true])("R4: newer words follow the created thread (queued: %s)", async queued => {
   session.newThread();
   if (queued) { browser.server.push("runtime.changed", { ...methodSamples["runtime.status"].result, state: "installing" }); await tick(); }
