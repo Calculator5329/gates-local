@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: file links in replies read like text
+
+- Replies could show a file's internal address with brackets around it. Local links now show their labels and bare workspace addresses show the file name. Code stays literal.
+- A web address ending in parentheses lost its closing bracket. The renderer and the check for links supplied by the person now read the same destination, including links with titles. Mail addresses stay plain text.
+
 ## 2026-12-25: examples inside code stay together
 
 - A code sample containing a shorter fenced example could break into separate boxes. Tildes showed up as text. Chat, saved pages and the list of earlier pages now use the same rule for finding the end of each block.
