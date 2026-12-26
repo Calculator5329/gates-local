@@ -2,7 +2,7 @@ import { type CallOptions, type Message, type MethodName, type Params, type Payl
 import { describeModel, titleFrom } from "../lib/words/format.ts";
 import { choosable } from "../models/pick.ts";
 import { type LiveTurn, NA, type State, getState, setState } from "../lib/store/store.ts";
-import { dropDraft, getDraft } from "../lib/store/drafts.ts";
+import { draftSource, dropDraft, getDraft } from "../lib/store/drafts.ts";
 import { withTurn } from "./turn.ts";
 import { debounce } from "../lib/ui/kit/async.ts";
 import { createThreadNumbers } from "./numbers.ts";
@@ -374,7 +374,7 @@ export function createThreads({ applyServerEvent, call, codeOf, failure, openThr
   }
 
   async function createThread(content: string, model: string | undefined, fromDraft = true): Promise<string | null> {
-    const version = getDraft().version;
+    const version = fromDraft ? draftSource(getDraft(null)) : -1;
     if (creatingDrafts.has(version)) return null;
     creatingDrafts.add(version);
     try {

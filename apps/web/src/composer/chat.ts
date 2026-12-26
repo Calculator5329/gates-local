@@ -6,7 +6,7 @@ import { imageReason } from "./paste.ts";
 import { drawChoice, imageMode } from "../image/image-choice.ts";
 import { releaseFiles } from "./file-holds.ts";
 import { frameLoop } from "../lib/ui/kit/frame.ts";
-import { type Draft, type DraftKey, beginQueuedDraft, cancelQueuedDraft, clearDraft, currentDraftKey, getDraft, moveDraft, renewDraft, replaceDraft } from "../lib/store/drafts.ts";
+import { type Draft, type DraftKey, beginQueuedDraft, cancelQueuedDraft, clearDraft, currentDraftKey, draftSource, getDraft, moveDraft, renewDraft, replaceDraft } from "../lib/store/drafts.ts";
 import type { ServerEvent } from "../lib/session/server-state.ts";
 import { type TurnEvent, type TurnFailure, reduceTurn, stopping, unfinished, withTurn } from "../thread/turn.ts";
 import { stopReason as stopWords } from "../thread/times.ts";
@@ -111,7 +111,7 @@ function clockOf(r: Exclude<Reply, WaitingReply | { readonly stage: "done" | "st
 }
 
 // why: wait queues behind another chat's reply, neither asking first nor stopping it
-type Outgoing = Omit<StopAsk, "blocking"> & { readonly wait?: true };
+type Outgoing = Omit<StopAsk, "blocking"> & { readonly wait?: true; readonly sourceVersion?: number };
 
 export function sendsBeforeReady(s: State): boolean {
   if (s.conn.kind !== "open") return false;
@@ -739,7 +739,7 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     const images = draft.images;
     const files = draft.files ?? [];
     const attached = files.length ? { files } : {};
-    if (creatingDraft(draft.version)) return;
+    if (creatingDraft(draftSource(draft))) return;
     if ((content === "" && images.length === 0 && files.length === 0) || asking) return;
     if (s.pasting) return;
     const draw = opts.draw ?? drawChoice(s);
@@ -753,7 +753,7 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     if (!(draw === undefined ? chatReady(s) || early : s.conn.kind === "open")) return;
     const model = sendableModel(s.models, s.model);
     if (model === undefined && draw === undefined && !early) return;
-    const out: Outgoing = { content, images, ...attached, messageId, model: model ?? "", threadId, keepDraft: apart, ...(draw === undefined ? {} : { draw }) };
+    const out: Outgoing = { content, images, ...attached, messageId, sourceVersion: draftSource(draft), model: model ?? "", threadId, keepDraft: apart, ...(draw === undefined ? {} : { draw }) };
     if (opts.act === "wait") return launch({ ...out, wait: true }, false);
     if (opts.act === "stop-other") return launch(out, true, namedTurns);
     // why: behind setup or a reply in its own chat it waits, so it stops nothing and needs no warning
@@ -795,8 +795,8 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     const threadId = out.threadId ?? (await createThread(out.content || out.files?.[0]?.name || "", out.model === "" ? undefined : out.model, !out.keepDraft));
     if (threadId === null) return;
     const draft = getDraft(out.threadId);
-    if (!out.keepDraft && draft.text.trim() === out.content && draft.images === out.images && (draft.files ?? []).length === (out.files ?? []).length) clearDraft(out.threadId);
-    if (out.threadId === null && !out.keepDraft) moveDraft(null, threadId);
+    if (!out.keepDraft && (out.sourceVersion === undefined || draftSource(draft) === out.sourceVersion) && draft.text.trim() === out.content && draft.images === out.images && (draft.files ?? []).length === (out.files ?? []).length) clearDraft(out.threadId);
+    if (out.threadId === null && !out.keepDraft && !creatingDraft(draftSource(draft))) moveDraft(null, threadId);
     setState({ notice: null, noticeAct: null, stopAsk: null });
     const consent: StopConsent | undefined = !stopOthers ? undefined : stopTurns === undefined ? { kind: "standing" } : { kind: "named", replies: [...stopTurns] };
     await sendOne(threadId, out, consent);

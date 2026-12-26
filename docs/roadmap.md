@@ -606,6 +606,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *In progress 2026-12-25:* The composer keeps the previous draft and offers Cancel edit. The browser case checks text and an attached file on both Cancel and Send.
       *Accept:* editing and then cancelling or sending preserves the earlier unsent draft.
 - [ ] <!-- workspace:id=work:35f11948-721a-5afd-8730-2671bebfd1a9 --> Two overlapping first sends can leave a stray draft in the first created chat (`session/threads.ts`, `session/chat.ts`).
+      *In progress 2026-12-25:* Each create leaves a draft alone if the other create is using it. The regression settles them in both orders.
       *Accept:* hold both creates, change the draft between sends, then settle them in either order without a duplicate unsent copy.
 - [ ] <!-- workspace:id=work:de7b1aba-7295-5561-807d-d618b11f8554 --> Editing another queued row can overwrite changed words left by a confirmed queued edit; `beginQueuedDraft` retains only the older backup.
       *In progress 2026-12-25:* The next edit keeps both unsent copies when the first editor has already closed. Switching directly between active editors still keeps the first backup.
@@ -624,6 +625,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* late-confirm an edited queued row while a dictation or paste is held, and the late words are dropped or kept by a recorded rule, with a test.
       *Done 2026-11-14:* the rule is drop. A reworded edit whose message sends anyway keeps the new words with a new identity (`renewDraft` in `confirmCopy`), so a paste or dictation meant for the edit no longer lands, as when Edit meets a message already sending. Held by `draft-confirm.test.ts` "late confirmation of a reworded queued edit".
 - [ ] <!-- workspace:id=work:a4f6ff07-e57c-5c71-9c16-1063e2008ae7 --> Erasing the box and retyping identical words while a first send's chat is being created clears the retyped copy when the send settles (`send` in `session/chat.ts`, queued and ready paths).
+      *In progress 2026-12-25:* Track a draft across a New thread press but give it a new identity when erased. Added queued and ready cases.
       *Accept:* hold the create, retype the same words, settle it, and keep the retyped draft.
 - [ ] <!-- workspace:id=work:f30c4c8a-8cad-5d2f-ad96-d65c7fa0cda5 --> New thread pressed on the new-chat screen drops an image paste still being read; before per-chat drafts an image read had no such guard.
       *Accept:* decide whether a pending image survives New thread on the same screen; `paste-desktop.spec.ts` fixes only the file-path case.

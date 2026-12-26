@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: keep each first send with its own chat
+
+- When two chats were being created, one could take the other’s draft. Erasing and retyping the same words could also lose the newer copy. Send now tracks which draft it started with, and another send in flight keeps its own draft.
+
 ## 2026-12-25: recover a send after its chat disappears
 
 - If a chat was deleted while Send waited, a refusal could put the message in an unreachable draft or lose it. The message now returns to New thread alongside any words already there.

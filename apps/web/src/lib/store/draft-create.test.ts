@@ -35,6 +35,33 @@ it.each(["refused", "not reached", "chat deleted"])("a send that outlives its ch
   expect(store.getState().notice).toContain("New thread");
 });
 
+it.each([true, false])("overlapping first sends consume only their own drafts (first finishes first: %s)", async firstWins => {
+  session.newThread();
+  drafts.editDraft("first");
+  const creatingA = browser.server.hold("threads.create"), sendingA = session.send("first");
+  const a = await creatingA;
+  drafts.editDraft(""); drafts.editDraft("second");
+  const creatingB = browser.server.hold("threads.create"), sendingB = session.send("second");
+  const b = await creatingB;
+  const first = async () => { a.respond({ id: "N1", title: "first", createdAt: 1, updatedAt: 1 }); await sendingA; };
+  const second = async () => { b.respond({ id: "N2", title: "second", createdAt: 2, updatedAt: 2 }); await sendingB; };
+  if (firstWins) { await first(); await second(); } else { await second(); await first(); }
+  expect(drafts.savedDrafts()).toHaveLength(0);
+  expect(browser.server.calls("reply.send")).toHaveLength(2);
+});
+
+it.each([false, true])("erasing then retyping identical words leaves a new draft (queued: %s)", async queued => {
+  session.newThread();
+  if (queued) { browser.server.push("runtime.changed", { ...methodSamples["runtime.status"].result, state: "installing" }); await tick(); }
+  drafts.editDraft("same");
+  const waiting = browser.server.hold("threads.create"), sent = session.send("same");
+  const request = await waiting;
+  drafts.editDraft(""); drafts.editDraft("same");
+  request.respond({ id: "N", title: "same", createdAt: 1, updatedAt: 1 });
+  await sent;
+  expect(drafts.getDraft("N").text).toBe("same");
+});
+
 it.each([false, true])("R4: newer words follow the created thread (queued: %s)", async queued => {
   session.newThread();
   if (queued) { browser.server.push("runtime.changed", { ...methodSamples["runtime.status"].result, state: "installing" }); await tick(); }

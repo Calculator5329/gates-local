@@ -15,6 +15,8 @@ export function getDraft(key: DraftKey = currentDraftKey()): Draft {
   if (!draft) { draft = { text: "", images: emptyImages, sendId: null, version: ++version }; slots.set(key, draft); }
   return draft;
 }
+// why: New thread renews a paste or dictation target even when it keeps the same unsent words
+export const draftSource = (draft: Draft): number => draft.sourceVersion ?? draft.version;
 export const draftHolds = (key: DraftKey): boolean => holds(getDraft(key));
 
 export function replaceDraft(key: DraftKey, patch: Partial<DraftWords>, typing = false): void {
@@ -22,8 +24,10 @@ export function replaceDraft(key: DraftKey, patch: Partial<DraftWords>, typing =
   const edited = patch.text !== undefined && patch.text !== previous.text || patch.images !== undefined && patch.images !== previous.images
     || patch.files !== undefined && patch.files !== previous.files;
   slots.delete(key);
-  slots.set(key, { ...previous, ...patch, sendId: patch.sendId !== undefined ? patch.sendId : edited ? null : previous.sendId,
-    version: typing && patch.text !== "" ? previous.version : ++version });
+  const continuing = typing && patch.text !== "";
+  const { sourceVersion: _source, ...words } = previous;
+  slots.set(key, { ...(continuing ? previous : words), ...patch, sendId: patch.sendId !== undefined ? patch.sendId : edited ? null : previous.sendId,
+    version: continuing ? previous.version : ++version });
   changed();
 }
 export function editDraft(text: string): void {
@@ -36,7 +40,8 @@ export function clearDraft(key: DraftKey): void {
   changed();
 }
 export function renewDraft(key: DraftKey): void {
-  slots.set(key, { ...getDraft(key), version: ++version });
+  const draft = getDraft(key);
+  slots.set(key, { ...draft, version: ++version, sourceVersion: key === null ? draftSource(draft) : version });
   changed();
 }
 export function moveDraft(from: DraftKey, to: DraftKey): void {
