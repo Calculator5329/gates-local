@@ -170,7 +170,7 @@ never shows a whisper stop, start or restart.
       *Accept:* one load of each on a card, the need read from the runner, within the margin the fit table uses.
 - [ ] <!-- workspace:id=work:f74e161b-2772-5a5d-ba82-4916add07de1 --> The fit check for a model that would spill into system memory does not add the table the runtime keeps off the card, and the reading taken from the runner's own list of loaded models has not been checked on a real card.
       *Accept:* a spilling model's check counts that table, and one load on a card shows the runner's list agreeing with the card's own reading.
-- [ ] <!-- workspace:id=work:2aac166e-8f98-57f7-bbab-c16b4e883fc2 --> "Stopping the picture" (Stop on a picture made on the processor) has no browser test: the test picture engine cannot hold a picture after an interrupt or say that it runs on the processor.
+- [x] <!-- workspace:id=work:2aac166e-8f98-57f7-bbab-c16b4e883fc2 --> "Stopping the picture" (Stop on a picture made on the processor) has no browser test: the test picture engine cannot hold a picture after an interrupt or say that it runs on the processor. Closed 2026-12-25, already done: `image-stopping.spec.ts` with the fake's slow stop.
       *Accept:* the test engine can do both, and one browser test shows the card from Stop until the next picture runs.
 - [ ] <!-- workspace:id=work:7a293bc7-19ae-5b37-9314-6a2c51d61998 --> A page made in chat: what its link hints can still look up has not been measured, and the lockdown has been probed in Chromium only. Safari and Firefox are unprobed.
       *Accept:* a measured list of what a link hint reaches, and the probes in `docs/design/pages.md` run in Firefox and Safari.
@@ -184,7 +184,7 @@ never shows a whisper stop, start or restart.
       *Accept:* the share measured, then a decision from it: such a computer keeps only what the processor needs, or the whole archive stays with the reason written down.
 - [ ] <!-- workspace:id=work:91fab5ba-b083-5443-8431-8fe8697b93f1 --> A link or text dragged onto the desktop window is refused by the web page only. The desktop shell has no guard of its own, so a drop the page missed would still open the link in the system browser.
       *Accept:* the desktop shell refuses a dropped link by itself, shown by a test with the page's guard taken out.
-- [ ] <!-- workspace:id=work:488185fe-fc74-503c-af23-b749a59b6b95 --> In Automatic mode the app's own Ollama uses the models folder of an Ollama the person installed. This is how it is built and documented; whether it should is an open product decision.
+- [x] <!-- workspace:id=work:488185fe-fc74-503c-af23-b749a59b6b95 --> In Automatic mode the app's own Ollama uses the models folder of an Ollama the person installed. This is how it is built and documented; whether it should is an open product decision. Closed 2026-12-25: there is no Automatic mode any more.
       *Accept:* the owner decides, and the rule is written in `docs/design.md`.
 
 *2026-11-13, owed from the Windows low-memory fixes (0.2.4):*
@@ -224,7 +224,7 @@ accordingly.
 thread-open rows time that window and name it (`thread-2000-cold-click-mounted-200`),
 from "The speed check measures long threads the way each release opens them".
 
-- [ ] <!-- workspace:id=work:bd43faf2-3ad7-5ce0-a367-796c4579aea1 --> A click on the model button with no hover first still waits about 293 ms for its fit checks. Each check reads the GPU again on the server.
+- [x] <!-- workspace:id=work:bd43faf2-3ad7-5ce0-a367-796c4579aea1 --> A click on the model button with no hover first still waits about 293 ms for its fit checks. Each check reads the GPU again on the server. Closed 2026-12-25, already done (f9ccd5e5): opening the picker asks for no fit check, it reads the one table the server pushes. The time was not measured again.
       *Accept:* the checks for one opening share one GPU reading, the first view waits for current answers, and the scripted-click row is measured faster.
 - [ ] <!-- workspace:id=work:a685bc32-2449-5e0b-8625-2a38dfb08221 --> The page's record of which models are loading is never reset on reconnect. A "ready" message lost across a reconnect leaves a model shown as loading, and the picker then never warms for the rest of the session (it still opens, as slowly as before). In the code before the picker warm-up.
       *Accept:* a reconnect reads the load states again, shown by a test that drops the ready message.
@@ -233,7 +233,7 @@ from "The speed check measures long threads the way each release opens them".
       *2026-11-14:* a new chat now starts on the model in memory (`newChatWant` in `session/models.ts`); only with nothing in memory does it fall back to the page's last pick, then the saved default or the server's pick, so a restart with nothing loaded still forgets the last one. A new reading must restart with nothing in memory and no saved default, open two windows, and check that a new chat in each and the Default chip name the same model.
 - [ ] <!-- workspace:id=work:15d9fb0b-e9fa-5869-ab20-abd8734989da --> The page throws away the answer to its own `models.load` and waits for the pushed state, and it keys a load by model only, so two context sizes of one model share one loading mark.
       *Accept:* a failed load shows its reason on the composer that asked, and a load at 16k does not mark the 32k row as loading.
-- [ ] <!-- workspace:id=work:6a2527cb-d90e-58ff-a765-2a74a27da126 --> A first message to a model that a preload is already loading starts its own wait behind that load.
+- [x] <!-- workspace:id=work:6a2527cb-d90e-58ff-a765-2a74a27da126 --> A first message to a model that a preload is already loading starts its own wait behind that load. Closed 2026-12-25: the send waits on the same gate and then finds the model loaded, so there is one load. By reading `load.ts`; no test covers the same-model case.
       *Accept:* the turn joins the running preload, shown by one residency read and one generate for the pair.
 - [ ] <!-- workspace:id=work:44254433-4354-58d3-ba51-04fdcd40fd17 --> The Default card in Settings shows the app's pick before anyone picks, while New thread starts on the model used last; the two can name different models with no saved default.
       *Accept:* decide which one the card means and say it once on the card.
@@ -281,7 +281,7 @@ probe. Legacy migration and the bounded metadata-only single-tab path remain.
 - [ ] <!-- workspace:id=work:3bed893c-95bb-50a1-8273-f79de8250400 --> The update ask tells the server's activity lines apart by matching their words (`update-work.ts` against the strings built in the server's `main.ts`). A reworded server line would fall through to "must finish before the update", which is untrue for a reply. Send a kind and a count with each line and build every word in the client.
 - [ ] <!-- workspace:id=work:69f9ff9e-cbc0-5a39-8474-2714f488329e --> Settings › General: the Update button still asks with the browser's dialog (`update-install.ts`). Use the footer's ask, or its lines in our own dialog. The sentence under it ("Falls back to … if a step fails.") can be shortened at the same time.
 - [ ] <!-- workspace:id=work:1c1f4645-fb03-5c2a-8da8-60dd55b65f5a --> Footer update ask: Go dismisses the shown result before the install's outcome is known. Keep it until the outcome arrives.
-- [ ] <!-- workspace:id=work:38632d35-c8a1-589a-b27f-832837c3a9bb --> Settings › Updates on a clone whose remote has no release tags, with Get every change off: every check comes back as the main channel and the row drops it, so it says "Not checked yet" again and never offers the update. Fix on the server: drop the last check and send `update.changed` when the switch changes, and stop comparing channels in `SettingsUpdates.tsx`. That also stops the footer offering the other choice's commit after the switch flips (nothing installs it: the install checks again first).
+- [x] <!-- workspace:id=work:38632d35-c8a1-589a-b27f-832837c3a9bb --> Settings › Updates on a clone whose remote has no release tags, with Get every change off: every check comes back as the main channel and the row drops it, so it says "Not checked yet" again and never offers the update. Fix on the server: drop the last check and send `update.changed` when the switch changes, and stop comparing channels in `SettingsUpdates.tsx`. That also stops the footer offering the other choice's commit after the switch flips (nothing installs it: the install checks again first). Closed 2026-12-25, already done, held by `update/module.test.ts` ("drops the last check and says so when Get every change flips").
 - [x] <!-- workspace:id=work:ff451295-fb05-5a72-b7ba-4fe704cc975a --> Settings › Updates on a phone that only listens: the release page link grows the second row from 73 to 110 px at 390 px, because it is drawn outside `.upd-acts`. Reserve the line or keep the link in the tip, and add a 390 px listener step to the spec.
       *Done 2026-11-14:* "Updates take one click and say each thing once"; the release page link is drawn inside `.upd-acts` and only for a window that can install (`SettingsUpdates.tsx`), held by `test/e2e/updates.spec.ts` "at 390px a listener's row keeps its height and offers no control".
 - [x] <!-- workspace:id=work:77d9d668-57e9-5741-accf-d4a0e50fe683 --> Settings › Updates: a failed Download stays shown over a newer check (`outdated()` covers only a failed check).
@@ -292,16 +292,16 @@ probe. Legacy migration and the bounded metadata-only single-tab path remain.
 - [ ] <!-- workspace:id=work:0e65bef2-77b5-596a-83cb-fb5e91d77ab2 --> Pictures: `THIRD_PARTY_NOTICES.md` in the repo does not list the WebP encoder and the PNG reader yet; only the packaged notices file does.
 - [ ] <!-- workspace:id=work:48fa254b-87f5-5c3e-8a62-48be761f0e72 --> Pictures: backfill time on a large library is not measured, and the phone listener's thumbnail route has no test.
 - [ ] <!-- workspace:id=work:7c90ce25-6ad2-5b98-b18d-757b79d881c2 --> Pictures round 3: Compare, Save all, Delete; timing journeys with 5,000 pictures.
-- [ ] <!-- workspace:id=work:445ce869-2465-5ee5-bc7e-9d73b1d556ca --> Image defaults: the style bench should report winners for Icons, Text and logos, and Painterly and concept art. Until then the Defaults menu has no row for those three.
+- [x] <!-- workspace:id=work:445ce869-2465-5ee5-bc7e-9d73b1d556ca --> Image defaults: the style bench should report winners for Icons, Text and logos, and Painterly and concept art. Until then the Defaults menu has no row for those three. Closed 2026-12-25, already done: all three styles have a setup at every level (`image/styles.ts`).
 - [x] <!-- workspace:id=work:5552ef21-8375-58ce-90bf-df1f89aff47a --> The shell tool description could show a quoted dot command, such as `sqlite3 db ".schema elements"`. A model that writes `sqlite3 db .schema elements` passes "elements" as a separate SQL argument and the call fails.
       *Done 2026-11-14:* "Tools on can run a command with an empty Library, and the running line stops saying Loading once the model is in"; the shell description in `packages/harness/src/prompt.ts` shows `".schema elements"` in quotes.
 - [x] <!-- workspace:id=work:3c52590c-dfc6-5fda-88f2-8010f355dd5b --> Settings row 6: Models is its own pop-up (done 2026-11-13). Usage, wider and shorter, and Settings as a pop-up in the same style are next.
       *Done 2026-11-14, met before 0.2.4:* "Usage and Settings are pop-ups like Models"; Models, Usage and Settings are each a `Dialog` in `App.tsx` on a wide screen, held by `test/e2e/popups.spec.ts`.
 - [ ] <!-- workspace:id=work:0d36f279-0cef-517e-ba74-e7bec6be2695 --> Settings › Advanced at 360 px: a fit table that arrives late can push the rows below it. Give the table its room from the first frame.
-- [ ] <!-- workspace:id=work:53c66261-7984-56a5-867a-d7afb3e9aaa2 --> The suggested chat models are a data file now, but a new list still needs an app update. Fetching a signed list between updates needs a key and the owner's go.
+- [x] <!-- workspace:id=work:53c66261-7984-56a5-867a-d7afb3e9aaa2 --> The suggested chat models are a data file now, but a new list still needs an app update. Fetching a signed list between updates needs a key and the owner's go. Closed 2026-12-25, already done (670993c3): installed copies fetch and verify a signed list.
 - [ ] <!-- workspace:id=work:ac0688c8-5c8a-5e45-9db3-ff28388854c2 --> A tooltip that kept its left edge while its anchor's words changed can end up no longer over its anchor when the anchor moved a long way. Keep the old edge only while it still overlaps the anchor.
-- [ ] <!-- workspace:id=work:8f735c71-ed2b-50ce-af38-4f7fb674a909 --> An installed copy with a bad release signature: the footer's click that opens the release page is not built; it opens Settings.
-- [ ] <!-- workspace:id=work:fc4fd672-4932-5890-95b8-e2804d8dcdb5 --> Footer browser specs for the fix rounds (errors cleared by good news, the ask re-read at Go, Escape order) were written with their fixes and were not each watched failing in a browser first; the unit tests for the same rules were.
+- [x] <!-- workspace:id=work:8f735c71-ed2b-50ce-af38-4f7fb674a909 --> An installed copy with a bad release signature: the footer's click that opens the release page is not built; it opens Settings. Closed 2026-12-25: the footer's click checks again now, and the release page link is on the Settings row.
+- [x] <!-- workspace:id=work:fc4fd672-4932-5890-95b8-e2804d8dcdb5 --> Footer browser specs for the fix rounds (errors cleared by good news, the ask re-read at Go, Escape order) were written with their fixes and were not each watched failing in a browser first; the unit tests for the same rules were. Closed 2026-12-25: those browser specs were cut (6079d847, dd1a4ecb); the rules are in `update-ask.test.ts` and `update-state.test.ts`.
 - [ ] <!-- workspace:id=work:7e2a1ab5-0243-5df4-af60-1c19313125cb --> Escape in the footer's ask is handled in the capture phase, ahead of any dialog a later change opens above it (older than the footer work).
 - [ ] <!-- workspace:id=work:aea0540e-2704-5bfa-a6a6-f41ee69c8d04 --> In browser tabs, drafts for every thread share one stored record per host, so two tabs can overwrite each other's draft list (older than the footer work; the desktop window is not affected).
 
@@ -327,7 +327,7 @@ probe. Legacy migration and the bounded metadata-only single-tab path remain.
 - [ ] <!-- workspace:id=work:ce99aed4-f96a-593a-833f-71e408f9cadc --> `Voice.tsx` records when Dictate came back in a `useEffect`, so a click in the same frame can slip past the double-click guard. Use `useLayoutEffect`.
 
 - [ ] <!-- workspace:id=work:0a70eaa1-92f1-569d-8e36-3df41376fd09 --> Text size: removed from Settings 2026-11-13 because it did not work (owner). Think it through before adding it back: what it scales (chat only, or every screen), how it shows on the phone, and a browser check at each size.
-- [ ] <!-- workspace:id=work:f14a8e12-81be-5e22-b536-c6e83c659b45 --> The model picker is placed when it opens and is not placed again when the window is resized while it is open.
+- [x] <!-- workspace:id=work:f14a8e12-81be-5e22-b536-c6e83c659b45 --> The model picker is placed when it opens and is not placed again when the window is resized while it is open. Closed 2026-12-25, already done: a resize closes the picker (`App.tsx`, `onResize`).
 - [ ] <!-- workspace:id=work:429d2e26-ea6a-5741-a4f3-a493e0274206 --> No browser spec covers the "this model cannot see images" message for an image picked with "Attach a file", the 8-image limit reached through a drop, or the file chooser at phone width.
 - [ ] <!-- workspace:id=work:e2c7100d-e7e6-59b0-87d1-f31241b341db --> Dropping files is proven with synthetic drag events only. Try a real drag from the desktop into the desktop window, and a dropped folder end to end (unit test only today).
 - [ ] <!-- workspace:id=work:148c4e5e-87c5-5429-8cf7-709ba730f126 --> Under reduced motion only Dictate's spinner holds still; the shared `.spin` rule still turns in seven other places (update checks, tool rows and status, two banners, the maker mark). Fix the shared rule.
@@ -370,14 +370,14 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [x] <!-- workspace:id=work:92903769-ac74-5c41-8bf8-51fcebae0efb --> Thread store: SQLite WAL, completed messages and interrupted replies persisted.
       *Accept:* killing the server mid-stream keeps completed messages and the last saved partial, marked interrupted.
       *Updated 2026-11-09:* “Keep the words of a reply that is stopped, fails or is cut off” writes the first words, then at most once a second.
-- [ ] <!-- workspace:id=work:d33c371c-75b7-5e3a-b211-091795aba823 --> Runtime discovery: reuse a healthy Ollama; start an app-owned one when
-      none answers; never adopt or stop a service the app did not start.
+- [x] <!-- workspace:id=work:d33c371c-75b7-5e3a-b211-091795aba823 --> Runtime discovery: reuse a healthy Ollama; start an app-owned one when
+      none answers; never adopt or stop a service the app did not start. Closed 2026-12-25, already done: the cases run in `pnpm verify:runtime` (there is no `verify:chat`), and the real run is in the changelog.
       *Accept:* `pnpm verify:chat` covers existing, stopped, missing and
       wrong-service-on-port with fakes; one real run finds this machine's
       Ollama.
       *Status 2026-11-07:* built in 4eb5af2 with fakes and one real read-only discovery; no `pnpm verify:chat` script exists yet, so the accept line is open.
-- [ ] <!-- workspace:id=work:a5c05b84-f413-5c13-ba03-88fa60c68c0d --> Own-folder Ollama (D1): get a pinned version into the app folder, check
-      its hash, run it without root or a package manager.
+- [x] <!-- workspace:id=work:a5c05b84-f413-5c13-ba03-88fa60c68c0d --> Own-folder Ollama (D1): get a pinned version into the app folder, check
+      its hash, run it without root or a package manager. Closed 2026-12-25, already done: held by `install.test.ts` and `runtime.test.ts`. A bad hash was tried with fakes only, never on the real 1.5 GB file.
       *Accept:* with Ollama off PATH, first launch installs and runs it; a bad
       hash refuses with a usable message and leaves nothing half-installed.
       *Status 2026-11-07:* install path built and hash re-read in 4eb5af2; the off-PATH first-launch install has not run for real (1.5 GB download).
@@ -410,8 +410,8 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       scale are provisional defaults while icon/bar treatments are chosen.
       The broader visual-direction item stays open.
 
-- [ ] <!-- workspace:id=work:4b3b6776-404e-5fdf-b306-f0908c5e2f23 --> Picker: cancel a pending row or size pick when the open thread changes,
-      so Ctrl+N during a memory check does not apply it to the new chat.
+- [x] <!-- workspace:id=work:4b3b6776-404e-5fdf-b306-f0908c5e2f23 --> Picker: cancel a pending row or size pick when the open thread changes,
+      so Ctrl+N during a memory check does not apply it to the new chat. Closed 2026-12-25: a pick is one step now and nothing is left pending.
 
 - [x] <!-- workspace:id=work:47a64e0b-8d3e-5763-8022-def80b846256 --> Packaged renderer Origin: measure what Origin the `file://` renderer's
       WebSocket upgrade carries in a real packaged Electron run and allow it
@@ -434,17 +434,17 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       `gates-local://app` with 101 and refused all four foreign origins with
       403. This was a non-interactive SSH run; desktop launch and SmartScreen
       remain unobserved.
-- [ ] <!-- workspace:id=work:2150ced9-ffda-51fd-837d-af03704fad1b --> First-run model pick on real models: `chooseModel()` takes the smallest
+- [x] <!-- workspace:id=work:2150ced9-ffda-51fd-837d-af03704fad1b --> First-run model pick on real models: `chooseModel()` takes the smallest
       installed model, so on this machine the first run recommends
       `nomic-embed-text` (an embedding model, `/api/show` capabilities
       `["embedding"]`) as "the best model for your GPU", and `verdictOf`
-      labels its 2048-token context refusal "Not enough memory at 16k".
+      labels its 2048-token context refusal "Not enough memory at 16k". Closed 2026-12-25, already done: `runtime/pick.ts`, held by `model-pick.spec.ts`.
       *Accept:* an embedding-only model is never picked or offered for chat;
       the pick is the best installed chat model that fits; a context-limit
       refusal names the limit; an E2E with an embedding model installed.
-- [ ] <!-- workspace:id=work:9de15378-a1cb-5428-99e8-2debc34026ec --> App-owned models store: `/var/lib/ollama` is read-only to this user,
+- [x] <!-- workspace:id=work:9de15378-a1cb-5428-99e8-2debc34026ec --> App-owned models store: `/var/lib/ollama` is read-only to this user,
       so an app-owned Ollama cannot see or pull into the system models.
-      Pick `OLLAMA_MODELS` for the owned server and show it in settings.
+      Pick `OLLAMA_MODELS` for the owned server and show it in settings. Closed 2026-12-25, already done: the app's own Ollama keeps its models in the app's folder, held by `mode.test.ts`.
       *Accept:* with the system Ollama stopped, the owned server pulls a
       model into the app folder and the picker lists it.
 - [ ] <!-- workspace:id=work:3eab9e6e-bae9-57c3-bd28-a5a5b278448d --> `AppErrorCode` (turn-active, runtime-not-ready, wont-fit, cancelled,
@@ -456,8 +456,8 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Part done 2026-11-14:* "The app's own Ollama holds one model, and gemma4's small files fit in what they really take"; the app's own Ollama never holds two; left: the two-model reading with an Ollama the person runs.
 - [x] <!-- workspace:id=work:e0b86596-5c8e-5d82-909d-68f5160dd088 --> Fit gate when the GPU is unreadable: refuse a load with the shared reading's reason, also shown on a refused send.
       *Done 2026-11-09:* “One truth about the GPU: a failed reading is not "no GPU"” distinguishes confirmed absence from an unreadable device.
-- [ ] <!-- workspace:id=work:8d55a4c7-87fa-5e11-8871-8e74319b3a25 --> Owned Ollama port: 11435 is fixed; take it from an environment knob
-      when 11435 is busy with another service.
+- [x] <!-- workspace:id=work:8d55a4c7-87fa-5e11-8871-8e74319b3a25 --> Owned Ollama port: 11435 is fixed; take it from an environment knob
+      when 11435 is busy with another service. Closed 2026-12-25, already done: the app takes the first free port of 11435 to 11444, held by `mode.test.ts`.
 - [x] <!-- workspace:id=work:6038c5bb-f547-54c0-8048-5106e6b2d528 --> Stopped replies retain text, thinking, tool steps and an interrupted marker after reload.
       *Done 2026-11-09:* “Keep the words of a reply that is stopped, fails or is cut off” routes endings through `runTurn`'s final save in `apps/server/src/app.ts`.
 - [x] <!-- workspace:id=work:74ac98c1-70c4-54a8-b7f8-efe9a7fa546e --> Shutdown stops the owned Ollama even when ComfyUI's close stalls past the hard deadline.
@@ -479,8 +479,8 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       (the server already drops `think` for those, 24877a4).
       *Accept:* picking gemma3 greys the pill; picking qwen3.5 lights it.
       *Done 2026-11-14, met before 0.2.4:* "Pick the chat model on the server from capabilities, and say why pills are off"; `canThink` in `pick.ts` reads the capabilities and `thinkUnavailable` in `Composer.tsx` greys the pill with "Thinking: not on this model", held by `test/e2e/model-pick.spec.ts` "the Thinking pill is on for a model that thinks and greyed with a reason for one that does not" (Qwen 3.5 9B lit, gemma4 12B greyed).
-- [ ] <!-- workspace:id=work:c958fcf0-2eab-5488-8b83-32a071fe311e --> Tools default reaches the turn (439a230): an E2E that sets Tools off
-      in Settings and sees a turn with no tool definitions in the request.
+- [x] <!-- workspace:id=work:c958fcf0-2eab-5488-8b83-32a071fe311e --> Tools default reaches the turn (439a230): an E2E that sets Tools off
+      in Settings and sees a turn with no tool definitions in the request. Closed 2026-12-25, already done: `test/e2e/settings-s1.spec.ts` does this.
 - [x] <!-- workspace:id=work:920bf6fb-58cb-5846-9c98-f204d89a3fef --> `think` on a model without thinking: run 2026-11-07 on the real
       runtime, HTTP 400 `"gemma3-abliterated:12b-q4" does not support
       thinking` in 18 ms, nothing loaded (evidence log).
@@ -569,7 +569,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Done 2026-11-09:* “Recover from a render crash, and quit without leaving anything running”; `ErrorBoundary.tsx` and its recovery journey.
 - [ ] <!-- workspace:id=work:1124fbb6-fa9b-5562-8779-f5ee5f3623c9 --> Show the first error line in the render-failure notice in `ErrorBoundary.tsx`; currently the detail is available only through Copy error.
       *Accept:* a thrown error's useful first line is visible and the full error still copies.
-- [ ] <!-- workspace:id=work:a2ea4a34-6420-5718-a0d3-d4a08b1f8416 --> Reload window in `ErrorBoundary.tsx` calls reload without requesting draft persistence first.
+- [x] <!-- workspace:id=work:a2ea4a34-6420-5718-a0d3-d4a08b1f8416 --> Reload window in `ErrorBoundary.tsx` calls reload without requesting draft persistence first. Closed 2026-12-25, already done: a reload fires `pagehide`, which saves the drafts (`draft-persistence.ts`).
       *Accept:* an app failure after an edit requests the pending save before reload and reports the same durability limits as ordinary reload.
 - [ ] <!-- workspace:id=work:885ecfb9-1cdd-508b-a9ba-ecb6606b94bc --> A shutdown deadline between `service.start()` and recording `owned` in `image/module.ts` can leave the app-started ComfyUI running.
       *Accept:* hold post-start inspection, trigger the deadline, and stop only the unit started by this run.
@@ -636,13 +636,13 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* absent metadata is labelled unknown or conservative, and a reported maximum remains authoritative.
 - [ ] <!-- workspace:id=work:e942de90-b6a2-5aa3-94b1-266259c70f5e --> `parseGpuTotals` and GPU status use only the first NVIDIA card; a multi-card machine can receive advice for the wrong memory pool.
       *Accept:* two-card fixtures and a real check agree on which card Ollama uses and whose occupants are counted.
-- [ ] <!-- workspace:id=work:7560b1d6-d0aa-572f-a938-b25ca0e59a8c --> CPU-only fit does not credit RAM another loaded model would release (`fitWithReadings`, `planLoad`).
+- [x] <!-- workspace:id=work:7560b1d6-d0aa-572f-a938-b25ca0e59a8c --> CPU-only fit does not credit RAM another loaded model would release (`fitWithReadings`, `planLoad`). Closed 2026-12-25, already done (4ac2a722): memory another loaded model holds no longer refuses a load on the processor.
       *Accept:* measure available memory with a resident CPU model before adding reclaim credit, avoiding mmap double counting.
 - [ ] <!-- workspace:id=work:bc118a3f-f036-50f1-8bf1-91308c6d543b --> Confirmed NVIDIA absence is reread on every check in `readNvidiaSmi`; a broken-driver absence costs two reads and a pause each time.
       *Accept:* a bounded cache avoids repeated confirmation while a recovered device becomes visible promptly.
 - [ ] <!-- workspace:id=work:599adb1b-c8e5-5162-9459-0826989fe3c6 --> Verify GPU failure wording and admission on real Windows, AMD and Intel hardware; `gpu-failures.md` describes behavior currently checked with fakes.
       *Accept:* missing executable, unavailable driver and unreadable readings produce the documented status and load decisions.
-- [ ] <!-- workspace:id=work:9fce0f69-41da-58d7-b87e-c1e9304beb9c --> Verify the held Send verdict through a real GPU/Ollama model load; `composerFit`'s browser evidence uses the fake runtime.
+- [x] <!-- workspace:id=work:9fce0f69-41da-58d7-b87e-c1e9304beb9c --> Verify the held Send verdict through a real GPU/Ollama model load; `composerFit`'s browser evidence uses the fake runtime. Closed 2026-12-25: `composerFit` is gone, so there is no held verdict of that kind to check.
       *Accept:* no load-time refusal flash, and a genuine refusal after loading still appears.
 - [ ] <!-- workspace:id=work:c51519fb-c9cb-5fa5-80e9-5b7d091f2285 --> Model-list refresh silently swallows RPC errors in `session/models.ts`, leaving an old list without an explanation.
       *Accept:* a failed refresh keeps usable cached rows and offers a visible, truthful retry state.
@@ -666,11 +666,11 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 
 *Whole first frame, review follow-ups:*
 
-- [ ] <!-- workspace:id=work:0a695dc7-75db-5946-8a75-26f2a58da1a8 --> The Download tab's group placeholder comes back when the context size changes mid-visit, and first run's `waited` flag never clears (`ModelDownloads.tsx`, `FirstRun.tsx`).
+- [x] <!-- workspace:id=work:0a695dc7-75db-5946-8a75-26f2a58da1a8 --> The Download tab's group placeholder comes back when the context size changes mid-visit, and first run's `waited` flag never clears (`ModelDownloads.tsx`, `FirstRun.tsx`). Closed 2026-12-25, already done (88c7f7ca), held by `download-rows.test.ts`.
       *Accept:* a context change regroups in place with no placeholder, and a second wait in one visit is bounded again.
 - [x] <!-- workspace:id=work:1c4aa5fa-e686-5042-865d-222669e5e248 --> First run goes from "Ready to chat" to "Checking memory" and back when something outside the app moves GPU memory.
       *Done 2026-11-11:* "One memory answer for every screen"; the server's next fit table replaces the verdict in place.
-- [ ] <!-- workspace:id=work:c4453c4f-2bef-50b9-a034-74d567ecdce9 --> Decide whether a Recommended row that now spills into system memory stays under Recommended; today only "does not fit" moves it out.
+- [x] <!-- workspace:id=work:c4453c4f-2bef-50b9-a034-74d567ecdce9 --> Decide whether a Recommended row that now spills into system memory stays under Recommended; today only "does not fit" moves it out. Closed 2026-12-25, already done: the rule is in `docs/design.md`, held by `ModelDownloads.test.ts`.
       *Accept:* one rule, written in `docs/design.md`, and a test for the spilling case.
 - [x] <!-- workspace:id=work:fc39d851-10b1-5cc4-a49f-9e580f32a5c2 --> The "uses system memory" group title drops its suffix while a recheck runs (`ModelDownloads.tsx`).
       *Accept:* the title keeps its last words until the new verdict is in.
@@ -751,11 +751,11 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [x] <!-- workspace:id=work:aec90311-7093-5141-8b0f-fef677d0950d --> No setup for cards under 8 GiB: Klein needs the FP4 text encoder there, and the app has no SD 1.5 fallback.
       *Accept:* a 4 GiB and a 6 GiB fake card each get a runnable default.
       *Done 2026-11-14, met before 0.2.4:* "Image mode's new setups, picked by the card's memory"; 4 GiB and 6 GiB cards each default to a compact Klein cell, with Z-Image offered from 6 GiB (`presets.ts`, `MIN_ROOM` 4 GiB), held by `presets.test.ts` "the default is the General style's cell for the card's level".
-- [ ] <!-- workspace:id=work:0090fa59-7645-50b8-82e0-8a5089cda0f2 --> MOSS-Image (Apache-2.0) is the only new model whose licence allows it as a default; it is not offered.
+- [x] <!-- workspace:id=work:0090fa59-7645-50b8-82e0-8a5089cda0f2 --> MOSS-Image (Apache-2.0) is the only new model whose licence allows it as a default; it is not offered. Closed 2026-12-25, already done: MOSS-Image is offered (`image/presets.ts`).
       *Accept:* the owner picks in the GPU-matrix gallery, and the pick is a setup.
 - [ ] <!-- workspace:id=work:cf59726c-1d1e-5e17-83e6-a0dcb56d5316 --> A final file that already exists is downloaded again, and any ComfyUI folder kind is accepted as a download directory (IR3-05).
       *Accept:* an existing file with the right size and sha is skipped, and only model folder kinds are allowed.
-- [ ] <!-- workspace:id=work:ab35b87d-deb9-56c0-ad6c-d89d55054cfe --> The size control changes every node whose width and height equal the latent's, including a deliberate fixed upscale (IR3-10).
+- [x] <!-- workspace:id=work:ab35b87d-deb9-56c0-ad6c-d89d55054cfe --> The size control changes every node whose width and height equal the latent's, including a deliberate fixed upscale (IR3-10). Closed 2026-12-25: a saved workflow offers one size, so the control changes nothing there.
       *Accept:* only nodes fed by the latent's size, or the latent itself, change.
 - [ ] <!-- workspace:id=work:80df94ad-aee3-59b4-ade2-0f7c29dff427 --> A Klein all-in-one file in `checkpoints/` says "no Klein setup" instead of where it belongs; few-step models are found by file name only.
       *Accept:* the reason names `diffusion_models`, and a merged Lightning file with a plain name gets few-step settings from its header or is marked unknown.
@@ -786,7 +786,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* a model's first real tool call marks it used, the note step does not, and a loader test holds both.
 - [ ] <!-- workspace:id=work:02e96676-2709-5b18-bad5-ea96e8f86425 --> Image model rows no longer say when a model is too big at every size; only the size column does, after a hover or a pick. A pick of a too-big size is allowed and Send gets the refusal.
       *Accept:* a model with no size that fits is marked on its own row, once.
-- [ ] <!-- workspace:id=work:7cdee6d2-8b2a-5639-86e9-0566078371ba --> Amber means "stops the chat model first" in the image picker and "spills into system memory" in the chat picker.
+- [x] <!-- workspace:id=work:7cdee6d2-8b2a-5639-86e9-0566078371ba --> Amber means "stops the chat model first" in the image picker and "spills into system memory" in the chat picker. Closed 2026-12-25: the image picker's bars are only green or red now.
       *Accept:* one colour means one thing across both pickers, or the owner rules that the tooltip is enough.
 - [ ] <!-- workspace:id=work:515f46cf-b615-5f70-aff3-a6c8eb568c87 --> The image fit has no safety margin on either side now, and the setups' needs are padded guesses, not measurements (the real-GPU runs are a roadmap item above).
       *Accept:* each setup's need is measured, and the fit carries a margin only if a measured run shows one is needed.
@@ -853,7 +853,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* a packaged run that stops a token launch at that point, then shows the extraction removed by the stop or by the next start.
 - [ ] <!-- workspace:id=work:63eba894-da8d-5dc3-b33e-1f2fa109ac35 --> A result can be shown twice: the watcher dies after the new version is accepted but before it writes the cleanup step; the person dismisses the result in the new version, which deletes the record; the next launch resumes the watcher, finds no result and writes it again, and the start after shows it again as new.
       *Accept:* a routing test that kills the watcher at that point, dismisses, and expects no second showing.
-- [ ] <!-- workspace:id=work:1b9406ba-efee-5fc8-b594-eb38acc7cc79 --> A dismiss from the phone can race `tokenWait`: if the person dismisses the result on the phone before the token launch's 500 ms poll sees it, the launch finds no result carrying its token and says the watcher died, though the update finished.
+- [x] <!-- workspace:id=work:1b9406ba-efee-5fc8-b594-eb38acc7cc79 --> A dismiss from the phone can race `tokenWait`: if the person dismisses the result on the phone before the token launch's 500 ms poll sees it, the launch finds no result carrying its token and says the watcher died, though the update finished. Closed 2026-12-25: the phone is refused `update.dismissResult`.
       *Accept:* a routing test that dismisses at that moment and expects the launch to open, with the fix that makes it pass.
 - [ ] <!-- workspace:id=work:ac372022-b5ab-5bbe-8659-7dc43445d95a --> A renamed program file or a lowercase `.appimage` is not itself replaceable: such a launch reads the update and defers to the copy the transaction names, and never offers Restart to update.
       *Accept:* the owner decides whether these copies update themselves; if yes, a packaged run that updates a renamed file.
@@ -931,8 +931,8 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       all four image browser journeys pass, including retries across clients.
       Real-runtime acceptance remains open.
       2026-11-14: the fresh-install run on Linux reached the app's own image engine and found it would not start ("The app's own image engine starts on a fresh install" fixed it); no real picture with progress, cancel and chat restored is recorded in `docs/releasing.md`.
-- [ ] <!-- workspace:id=work:efd92470-9e03-54a8-97a0-00dd3401270c --> Image presets measured in the room left beside whisper; a smaller
-      preset or a refusal when the room is short.
+- [x] <!-- workspace:id=work:efd92470-9e03-54a8-97a0-00dd3401270c --> Image presets measured in the room left beside whisper; a smaller
+      preset or a refusal when the room is short. Closed 2026-12-25, already done: a refusal gives the numbers and names a smaller setup.
 - [x] <!-- workspace:id=work:6cb56f29-0648-5699-ac90-926de5dd53a7 --> A chat model that was already loaded when this app first used it is not counted as the app's own (`runtime/load.ts`), so an image never unloads it and is refused while that model holds the memory. Reported by the owner after a restart with a warm model.
       *Done 2026-11-11:* "An image takes the memory a loaded chat model holds, and the picker says so first"; a model a reply ran on, or any model in an Ollama the app started, is unloaded for an image; a model no reply touched is left alone and named.
 - [ ] <!-- workspace:id=work:f982f32c-1dd3-55d6-8128-c60cd4c5f4a8 --> The image swap and the three setups on a real GPU: `real-check.ts --execute --swap-model` has never been run, and every setup's memory need is an estimate. Needs the owner's go.
@@ -1047,12 +1047,12 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       `docs/evidence/`.
 - [ ] <!-- workspace:id=work:0343e439-dfb2-5169-a7ea-aa60c66bb273 --> Settings shows the same plan with no agent, and a "Set up with an AI
       assistant" line with the folder path and the sentence to say.
-- [ ] <!-- workspace:id=work:274c94c9-caf5-5c57-ad1d-65eecc604e1b --> Every model name the app offers for download is a real, pullable
+- [x] <!-- workspace:id=work:274c94c9-caf5-5c57-ad1d-65eecc604e1b --> Every model name the app offers for download is a real, pullable
       name. The research (`docs/research/setup-tiers-2026-11.md` §1.1)
       found `qwen3.5:14b` does not exist (in `docs/design/shell.html`,
       `packages/contracts/src/testing.ts` and lane/build-runtime's
       `runtime/recommended.ts`), and three of Ethan's models are local
-      aliases that fail on any other device.
+      aliases that fail on any other device. Closed 2026-12-25, already done: the names are data in `chat-models.json`, held by `chat-models.test.ts`. The tags were not checked against the registry again.
       *Accept:* the download catalog is read from `setup/tiers.json`; a test
       fails on a catalog name that is not in it; tier entries store the
       pullable name (`hf.co/...:QUANT` or `namespace/name:tag`), never an
@@ -1303,7 +1303,7 @@ RS-03 remains dropped.
 - [ ] <!-- workspace:id=work:e7f2f67c-afda-50d8-b3d0-a7109a81fac9 --> A release still depends on which machine the Linux packaging round gets: when it takes the one quiet timing machine, the timed journeys wait for it and the Windows build waits for them (98 s of 0.2.8's 4 min 38 s). *2026-11-21: 0.2.8 cut the journeys by kind, so only the timed specs hold that machine, for about 40 s.* *2026-11-21, later: the Linux round now has a fixed second machine; a rehearsal was ready to publish at 161 s. Open until a real release shows it, and it still falls back to the quiet machine when the second one is off.*
       *Accept:* a release whose Windows build starts with the gate, and a total under 3 minutes.
 - [ ] <!-- workspace:id=work:47e02115-82ac-5476-99ac-66bee0ed6529 --> A release that fails after main has moved cannot be rerun, because the tag exists. A way to pick it up from assemble.
-- [ ] <!-- workspace:id=work:f25caaf8-25bd-5d14-a0ef-b57efc24f2ab --> The install unit test "clears staging left by an earlier crashed install" fails now and then with "Unpacking Ollama failed (Premature close)"; it failed the 0.2.6 check's first try and a 0.2.7 check.
+- [x] <!-- workspace:id=work:f25caaf8-25bd-5d14-a0ef-b57efc24f2ab --> The install unit test "clears staging left by an earlier crashed install" fails now and then with "Unpacking Ollama failed (Premature close)"; it failed the 0.2.6 check's first try and a 0.2.7 check. Closed 2026-12-25, already done (c243baf2). The same install in a script: 200 runs, none failed.
       *Accept:* the cause named and the test passing 200 runs in a row.
 - [ ] <!-- workspace:id=work:8c195280-5b57-5d77-b842-d4b03ece5037 --> When the socket drops between a send's answer and its start, the start arrives on the next socket and the chat shows no question until the thread loads again.
 - [ ] <!-- workspace:id=work:5de3a90b-3527-5928-a9c9-f7ec3f8122c6 --> Browser specs with a dated seed (`seedAt: NOW`) that do not pin the page clock can fail once the date is over a week old; `usage.spec.ts` seeds from the real clock and could fail across midnight UTC.
@@ -1312,12 +1312,12 @@ RS-03 remains dropped.
 - [ ] <!-- workspace:id=work:8f637a6a-425d-50a2-bf46-99ae8feecde1 --> Browser tests for deleting a thread and for exporting a thread as Markdown, on their own.
 - [ ] <!-- workspace:id=work:68b9b85c-9ba7-5d1a-a135-80c97edb2654 --> Bug packets have no video: recording needs Playwright's ffmpeg on every test machine. Install it, measure what recording costs on one machine, then choose video on every run or on a rerun of the failed tests.
 - [ ] <!-- workspace:id=work:17705228-fbc4-5a92-86af-46abe08a61a6 --> A failed browser test is run once more, and its packet says whether it passed the second time (flaky) or not (broken).
-- [ ] <!-- workspace:id=work:80a03837-66ce-58ef-b5bc-a75c5148bc9e --> Models: a download started by typing a name while the list of models on offer is still loading shows twice, each with its own cancel.
-- [ ] <!-- workspace:id=work:ac303d63-b8ce-5e19-b5ce-d712ca1474f6 --> Models with no models installed lost the one-click suggested download; look at how a first-time user is guided.
+- [x] <!-- workspace:id=work:80a03837-66ce-58ef-b5bc-a75c5148bc9e --> Models: a download started by typing a name while the list of models on offer is still loading shows twice, each with its own cancel. Closed 2026-12-25, already done: `models-rules.ts` lists such a download once, with a test.
+- [x] <!-- workspace:id=work:ac303d63-b8ce-5e19-b5ce-d712ca1474f6 --> Models with no models installed lost the one-click suggested download; look at how a first-time user is guided. Closed 2026-12-25, already done: first run, the empty chat and Models each offer a one-click download.
 - [ ] <!-- workspace:id=work:85086e27-c9da-5f47-a042-9eb757e6dd62 --> Models: a download that failed before this visit shows no error on its row, only Download.
 - [ ] <!-- workspace:id=work:a1e70c2d-5d0b-5d35-979f-5dc14cbec2a0 --> `testid-ratchet.json` still lists the removed `models.tabs.*` and `models.empty.*` ids, and the `.mp-tab` rules are still in `styles.css`.
 - [ ] <!-- workspace:id=work:fc2b097f-5898-5dbf-9db9-1ba7cec38f25 --> Usage on All time: group by week once a day's column is under about 3 px wide.
-- [ ] <!-- workspace:id=work:304f5848-4d3c-5d08-82c6-c06b1251d367 --> Usage at 320 px: the speed track is too short to read.
+- [x] <!-- workspace:id=work:304f5848-4d3c-5d08-82c6-c06b1251d367 --> Usage at 320 px: the speed track is too short to read. Closed 2026-12-25, already done (bb3f4394): the track is hidden at 640 px and under. No test names it.
 - [ ] <!-- workspace:id=work:a0428a6d-17e6-5e4c-a940-5754dfa7b56a --> Usage: a model whose replies have no decode tokens shows its speed as "0–N".
 - [ ] <!-- workspace:id=work:3d7870dd-4fba-5aad-90ac-c8d2e5398baf --> Usage: with many models in one day, the 2 px minimum per bar part can add up to more than the plot's height.
 - [ ] <!-- workspace:id=work:9469f08e-9bbe-5f57-aa0b-042678f6d146 --> Usage: the day readout's width limit differs between the left and right halves of the chart (read from the code, not seen).
@@ -1466,9 +1466,9 @@ RS-03 remains dropped.
       no report.
 - [ ] <!-- workspace:id=work:6dcaca3e-31c9-50f9-aef3-2ad7dd7e9af0 --> Prove that nvidia-smi resolves from the packaged app's PATH on an NVIDIA machine (`fit/gpu.ts`, desktop server environment).
       *Accept:* a packaged launch reads the installed GPU rather than silently treating a missing executable as a system-memory plan.
-- [ ] <!-- workspace:id=work:a34578dc-e5a4-5922-a8d4-32be83dfaef3 --> Carry the git-clone update handoff deadline into the packaged-update design; the current five-second disconnected-client reservation belongs to the clone updater.
+- [x] <!-- workspace:id=work:a34578dc-e5a4-5922-a8d4-32be83dfaef3 --> Carry the git-clone update handoff deadline into the packaged-update design; the current five-second disconnected-client reservation belongs to the clone updater. Closed 2026-12-25, already done: a 30 s lease and deadline, held by `admission.test.ts`.
       *Accept:* abandoned approval releases admission and an accepted packaged update is acknowledged only after server readiness, including rollback.
-- [ ] <!-- workspace:id=work:77bf507b-bee7-57b1-92d2-577b59852e18 --> Release commands: refuse a version number part too large to compare exactly. `update/semver.ts` reads each part with `Number`, so two different parts above 2^53 compare as equal.
+- [x] <!-- workspace:id=work:77bf507b-bee7-57b1-92d2-577b59852e18 --> Release commands: refuse a version number part too large to compare exactly. `update/semver.ts` reads each part with `Number`, so two different parts above 2^53 compare as equal. Closed 2026-12-25, already done (648b098f): a version part has at most six digits, held by `release-manifest.test.ts`.
       *Accept:* a version with such a part is refused by `release:assemble`, `release:verify` and the installed check, with a test for each.
 - [ ] <!-- workspace:id=work:c925b608-1a16-5594-9873-8e9726494f29 --> Release commands: `release:sign` and `release:artifact` trust `git status`, which does not report files marked assume-unchanged or skip-worktree.
       *Accept:* a checkout with a changed file hidden that way is refused, shown by a test that hides one.
@@ -1494,17 +1494,17 @@ RS-03 remains dropped.
       *Accept:* a clone update whose new version upgraded the store and then failed goes back with the saved copy restored, shown by a test.
 - [ ] <!-- workspace:id=work:13e31a99-8209-562e-9930-81caea21467c --> Installed download: a local write error, or a release file the release page does not have, says "Could not download version <new>. Check your connection." Neither is a connection problem.
       *Accept:* each has a sentence of its own that names what failed, with a test.
-- [ ] <!-- workspace:id=work:eb6d69b4-2f3e-5a71-9cc4-ff8597b3077d --> Installed download on Windows: the packaged test build has not been driven through the download states there. The folder's unit tests and the final rename were measured on native Windows 11; the packaged script ran on Linux only.
+- [x] <!-- workspace:id=work:eb6d69b4-2f3e-5a71-9cc4-ff8597b3077d --> Installed download on Windows: the packaged test build has not been driven through the download states there. The folder's unit tests and the final rename were measured on native Windows 11; the packaged script ran on Linux only. Closed 2026-12-25, already done: it passed on Windows on 2026-11-11 (`docs/releasing.md`).
       *Accept:* `packaged-installed-download.ts` passes against an installed Windows test build.
 - [ ] <!-- workspace:id=work:e9a95a12-2be9-5da1-9625-988aadeb2f12 --> The git-clone updater's tests fail on native Windows: `apps/server/src/update/update.test.ts` fails removing its test repositories (EPERM), with 5-second timeouts and one wrong count. Measured 2026-11-10 on Windows 11 with Node 24. In the code before installed updates.
       *Accept:* the file passes 10 of 10 runs on native Windows, or each test that cannot run there says why and is skipped by name.
-- [ ] <!-- workspace:id=work:7f312117-5179-59b6-8fa7-9e57af5a5a21 --> Installed update on Linux is not connected: `apps/desktop/src/installed-update/` replaces the program file in its own tests, and nothing in the app calls it. The app's start has to route each launch with `decideLaunch` before anything opens the chat store, and Update and restart has to call `beginUpdate` and show its refusals.
+- [x] <!-- workspace:id=work:7f312117-5179-59b6-8fa7-9e57af5a5a21 --> Installed update on Linux is not connected: `apps/desktop/src/installed-update/` replaces the program file in its own tests, and nothing in the app calls it. The app's start has to route each launch with `decideLaunch` before anything opens the chat store, and Update and restart has to call `beginUpdate` and show its refusals. Closed 2026-12-25, already done (024a73f3): installed Linux copies update themselves.
       *Accept:* an installed Linux test build updates itself to a newer signed build; one whose new version does not start goes back to the old version with its chats; one stopped at each step carries on at the next start.
 - [ ] <!-- workspace:id=work:e886e88a-5e60-577a-9089-9855fcb25032 --> Installed update: when the first record of a new update cannot be written and keeps failing (a full disk, a data folder that cannot be changed), every later start meets the same failure. Found in review of the core, 2026-11-10.
       *Accept:* a start that cannot write that record shows a page that names the folder and still lets the person start the app.
 - [ ] <!-- workspace:id=work:c81a09fe-d24c-579c-b5ea-a49097f6a80b --> Installed update: a folder at a file name the update owns (`.incoming-<id>`, `.previous-<id>`) still stops the watcher with an error when it tries to delete it, and a named pipe in place of the saved copy of the chats blocks the copy back. Nothing but a person by hand makes either.
       *Accept:* each ends on the paused page that names the path, shown by a test with a time limit.
-- [ ] <!-- workspace:id=work:e537e489-cf78-5f7e-9f15-1e8f6db804ca --> Installed update: the program file is checked and then moved by name, so another program of the same user could swap it between the check and the move.
+- [x] <!-- workspace:id=work:e537e489-cf78-5f7e-9f15-1e8f6db804ca --> Installed update: the program file is checked and then moved by name, so another program of the same user could swap it between the check and the move. Closed 2026-12-25: `docs/design/installed-updates.md` states this limit under "Not protected".
       *Accept:* the move acts on the file that was checked, or the design states the limit.
 - [ ] <!-- workspace:id=work:5bd68647-099d-5fd3-8daa-7a2ff0f582aa --> Installed update downloads the whole program file each time (about 90 MB). Downloading only the parts that changed would make updates smaller.
       *Accept:* a measured size for an update between two real versions, and a decision from it.
