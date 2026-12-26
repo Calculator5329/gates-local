@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-25: a failed reply keeps its words, and big files can be read to the end
+
+- Chat: when the model stopped part way through a reply, the app threw away the words it had saved and tried again. If the second try failed too, only your question was left. The first words now stay until the second try writes its own, and are saved with the reason if it never does. A Retry that failed before its first word lost the earlier answer the same way; now it comes back.
+- Chat: text the app was holding because it looked like a tool call was lost when the app itself ended the reply (closing, a runtime change, another chat taking the model). The reply gets a quarter of a second to hand it over. A tool that failed at that moment is saved as failed, not stopped.
+- Files: the model could not read a big attached file. It was given the start and end of the first 50,000 bytes with the middle cut out, and told to carry on after them, so about four fifths of the file was skipped. One read is now small enough to arrive whole, and the model can search a file for a text and jump to it. Not yet tried with a real model.
+- Two deletes in one chat at once no longer let a new message in before both are finished.
+- Tests: each fix has a server or tool test that failed on the old code. No browser run and no real model run.
+
 ## 2026-12-25: Pictures stays where you scrolled
 
 - Pictures: with more than 200 pictures you could not scroll past the first page. When older pictures loaded, or a new one was made, the screen jumped back to the picked picture, which is usually the newest one, at the top. It ran the "bring the pick into view" step on every change of the list. Now only a changed pick or the same list laid out again (a resize) does that, and the picture you were looking at stays put.

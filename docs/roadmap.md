@@ -132,6 +132,7 @@ never shows a whisper stop, start or restart.
       *Accept:* display and inline maths drawn typeset in a reply and a thought, with no maths code loaded for a reply without maths.
 - [ ] <!-- workspace:id=work:7aa19bac-18a2-5ec2-89fe-3b2019df5456 --> The model can search or page a big attached file instead of reading its first 50,000 bytes.
       *Accept:* a question about the end of a 2 MB file is answered from the end of it.
+      *Partly done 2026-12-25:* a read gives at most 9,000 bytes, which reaches the model whole, and `find` returns the lines that hold a text with their offsets. Before, 50,000 bytes were read, the middle was cut out, and the model was told to go on after bytes it never saw. Left: a real model answering from the end of a 2 MB file.
 - [ ] <!-- workspace:id=work:4c3b832c-ec8c-56a2-b17b-4644e2d3af26 --> An attached PDF's chip says its page count, and "no text" for a scan (needs the facts on AttachedFile).
       *Accept:* a scanned PDF's chip says it has no text before Send.
 - [ ] <!-- workspace:id=work:764052d7-db43-597f-be9b-f91c8c7541b1 --> Models shows which model is loaded and can unload it.
@@ -142,6 +143,7 @@ never shows a whisper stop, start or restart.
       *Accept:* a test that swaps a parent folder for a link between the path check and the open, and the read refuses.
 - [ ] <!-- workspace:id=work:989d36d4-4aea-5fe4-ba65-288978d7e31e --> A reply cut off because the model process died keeps its words on disk, says the model stopped, and is not retried against the dead process (`apps/server/src/chat/reply.ts`, `replies.ts`).
       *Accept:* kill the runner mid-reply, reload, and the words and a true reason are there.
+      *Partly done 2026-12-25:* the first try's words stay on disk until a second try writes its own, and are saved with the reason if it writes none. Left: a runner killed for real, and one quick second try is still made, since the server cannot tell a dead runner from one Ollama restarts.
 - [ ] <!-- workspace:id=work:0859523b-a6e8-54bc-9c20-2ff5bd7caa58 --> A model has one name on every screen: the Models list drops the maker part ("gemma 4 12B abliterated") that the picker and Per model show ("huihui_ai/gemma 4 12B abliterated").
       *Accept:* the same label source on Models, the picker and Per model, checked in one test.
 - [ ] <!-- workspace:id=work:73b0939b-efc0-5984-97e7-4c7a34372679 --> On the phone picker two long model files that differ only at the end ("gemma 4 E4B it abliterated…") still read the same in two lines.
@@ -157,6 +159,7 @@ never shows a whisper stop, start or restart.
 
 - [ ] <!-- workspace:id=work:12ab47e9-7d1d-533c-98ff-ce6b229c24cc --> Stopping the Gates Local server mid-reply, just after a cold model restart, once left the thread with the question and no reply row at all (1 of 2 runs; the other kept its words). Cause unknown.
       *Accept:* a repeatable journey that stops the server mid-reply ten times and keeps the streamed words every time.
+      *Partly done 2026-12-25:* one cause is fixed: a second try deleted the first try's words before it had any. Left: the journey that stops the server ten times.
 - [ ] <!-- workspace:id=work:7138bd00-d28c-5334-bef0-0a5e33bde988 --> File and tool text reaches the model marked as data, not instructions. Waits on a decision.
       *Accept:* a planted instruction in a Library file is quoted back, not followed, by the small test model.
 - [ ] <!-- workspace:id=work:1f81e0f5-ddc2-5076-861b-48d9b260f562 --> Fit tooltips are one line, and programs holding under 0.1 GB are not listed. Walk it on a quiet card first.
@@ -332,12 +335,15 @@ probe. Legacy migration and the bounded metadata-only single-tab path remain.
 - [ ] <!-- workspace:id=work:7e2a1ab5-0243-5df4-af60-1c19313125cb --> Escape in the footer's ask is handled in the capture phase, ahead of any dialog a later change opens above it (older than the footer work).
 - [ ] <!-- workspace:id=work:aea0540e-2704-5bfa-a6a6-f41ee69c8d04 --> In browser tabs, drafts for every thread share one stored record per host, so two tabs can overwrite each other's draft list (older than the footer work; the desktop window is not affected).
 
-- [ ] <!-- workspace:id=work:7d12a936-de06-5b7b-a3f8-f1a17ec67102 --> Text held as a possible tool call (up to 8,000 characters) is lost when the app itself ends the turn: a runtime change, another chat taking the model, or the app closing. The close message then says the reply so far was saved when that part was not. The app would have to drain the turn before ending it.
+- [x] <!-- workspace:id=work:7d12a936-de06-5b7b-a3f8-f1a17ec67102 --> Text held as a possible tool call (up to 8,000 characters) is lost when the app itself ends the turn: a runtime change, another chat taking the model, or the app closing. The close message then says the reply so far was saved when that part was not. The app would have to drain the turn before ending it.
+      *Done 2026-12-25:* a turn the app ends gets up to 250 ms to say its last words, and they are saved (`run-turn-events.test.ts`).
 - [ ] <!-- workspace:id=work:277115b2-0437-544a-b7ac-874675af8ede --> A JSON answer whose first key is `arguments`, `parameters`, `action_input` or `tool_input` is held until its second key closes or 8,000 characters pass. Release as soon as that key's value opens with anything but `{` or `"`.
 - [ ] <!-- workspace:id=work:9c0a9e49-b5ad-5213-93a8-55baa24135cb --> Try the text-call recovery with the real model that wrote `{"action": "image", …}` as its reply (it is checked with the test model only), and note whether copied text that happens to be a call should be blocked from running.
 - [ ] <!-- workspace:id=work:0abd5443-0ef6-5d82-8919-785a4a5037ea --> A call written as text is shown as text, not run, in these cases: inside thinking tags written inline; with a no-break space, byte-order mark or form feed around the object; with duplicate keys; when the quoted bare string keeps its quotes. And on a round where the tool definitions were dropped to fit the context, nothing is recovered.
-- [ ] <!-- workspace:id=work:059d62f7-ae30-5953-bd9d-5fd01ae3eba6 --> Tool definitions are checked for `type`, `required`, unknown keys and `minimum` only. A definition that later uses `maximum`, `enum` or a length limit would have that keyword ignored when a text call is checked.
-- [ ] <!-- workspace:id=work:f4db7a72-619e-51bd-877b-fa83159c10a9 --> No test covers Stop landing after the tool-phase deadline already fired (the held text is then dropped).
+- [x] <!-- workspace:id=work:059d62f7-ae30-5953-bd9d-5fd01ae3eba6 --> Tool definitions are checked for `type`, `required`, unknown keys and `minimum` only. A definition that later uses `maximum`, `enum` or a length limit would have that keyword ignored when a text call is checked.
+      *Done 2026-12-25:* nothing uses such a keyword today; a test fails when a definition gains one the checker does not know.
+- [x] <!-- workspace:id=work:f4db7a72-619e-51bd-877b-fa83159c10a9 --> No test covers Stop landing after the tool-phase deadline already fired (the held text is then dropped).
+      *Done 2026-12-25:* `packages/harness/src/text-calls.test.ts`.
 
 - [ ] <!-- workspace:id=work:835820d7-09e1-5ef8-ae5d-e027a7d3613e --> Phone drawer: the New thread button's centre sits about 8 px left of the close button above it and about 4 px left of the thread rows' menu buttons. Line the three up.
 
@@ -612,14 +618,17 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [x] <!-- workspace:id=work:edbcd7e6-9a5a-5027-909a-117b503a0db1 --> Other windows retain deleted or retry-replaced messages until history reload; `threadsChanged` refreshes the index and invalidates previews only.
       *Accept:* delete or retry in one window and observe exact current history in another without reconnecting.
       *Already done, checked 2026-12-25:* `threads.changed` carries the chat's own number and an open chat that is behind reads itself again (78fae008; `ordering-threads.test.ts`, `ordering-replay.test.ts`).
-- [ ] <!-- workspace:id=work:4df8720c-58e9-55c3-b9e4-2aa9ac841c98 --> Retry removes the earlier partial when the new question is admitted, even if the new reply fails before its first word (`app.ts`, `session/chat.ts`).
+- [x] <!-- workspace:id=work:4df8720c-58e9-55c3-b9e4-2aa9ac841c98 --> Retry removes the earlier partial when the new question is admitted, even if the new reply fails before its first word (`app.ts`, `session/chat.ts`).
       *Accept:* a pre-word retry failure leaves the earlier partial recoverable without duplicating the question.
+      *Done 2026-12-25:* the earlier words, thinking and steps are written back with the new question and stay until the new reply writes its own (`app.test.ts`).
 - [ ] <!-- workspace:id=work:27b69c41-ef51-5019-96ec-c65adf933f1a --> Retry after an image card asks again instead of replacing the unfinished turn because `retriedRows` requires every following row to be interrupted.
       *Accept:* retry with an intervening image card preserves the image and produces the intended single question/reply pair.
-- [ ] <!-- workspace:id=work:02577bfa-238b-583c-94bd-82567ef200ff --> A tool reply stopped on its last token is saved interrupted, while a plain reply's completion wins the same race in `app.ts`.
+- [x] <!-- workspace:id=work:02577bfa-238b-583c-94bd-82567ef200ff --> A tool reply stopped on its last token is saved interrupted, while a plain reply's completion wins the same race in `app.ts`.
       *Accept:* exercise both endings through the real harness and confirm the chosen completion rule with every word and tool step retained.
-- [ ] <!-- workspace:id=work:16f8dbbf-4410-5e33-b411-0670ca2afc72 --> Overlapping thread/message deletes share a set marker; the first owning operation can clear it while another delete is pending in `app.ts`.
+      *Done 2026-12-25:* the rule as recorded in `docs/decisions.md` stays, and a test holds it with every word kept.
+- [x] <!-- workspace:id=work:16f8dbbf-4410-5e33-b411-0670ca2afc72 --> Overlapping thread/message deletes share a set marker; the first owning operation can clear it while another delete is pending in `app.ts`.
       *Accept:* overlap two held deletes and keep new admission refused until both finish.
+      *Done 2026-12-25:* deletes are counted per chat (`handlers.ts`).
 - [ ] <!-- workspace:id=work:321b3581-f2ce-546d-bf51-ac5d435b3628 --> Rerun `test/e2e/real-smoke.spec.ts` after the interrupted-reply change; its real-model journey was updated but not exercised by that landing.
       *Accept:* a real streamed reply, Stop and server restart retain the completed and interrupted messages as specified.
 
@@ -915,10 +924,12 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Part done 2026-11-14:* "Browser tests that were red for the wrong reason"; the read now waits for the clipboard; left: three full suites green.
 - [ ] <!-- workspace:id=work:7bf0f0fa-c356-5f6c-93ef-ece6c0a692d3 --> `apps/server/test/app.test.ts` (Retry) failed once in a full verify and passed 3 of 3 alone.
       *Accept:* what it races is named and fixed, or the test is shown not to guard anything and removed.
-- [ ] <!-- workspace:id=work:cf50e6fa-95e5-5a0d-bce7-6fcbc8d96df4 --> A turn ended by another load that needed the GPU marks its running call stopped through the same path as a runtime switch, but no test drives that case itself.
+- [x] <!-- workspace:id=work:cf50e6fa-95e5-5a0d-bce7-6fcbc8d96df4 --> A turn ended by another load that needed the GPU marks its running call stopped through the same path as a runtime switch, but no test drives that case itself.
       *Accept:* one server test preempts a turn with a running call and reads the saved step.
-- [ ] <!-- workspace:id=work:5ed487ed-ecf9-5321-9712-dc662fd276c8 --> A tool that fails on its own in the same instant a turn is halted is saved as stopped, since the halt drops the failure event (by reading, not reproduced; the same before this batch).
+      *Done 2026-12-25:* `turn-ends.test.ts`; it already behaved.
+- [x] <!-- workspace:id=work:5ed487ed-ecf9-5321-9712-dc662fd276c8 --> A tool that fails on its own in the same instant a turn is halted is saved as stopped, since the halt drops the failure event (by reading, not reproduced; the same before this batch).
       *Accept:* reproduced in a test, then the failure wins; or shown unreachable.
+      *Done 2026-12-25:* the failure is saved as a failure (`turn-ends.test.ts`).
 - [ ] <!-- workspace:id=work:21127a45-c8f2-5850-a920-8d9072a2cdb1 --> After a Stop the server's saved reply can hold words that were dropped on screen, so a reload shows a few more words than the person saw (older than this batch).
       *Accept:* the saved reply ends where the screen did, or the difference is measured and accepted.
 - [ ] <!-- workspace:id=work:63010974-f6f0-5a94-8bd5-c84eed47a226 --> A saved stopped step keeps its summary in the "-ing" form ("Searching your library · stopped").
