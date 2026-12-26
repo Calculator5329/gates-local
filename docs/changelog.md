@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: keep drafts saved in another window
+
+- Typing in one chat could erase another tab’s draft. Each write now merges the changed chats with the latest saved words and pictures in the same transaction. The last writer still wins for the same chat, and both windows share the existing limits of 32 drafts and two sets of draft images.
+
 ## 2026-12-25: keep draft pictures with their own chats
 
 - Switching between chats and typing a few words rewrote all the pictures. Draft saves now match pictures by chat so a change of order can reuse them. Earlier saved formats are read and upgraded on the next save.

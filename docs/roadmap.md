@@ -350,6 +350,7 @@ probe. Legacy migration and the bounded metadata-only single-tab path remain.
 - [ ] <!-- workspace:id=work:fc4fd672-4932-5890-95b8-e2804d8dcdb5 --> Footer browser specs for the fix rounds (errors cleared by good news, the ask re-read at Go, Escape order) were written with their fixes and were not each watched failing in a browser first; the unit tests for the same rules were.
 - [ ] <!-- workspace:id=work:7e2a1ab5-0243-5df4-af60-1c19313125cb --> Escape in the footer's ask is handled in the capture phase, ahead of any dialog a later change opens above it (older than the footer work).
 - [ ] <!-- workspace:id=work:aea0540e-2704-5bfa-a6a6-f41ee69c8d04 --> In browser tabs, drafts for every thread share one stored record per host, so two tabs can overwrite each other's draft list (older than the footer work; the desktop window is not affected).
+      *In progress 2026-12-25:* Each writer merges only its own changes in the IndexedDB transaction. See the two-window regression in `draft-recovery.test.ts`.
 
 - [x] <!-- workspace:id=work:7d12a936-de06-5b7b-a3f8-f1a17ec67102 --> Text held as a possible tool call (up to 8,000 characters) is lost when the app itself ends the turn: a runtime change, another chat taking the model, or the app closing. The close message then says the reply so far was saved when that part was not. The app would have to drain the turn before ending it.
       *Done 2026-12-25:* a turn the app ends gets up to 250 ms to say its last words, and they are saved (`run-turn-events.test.ts`).
@@ -588,6 +589,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [x] <!-- workspace:id=work:2f0d4982-c718-5fe4-bcfa-9631a94a4d7d --> Each chat has an independent draft outside the application store; queued edits keep a backup.
       *Done 2026-11-09:* “Give each chat its own unsent draft, held outside the application store”; `drafts.ts`, `draft-persistence.ts` and `session/chat.ts` implement the rules in `docs/decisions.md`.
 - [ ] <!-- workspace:id=work:a1677d16-f15f-5a35-9874-003d0b744e7a --> Draft persistence: a later save in another window replaces the whole saved record in `draft-persistence.ts`.
+      *In progress 2026-12-25:* The regression saves both chats, edits both again, checks their pictures and checks that a deletion is not undone by a stale window.
       *Accept:* edits in two windows recover both chats' latest words after reload, including attachments.
 - [ ] <!-- workspace:id=work:619330ac-ce2b-58ea-82fe-aaef1f191d9f --> Draft startup: words typed during the IndexedDB read are not saved until another change, because `watchDraft` subscribes after restoration.
       *In progress 2026-12-25:* Compare the draft revision before and after the read. The regression reloads without another edit.

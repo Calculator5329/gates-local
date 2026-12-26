@@ -170,6 +170,7 @@ it("CI-01: ten edits retain one in-flight write and submit unchanged attachments
   const stop = await watchDraft("scope");
   try {
     editDraft("initial");
+    await settled();
     const initialBytes = fixture.writes.reduce((n, put) => n + put.bytes, 0);
     for (let i = 0; i < 10; i++) editDraft(`edit ${i}`);
     process.stdout.write("DRAFT_WRITE_SUBMITTED " + JSON.stringify({ edits: 10, puts: fixture.writes.length, bytes: fixture.writes.reduce((n, put) => n + put.bytes, 0), initialBytes, maximumInFlight: fixture.maximum }) + "\n");
@@ -184,7 +185,7 @@ it("CI-01: ten edits retain one in-flight write and submit unchanged attachments
     const extra = fixture.writes.reduce((n, put) => n + put.bytes, 0) - initialBytes;
     expect(extra, "latest text must not clone the 90 MiB of attachments").toBeLessThan(1024);
     expect(fixture.writes).toHaveLength(3);
-    expect(fixture.reads.filter(read => read.mode === "readwrite")).toEqual([{ key: "scope", mode: "readwrite" }]);
+    expect(fixture.reads.filter(read => read.mode === "readwrite")).toEqual([{ key: "scope", mode: "readwrite" }, { key: "scope", mode: "readwrite" }]);
     process.stdout.write("DRAFT_WRITE_BOUND " + JSON.stringify({ edits: 10, puts: fixture.writes.length, bytes: fixture.writes.reduce((n, put) => n + put.bytes, 0), initialBytes, textBytes: extra, maximumInFlight: fixture.maximum }) + "\n");
     stop();
     const reloaded = await freshWatcher();
@@ -202,6 +203,7 @@ it("CI-02: hiding the page requests an early commit of the active write", async 
   const stop = await watchDraft("scope");
   try {
     editDraft("final edit");
+    await settled();
     fixture.document.visibilityState = "hidden";
     fixture.document.dispatchEvent(new Event("visibilitychange"));
     expect(fixture.pending[0]!.commit).toHaveBeenCalledOnce();
@@ -312,7 +314,7 @@ it("format-2 drafts without a revision migrate before metadata-only reuse", asyn
   const count = fixture.writes.length;
   reloaded.editDraft("newer"); fixture.pending[0]!.finish(); await settled();
   expect(fixture.writes.length - count).toBe(1);
-  expect(fixture.reads.filter(read => read.mode === "readwrite")).toEqual([{ key: "old-format-2", mode: "readwrite" }]);
+  expect(fixture.reads.filter(read => read.mode === "readwrite")).toEqual([{ key: "old-format-2", mode: "readwrite" }, { key: "old-format-2", mode: "readwrite" }]);
   stopReloaded();
 });
 
