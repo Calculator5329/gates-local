@@ -1240,8 +1240,9 @@ RS-03 remains dropped.
       *Accept:* the slow step named, and the test waits on state or the step gets faster.
 - [ ] <!-- workspace:id=work:b7734e43-1dcb-54d4-8565-87f34a30e31e --> Five fit table tests wait on a 20 ms sleep.
       *Accept:* they wait on state.
-- [ ] <!-- workspace:id=work:e6e78186-d0b0-5f8d-8959-b3519dc61e01 --> A lane's browser run picks its specs by hand.
+- [x] <!-- workspace:id=work:e6e78186-d0b0-5f8d-8959-b3519dc61e01 --> A lane's browser run picks its specs by hand.
       *Accept:* the specs a change can touch are chosen from its paths, and a lane's run lists what it skipped.
+      *Done 2026-12-25:* `pnpm e2e:changed` reads the changed files against the feature map and lists the specs to run and every spec it skips; a file no one feature owns, or that every screen shares, asks for every spec (`test/specs-for.ts`, four tests watched failing). Of 424 product files, the ones one feature owns ask for 2 specs at the middle.
 - [ ] <!-- workspace:id=work:b5c76423-d52e-5ea4-9c2d-d20c233dce4e --> The dev browser suite runs on four shards (517 s); six would take about 320 s by estimate.
       *Accept:* six shards measured on the test machines, and the faster count kept.
 - [ ] <!-- workspace:id=work:9b91e217-ffbf-585d-a741-179465ba7d84 --> A reply's wait counts from the send, not from Enter. The window's checks before the send (running replies, a new chat) take about 100 ms on a busy machine and are left out.

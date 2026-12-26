@@ -39,6 +39,7 @@
     "e2e": "playwright test -c test/e2e/playwright.config.ts --project=e2e",
     "perf:compare": "node test/perf/compare.ts",
     "perf:next": "node test/perf/next-compare.ts",
+    "e2e:changed": "node scripts/specs-for.ts",
     "e2e:journeys": "playwright test -c test/e2e/playwright.config.ts --project=e2e --test-list test/e2e/journeys.txt",
     "e2e:timing": "playwright test -c test/e2e/playwright.config.ts --project=timing",
     "e2e:shots": "playwright test -c test/e2e/playwright.config.ts --project=shots",

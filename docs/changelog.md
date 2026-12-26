@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: a change lists the browser specs it can touch
+
+- Tests: which browser specs to run for a change was picked by hand, and what was left out was not written down. `pnpm e2e:changed` reads the changed files against the feature map and lists both. A file that no one feature owns, or that every screen shares, asks for every spec, so nothing is skipped on a guess.
+- Tests: the Copy buttons (your message, a reply, one block of code) were held only by a browser spec. A unit test now presses each and reads the clipboard; it was watched failing for each button with its text wrong.
+
 ## 2026-12-25: a chat's folder that is too full can be emptied again
 
 - Chat: when the files in a chat's folder passed their size limit, the app told the model to remove some with `rm`, then stopped the `rm` itself unless it finished within 0.2 s, because the folder was still too full. On a slow computer, or with many files, nothing could be removed. A command that starts in an over-full folder now runs as long as the folder does not grow, and one that adds to it is still stopped.

@@ -22,7 +22,7 @@ let store: typeof import("../lib/store/store.ts");
 let Timeline: typeof import("./Thread.tsx")["Timeline"];
 
 beforeAll(async () => {
-  const win = { document: doc, HTMLIFrameElement: FakeIFrame, addEventListener() {}, removeEventListener() {} };
+  const win = { document: doc, HTMLIFrameElement: FakeIFrame, matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {} };
   doc.defaultView = win;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("window", win);
@@ -141,4 +141,19 @@ it("a thinking round the next step closed shows the bulb and its seconds, and a 
   await click(first);
   expect(first.getAttribute("aria-expanded")).toBe("true");
   expect(last.getAttribute("aria-expanded"), "the other round stays as left").toBe("true");
+});
+
+it("Copy takes the message, the whole reply as written, or one block's code alone, and shows a tick", async () => {
+  const code = "npm test\nnpm run build";
+  const written = `Run **both**:\n\n\`\`\`sh\n${code}\n\`\`\`\n\nThen read the output.`;
+  act(() => store.setState({ messages: { [T]: [user, { ...reply, content: written }] }, turns: {} }));
+  act(() => root.render(createElement(Timeline, { threadId: T })));
+  for (const [handle, text] of [["chat.copy.user-message", user.content], ["chat.copy.reply", written], ["chat.markdown.copy-code", code]] as const) {
+    copied.length = 0;
+    const button = one(`[data-testid="${handle}"]`);
+    expect(iconOf(button), handle).toBe("#i-copy");
+    await click(button);
+    expect(copied, handle).toEqual([text]);
+    expect(iconOf(button), handle).toBe("#i-check");
+  }
 });

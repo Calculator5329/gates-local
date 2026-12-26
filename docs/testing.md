@@ -23,6 +23,11 @@ pnpm verify:sources   # Library sources
 worker. Name specs to run fewer: `pnpm e2e first-run.spec.ts`. The release
 check runs the whole project.
 
+`pnpm e2e:changed` reads your changed files against the feature map and lists
+the specs they can touch and every spec it leaves out. A file that no one
+feature owns, or that every screen shares, asks for every spec. Run the list
+with `pnpm e2e $(pnpm -s e2e:changed --names)`.
+
 - `GL_E2E_RECORD=1` keeps video and full traces of passing runs. Failure
   traces and explicit screenshots are kept by default.
 - `GL_FLICKER_MEASURE=1` adds the six broad flicker recordings and two
