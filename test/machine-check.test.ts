@@ -3,6 +3,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { decodeResult } from "@gates-local/contracts";
+import { json, startFakeServer } from "../apps/server/src/fit/fake-http.ts";
+import { readGpuStatus } from "../apps/server/src/fit/gpu-status.ts";
+import { setupProbe } from "../scripts/machine-check.ts";
 import type { NvidiaSmiRunner } from "../apps/server/src/fit/types.ts";
 import { advise, formatReport, type GpuReading, type MachineReadings, readGpuReading } from "../scripts/machine-advice.ts";
 
@@ -23,6 +27,53 @@ const machine = (gpu: GpuReading, ramAvailable = 16 * GIB, diskFree = 200 * GIB)
   measuredAt: 1,
 });
 const nvidia = (total: number, free = total): GpuReading => ({ kind: "nvidia", name: "Example GPU", totalBytes: total * GIB, freeBytes: free * GIB });
+
+describe("the JSON setup probe", () => {
+  it.each([[16, 32], [8, 16], [0, 16], [0, 8]] as const)("reads a %i GB card and %i GB system without starting a service", async (card, ram) => {
+    const gpu = await readGpuStatus({
+      platform: "linux",
+      readMeminfo: async () => `MemAvailable: ${(ram - 2) * 1024 ** 2} kB\n`,
+      runNvidiaSmi: async (args) => {
+        if (!card) throw Object.assign(new Error("missing"), { code: "ENOENT" });
+        if (args[0]?.includes("memory.total")) return `NVIDIA Example, ${card * 1024}, 2048, ${(card - 2) * 1024}\n`;
+        return "120, /usr/bin/whisper-server, 2048\n";
+      },
+    });
+    const service = await startFakeServer({
+      "GET /api/version": (_body, res) => json(res, 200, { version: "0.7.1" }),
+      "GET /": (_body, res) => { res.end("Ollama is running"); },
+      "GET /api/tags": (_body, res) => json(res, 200, { models: [{ name: "llama:latest", digest: "d", size: 4, modified_at: "2026-01-01" }] }),
+      "GET /system_stats": (_body, res) => json(res, 200, { system: {}, devices: [{ name: "Example", type: "cuda", vram_total: 20, vram_free: 7 }] }),
+    });
+    try {
+      const result = await setupProbe(gpu, ram * GIB, 50 * GIB, { ollama: service.baseUrl, comfy: service.baseUrl });
+      expect(decodeResult("setup.probe", result).ok).toBe(true);
+      expect(result.memory).toEqual({ totalBytes: ram * GIB, availableBytes: (ram - 2) * GIB });
+      expect(result.diskFreeBytes).toBe(50 * GIB);
+      expect(result.gpu.vendor).toBe(card ? "nvidia" : "none");
+      if (card) {
+        expect(result.gpu.totalBytes).toBe(card * GIB);
+        expect(result.gpu.occupants).toEqual([{ label: "Whisper", kind: "whisper", protected: true, bytes: 2 * GIB }]);
+      }
+      expect(result.ollama).toMatchObject({ owner: "external", version: "0.7.1", models: ["llama:latest"] });
+      expect(result.comfy).toMatchObject({ owner: "external", devices: [{ name: "Example", type: "cuda", vramTotalBytes: 20, vramFreeBytes: 7 }] });
+      expect(service.requests.map(r => r.method + " " + r.path).toSorted()).toEqual(["GET /", "GET /api/tags", "GET /api/version", "GET /system_stats"]);
+    } finally { await service.close(); }
+  });
+
+  it("another service on the usual ports is neither engine and its redirect is never followed", async () => {
+    const server = await startFakeServer({
+      "GET /api/version": (_body, res) => json(res, 200, { version: "1" }),
+      "GET /system_stats": (_body, res) => { res.writeHead(302, { location: "/elsewhere" }); res.end(); },
+    });
+    try {
+      const gpu = { vendor: "none", occupants: [], systemMemoryAvailableBytes: GIB, measuredAt: 1 } as const;
+      const result = await setupProbe(gpu, 8 * GIB, GIB, { ollama: server.baseUrl, comfy: server.baseUrl });
+      expect(result).toMatchObject({ ollama: null, comfy: null });
+      expect(server.requests.map(r => r.path).toSorted()).toEqual(["/", "/api/version", "/system_stats"]);
+    } finally { await server.close(); }
+  });
+});
 
 describe("what the machine check recommends", () => {
   it("no GPU: the lightest text model in system memory, and skip images because there is no GPU", () => {

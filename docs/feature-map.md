@@ -167,7 +167,7 @@ has a path.
 | **Saved threads**<br>also: thread store | Every thread is saved as it streams and survives a restart; a cut-off reply stays, marked interrupted. The server's thread store. | server: `threads`, `app/handlers.ts`, `app/errors.ts`, `app/types.ts`, `shutdown.ts` | `reconnect`, `stop-retry` |
 | **Every window agrees**<br>also: ORDERED_DOMAINS, sync, revisions | Settings, models, the Library, updates, images, the chat list and each chat carry a number on every answer, and a window applies only what is newer. The socket between server and window. | web: `lib/session/server-state.ts`<br>server: `ws`, `app.ts`<br>packages: `contracts` | `settings-two-windows`, `two-clients`, `threads-numbered` |
 | **Installing an update** | An installed copy checks the signed release list, downloads, verifies and swaps itself, never removing the program that runs. The desktop app and server, after Update. | server: `update/installed`, `update/automatic.ts`, `update/published.ts`<br>desktop: `installed-update`, `update-control.ts`, `update-launch.ts`, `update-relaunch.ts`, `supervisor.ts`, `supervisor-state.ts`, `server-failure.ts`, `status-page.ts`<br>packages: `update` | none |
-| **Machine setup plan** | Read this machine and plan models for it, for a setup run by an agent; on the wire, with no handler yet. Not built yet (see the roadmap). | packages: `contracts` | none |
+| **Machine setup plan** | Read hardware, free space, local services and installed Ollama models as JSON. The setup wire calls have no handlers yet. Run `pnpm setup:probe` (`scripts/machine-check.ts`). | server: `fit/gpu-status.ts`, `runtime/probe.ts`<br>packages: `contracts` | none |
 
 ## Across the app
 

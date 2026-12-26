@@ -1032,6 +1032,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       installed).
       *Accept:* fixtures for NVIDIA 16 GB with whisper, NVIDIA 8 GB, no GPU
       with 16 GB and no GPU with 8 GB; real runs on the maintainer's Linux machine and the Windows test machine.
+      *2026-12-25:* The command and four fixtures pass. A separate Linux x64 run returned valid JSON with no NVIDIA card or services detected. Both named machine checks remain.
 - [ ] <!-- workspace:id=work:3069bb9d-1618-5be6-91db-7491fe69d987 --> `pnpm setup:plan`: the text model and context, the image model or
       none, the downloads and their sizes, each with a plain reason.
       *Accept:* each fixture gets its tier's picks; a plan never exceeds the

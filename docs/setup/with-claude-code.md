@@ -66,9 +66,15 @@ pnpm machine-check
 
 `pnpm install` fetches about 70 packages. `pnpm machine-check` only reads. It
 prints the OS, GPU, RAM and free disk, the best text model and an image
-recommendation. Its text pick is the rule behind the app's Recommended label,
-from the memory free right now, so ask the person to close heavy programs
-first if the GPU is busy. It does not look at what Ollama already has.
+recommendation. The app picks a tier from total memory. What fits right now
+depends on free memory. Check both before asking to load a model.
+
+For JSON, run `pnpm --silent setup:probe`. It reads CPU, system and GPU
+memory, free space on the home drive and GPU occupants. It also asks the
+local Ollama on port 11434 for its installed models and the local ComfyUI
+on port 8188 for its devices. It starts and downloads nothing. A null service
+means the probe could not verify it at that address. It may be stopped or
+listening elsewhere.
 
 ## 3. Make one plan and ask
 

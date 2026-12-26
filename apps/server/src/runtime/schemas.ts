@@ -1,6 +1,17 @@
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
+const Bytes = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const ComfyStats = Schema.Struct({
+  system: Schema.Record(Schema.String, Schema.Unknown),
+  devices: Schema.Array(Schema.Struct({
+    name: Schema.optionalKey(Schema.String),
+    type: Schema.String,
+    vram_total: Schema.optionalKey(Bytes),
+    vram_free: Schema.optionalKey(Bytes),
+  })),
+});
+
 export const VersionResponse = Schema.Struct({ version: Schema.String });
 
 const TagDetails = Schema.Struct({
