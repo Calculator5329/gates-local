@@ -7,6 +7,29 @@ never shows a whisper stop, start or restart.
 
 ## Now: slice 1, desktop chat and models
 
+*2026-12-25, a walk of the real window on the test model (each seen at least twice, headless Chromium, da931544; causes read from the code, no fix tried):*
+
+- [ ] Clicking an ordinary web link in a drawn page or an HTML file box turns it blank white and loses what was typed in it (`FORM_STAYS` in `apps/server/src/pages/route.ts` stops form submits, not link clicks).
+      *Accept:* a browser step types into a drawn page, clicks a web link, and the page and the words are still there.
+- [ ] Reply text, marks that show raw or cut words (`apps/web/src/thread/markdown.tsx`): a `---` line; italic inside bold, `***x***`, and `2**3 or 4**5` read as bold; a pipe in code or an escaped pipe cuts a table cell and its text vanishes; a `|-|-|` table; lists and code inside a quote; a four-tick block split into empty boxes, and `~~~` blocks; `\*star\*`; `~~x~~`, `[ ]`, `#####`, `__x__`; `<br>`, `<sub>`, `&amp;`, titled links and mailto links; a link ending in `(planet)` loses its bracket; a price column ignores right alignment.
+      *Accept:* a render case for each form.
+- [ ] The model cannot read back a file it just wrote in the chat's folder: "Path is outside your Library" (`packages/harness/src/tools.ts`).
+      *Accept:* a tool test that writes a file and reads it.
+- [ ] Delete thread goes on one click, with no question and no undo.
+      *Accept:* an undo or a question, and a browser step through it.
+- [ ] A chat started with only a text file is named "Attached images" (`thread/threads.ts`).
+- [ ] No button brings the reader back to the end after scrolling up.
+- [ ] Renaming an old chat moves it to the top as "now" (`apps/server/src/threads/store.ts`).
+- [ ] The fifth attached file lands out of sight in the message box (`composer/attachment-images.tsx`).
+- [ ] Copy on a long code block is only at its top.
+- [ ] A long title is saved cut at 46 letters, so the hover tip is cut too (`format.ts`).
+- [ ] Export as Markdown leaves out attached files (`thread/threads.ts`).
+- [ ] A reply sits 32 px higher after a reload (`Thread.tsx`).
+- [ ] Search in the sidebar reads titles only, and needs the words in the title's order (`Sidebar.tsx`); Enter and the arrows do nothing in it.
+- [ ] Ctrl N does nothing while the cursor is in a drawn page.
+- [ ] Opening or reconnecting on a chat reads it only after `gpu.status` and the other slow reads (measured on the fakes; `apps/web/src/lib/session/index.ts`), so a slow card reading leaves the chat empty.
+      *Accept:* a session test with `gpu.status` held shows the chat.
+
 *2026-12-23, five faults a test bench found in dev at 5c6271ec:*
 
 - [x] <!-- workspace:id=work:328d2090-dd96-596e-a510-8bfe68140227 --> Reloading while a reply is starting shows the whole conversation. Done 2026-12-23: rows that come before the chat has been read no longer pass for the chat, so it is read.
@@ -908,8 +931,9 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 
 - [ ] <!-- workspace:id=work:06e8386a-8307-58c5-8933-691e1a38e716 --> A send the fit check refuses carries an offer (a smaller context or model that would fit), but the wire's error drops it: `errorCode` keeps only the code, message and blocking flag, and the error body has no field for it, so the window never shows the offer.
       *Accept:* a refused send in the window shows the offer the server made, with a test across the real socket.
-- [ ] <!-- workspace:id=work:ce1fe20e-2d93-5c33-bcb2-789f6adaf7b1 --> Pictures scrolls back to the picked picture whenever its list changes, so a new picture arriving pulls a person who scrolled away back to their pick.
+- [x] <!-- workspace:id=work:ce1fe20e-2d93-5c33-bcb2-789f6adaf7b1 --> Pictures scrolls back to the picked picture whenever its list changes, so a new picture arriving pulls a person who scrolled away back to their pick.
       *Accept:* a new picture leaves the scroll where the person put it; opening Pictures still shows the pick.
+      *Done 2026-12-25:* only a changed pick, the first draw or the same list laid out again brings the pick into view. The next page of older pictures did it too, so past 200 pictures the screen jumped to the top; `Pictures-screen.test.ts` holds both.
 - [ ] <!-- workspace:id=work:26e34ce7-9894-55e1-9056-b526b95f7431 --> A send that reached the server but whose numbered record never came back (a dead socket that still reads open) is still called unsent. Sending it again is harmless, since the same message id is dropped as a repeat, unless the box held other words by then.
       *Accept:* a send that reached the server is never called unsent, with a test that drops the record on a socket that stays open.
 

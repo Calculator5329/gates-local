@@ -399,6 +399,26 @@ describe("where the sheet scrolls", () => {
   });
 });
 
+it("keeps the reader's place when the next page of pictures arrives", async () => {
+  const older = Array.from({ length: 200 }, (_, i) => pic(`o${i}`));
+  await open(many(200), { next: "n1", count: 400 });
+  const far = heightOf(byClass("pics-rows")[0] ?? null) - 2100;
+  h.list.mockImplementation(async () => ({ pictures: older, count: 400 }));
+  await scrollTo(far);
+  expect(pictures.get().pictures).toHaveLength(400);
+  expect(scroller()?.scrollTop).toBe(far);
+});
+
+it("keeps the reader's place when a new picture is made", async () => {
+  const old = many(200);
+  await open(old);
+  await scrollTo(3000);
+  h.list.mockImplementation(async () => ({ pictures: [pic("new"), ...old].slice(0, 24), count: 201 }));
+  await act(async () => { await pictures.finished(); });
+  await settle();
+  expect(scroller()?.scrollTop).toBeGreaterThanOrEqual(3000);
+});
+
 describe("an empty sheet", () => {
   it("points at the setup row while images are not set up, else at the Image control", async () => {
     store.setState({ settings: { imageGen: false } as never });
