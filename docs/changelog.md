@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25: Usage draws a crowded day and an empty hour right
+
+- Usage: a model with one hour that made no tokens showed its speed as "0–50". Such an hour is not a speed, so the range now starts at the slowest hour that made any, and a model with none shows "–".
+- Usage: a day with one large model and several small ones drew a column taller than its chart, because each small part is drawn at least 2 px tall. The tallest part now gives that back, so a column is as tall as its tokens say.
+- Roadmap: six test and screen items were already fixed or no longer apply; each is ticked with its evidence.
+
 ## 2026-12-25: a Windows clone keeps the line endings the repository has
 
 - Windows: cloning with Git for Windows' default setting rewrote 1,438 files to Windows line endings, and two unit tests that read source text (the feature map and a composer check) failed there and nowhere else. The repository now says its text files keep plain line endings. Measured: a clone with that default setting had 1,438 rewritten files before and none after.

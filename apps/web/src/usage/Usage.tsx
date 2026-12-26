@@ -5,7 +5,7 @@ import { closeUsage, usageData } from "../lib/session/index.ts";
 import { NA, useStore } from "../lib/store/store.ts";
 import {
   RANGES, type UsageLine, type UsagePrefs, type UsageRange, type UsageView,
-  compact, duration, readPrefs, speedText, usageView, writePrefs,
+  columnHeights, compact, duration, readPrefs, speedText, usageView, writePrefs,
 } from "./usage-data.ts";
 import "./usage.css";
 
@@ -19,7 +19,6 @@ const storage = () => {
 const memory = { getItem: () => null, setItem: () => {} };
 
 const PLOT_H = 140;
-const GAP = 2;
 
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
 const hourFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -82,15 +81,10 @@ function Num({ value, label, ph }: { value: string; label: string; ph: boolean }
 }
 
 function Column({ lines, i, top, on }: { lines: readonly UsageLine[]; i: number; top: number; on: boolean }) {
-  let below = 0;
+  const heights = columnHeights(lines.map((l) => tokensAt(l, i)), top, PLOT_H);
   return (
     <div className={on ? "us-col on" : "us-col"}>
-      {lines.map((l) => {
-        const v = tokensAt(l, i);
-        if (v <= 0) return null;
-        const px = (v / top) * PLOT_H - (below++ > 0 ? GAP : 0);
-        return <i key={l.model ?? "other"} style={{ height: Math.max(2, px), background: keyColour(l) }} />;
-      })}
+      {lines.map((l, k) => (heights[k]! > 0 ? <i key={l.model ?? "other"} style={{ height: heights[k]!, background: keyColour(l) }} /> : null))}
     </div>
   );
 }

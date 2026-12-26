@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { colourSlots, compact, duration, rangeStart, readPrefs, speedText, usageView, writePrefs, type UsageRead } from "./usage-data.ts";
+import { BAR_GAP, colourSlots, columnHeights, compact, duration, rangeStart, readPrefs, speedText, usageView, writePrefs, type UsageRead } from "./usage-data.ts";
 
 const HOUR = 3_600_000;
 const zone = process.env["TZ"];
@@ -19,6 +19,10 @@ const lum = (hex: string) => {
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 };
 const ratio = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+const drawn = (heights: number[]) => {
+  const parts = heights.filter((px) => px > 0);
+  return parts.reduce((a, b) => a + b, 0) + BAR_GAP * Math.max(0, parts.length - 1);
+};
 afterEach(() => {
   if (zone === undefined) delete process.env["TZ"];
   else process.env["TZ"] = zone;
@@ -219,6 +223,20 @@ describe("speed", () => {
     expect(speedText(b)).toBe("–");
   });
 
+  it("an hour that made no tokens is not a speed of 0, alone or beside a timed hour", () => {
+    process.env["TZ"] = "UTC";
+    const rows = [
+      row(day(7, 9), "a:1", 10, 5, 1, { decodeMs: 500, decodeTokens: 0 }),
+      row(day(7, 10), "a:1", 10, 50, 1, { decodeMs: 1000, decodeTokens: 50 }),
+      row(day(7, 9), "b:1", 10, 5, 1, { decodeMs: 500, decodeTokens: 0 }),
+    ];
+    const view = usageView({ rows, models: ["a:1", "b:1"] }, "7d", day(7, 12));
+    const [a, b] = ["a:1", "b:1"].map((m) => view.lines.find((l) => l.model === m)!);
+    expect(a!.speedLow).toBe(50);
+    expect(speedText(a!)).not.toContain("0–");
+    expect(speedText(b!)).toBe("–");
+  });
+
   it("Other has no speed", () => {
     process.env["TZ"] = "UTC";
     const models = ["a:1", "b:1", "c:1", "d:1", "e:1", "f:1", "g:1"];
@@ -227,6 +245,20 @@ describe("speed", () => {
     expect(other.model).toBeNull();
     expect([other.speedTotal, other.speedLow, other.speedHigh]).toEqual([null, null, null]);
     expect(speedText(other)).toBe("–");
+  });
+});
+
+describe("a day's column", () => {
+  it("stays inside the plot when six small models sit on a large one, each still seen", () => {
+    const heights = columnHeights([1_000_000, 1, 1, 1, 1, 1, 1], 1_000_006, 140);
+    expect(drawn(heights)).toBeCloseTo(140);
+    expect(Math.min(...heights)).toBe(2);
+  });
+
+  it("is as tall as its tokens, and a model without tokens takes no room", () => {
+    expect(columnHeights([50, 0, 25], 100, 140)).toEqual([70, 0, 33]);
+    expect(drawn(columnHeights([50, 0, 25], 100, 140))).toBe(105);
+    expect(columnHeights([0, 0], 0, 140)).toEqual([0, 0]);
   });
 });
 

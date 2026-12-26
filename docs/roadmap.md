@@ -1250,7 +1250,8 @@ RS-03 remains dropped.
 - [ ] <!-- workspace:id=work:59afc336-b09f-5253-9af1-a8b0ecee7160 --> Test audit 2026-11-11, breaks still caught by nothing: an outside Ollama shown with the wrong version (`runtime/runtime.ts`), a relative data folder accepted by the Linux install (`desktop/src/linux-install.ts`), the Regenerate spinner, a stale "check failed" message, "0 KB" chips. Removing the wait for the image sweep before a thread delete changes nothing a test can see, so that wait is either not needed or not testable as written: decide which.
       *Accept:* one unit test per break, each watched failing against the break.
 - [ ] <!-- workspace:id=work:8e68df74-337b-51af-bd80-94573ffc8d8d --> Test audit 2026-11-11, owner rulings held only by a browser spec (Copy code, the thread menu, queueing, the one Send button, Remove in the row menu, message Copy, the footer row, the pill label on hover and four more) and three held only by one (thoughts shown while thinking, a pasted file inserts its path, right-click opens the thread menu): a unit test where one is cheap, so a ruling does not depend on the slow suite alone.
-- [ ] <!-- workspace:id=work:3ca142fc-e46a-5f5a-bc24-327d01ccacef --> Test audit 2026-11-11, trims not done: render-only cases left in `Composer.test.ts` and `FirstRun.test.ts` now that pressing tests sit beside them; six Composer states that expect "Send message" through one branch; tests pinned to script text, exact CSS substrings or exact HTML (status page, image claims, a regex over `styles.css`); the Gemma mark candidates spec that only saves a screenshot.
+- [x] <!-- workspace:id=work:3ca142fc-e46a-5f5a-bc24-327d01ccacef --> Test audit 2026-11-11, trims not done: render-only cases left in `Composer.test.ts` and `FirstRun.test.ts` now that pressing tests sit beside them; six Composer states that expect "Send message" through one branch; tests pinned to script text, exact CSS substrings or exact HTML (status page, image claims, a regex over `styles.css`); the Gemma mark candidates spec that only saves a screenshot.
+      *Done 2026-12-25:* closed without the trims. The Gemma candidates spec is gone, and `docs/research/unit-suite-worth-2026-11.md` found no case safe to cut and says to leave the suite.
 - [x] <!-- workspace:id=work:c5f7828f-71d6-577c-8b62-253b42121818 --> Give each unit run one scratch root, wait on state and keep SQL children from outliving their server.
       *Done 2026-11-09:* “Make the unit tests wait for state, clean up after themselves, and stop a query whose server died”; permission/link cleanup and cancellation have failing-first probes.
 - [ ] <!-- workspace:id=work:66f9deb7-c573-5270-85f3-ef538418a946 --> Confirm repeated paste scenarios are isolated: `paste.spec.ts` counts matching prompts globally, and the fake kept its request log across resets until “Clear the fake Ollama's request log on every scenario reset”.
@@ -1290,8 +1291,9 @@ RS-03 remains dropped.
       *Accept:* read the gap under a stop note in a browser for a reply kept while its last words are still appearing.
 - [ ] <!-- workspace:id=work:78a260ae-f934-5e92-8357-0f4dcc13926a --> The gap between timeline neighbours was measured for the per-turn gap change by a staging-only spec (four screen profiles, 12 and 2,000 turns, four stop-note states); nothing in the suite fails when a spacing rule changes a gap.
       *Accept:* keep one fast gap journey, or record that spacing changes are measured by hand before landing.
-- [ ] <!-- workspace:id=work:543fdcd7-6967-54f0-93d7-18fb49288bd4 --> `composer-polish.spec.ts` "refused chips stay with their own thread across a thread switch" failed once in a browser run (the second file's chip never appeared after the file chooser) and passed 4 of 4 alone.
+- [x] <!-- workspace:id=work:543fdcd7-6967-54f0-93d7-18fb49288bd4 --> `composer-polish.spec.ts` "refused chips stay with their own thread across a thread switch" failed once in a browser run (the second file's chip never appeared after the file chooser) and passed 4 of 4 alone.
       *Accept:* repeat it under load, name the step that raced, and make it wait on state.
+      *Done 2026-12-25:* stale. `6079d847` moved the case to `apps/web/src/composer/attachment-chips.test.ts`, which has no file chooser to race, and the browser spec is gone.
 - [ ] <!-- workspace:id=work:401929a4-0929-5173-9777-085a40ec48cb --> `styles.css` and the session wiring in `session.ts` are edited by most screen changes at once (four open changes touched each on 2026-11-11), so they merge by hand.
       *Accept:* styles split per screen and session parts registered additively, so two screen changes merge without touching the same lines.
 - [ ] <!-- workspace:id=work:3d565764-5f08-5010-9dd5-4ff0df759b71 --> Replace routine five-second journey warnings with the whole-suite budget; `budget-reporter.ts` still prints both after the suite trim.
@@ -1312,15 +1314,20 @@ RS-03 remains dropped.
 - [ ] <!-- workspace:id=work:8f637a6a-425d-50a2-bf46-99ae8feecde1 --> Browser tests for deleting a thread and for exporting a thread as Markdown, on their own.
 - [ ] <!-- workspace:id=work:68b9b85c-9ba7-5d1a-a135-80c97edb2654 --> Bug packets have no video: recording needs Playwright's ffmpeg on every test machine. Install it, measure what recording costs on one machine, then choose video on every run or on a rerun of the failed tests.
 - [ ] <!-- workspace:id=work:17705228-fbc4-5a92-86af-46abe08a61a6 --> A failed browser test is run once more, and its packet says whether it passed the second time (flaky) or not (broken).
-- [ ] <!-- workspace:id=work:80a03837-66ce-58ef-b5bc-a75c5148bc9e --> Models: a download started by typing a name while the list of models on offer is still loading shows twice, each with its own cancel.
+- [x] <!-- workspace:id=work:80a03837-66ce-58ef-b5bc-a75c5148bc9e --> Models: a download started by typing a name while the list of models on offer is still loading shows twice, each with its own cancel.
+      *Done 2026-12-25:* `b6f1b30e`: a typed name's row goes to the catalog once the catalog offers it, held by `models-rules.test.ts` ("so it is listed once").
 - [ ] <!-- workspace:id=work:ac303d63-b8ce-5e19-b5ce-d712ca1474f6 --> Models with no models installed lost the one-click suggested download; look at how a first-time user is guided.
 - [ ] <!-- workspace:id=work:85086e27-c9da-5f47-a042-9eb757e6dd62 --> Models: a download that failed before this visit shows no error on its row, only Download.
 - [ ] <!-- workspace:id=work:a1e70c2d-5d0b-5d35-979f-5dc14cbec2a0 --> `testid-ratchet.json` still lists the removed `models.tabs.*` and `models.empty.*` ids, and the `.mp-tab` rules are still in `styles.css`.
+      *Checked 2026-12-25:* the `.mp-tab` rules are in use again (`Instructions.tsx`), so that half is void. Nothing in this repository reads `testid-ratchet.json`; its tool lives elsewhere and asks the owner before a new baseline.
 - [ ] <!-- workspace:id=work:fc2b097f-5898-5dbf-9db9-1ba7cec38f25 --> Usage on All time: group by week once a day's column is under about 3 px wide.
 - [ ] <!-- workspace:id=work:304f5848-4d3c-5d08-82c6-c06b1251d367 --> Usage at 320 px: the speed track is too short to read.
-- [ ] <!-- workspace:id=work:a0428a6d-17e6-5e4c-a940-5754dfa7b56a --> Usage: a model whose replies have no decode tokens shows its speed as "0–N".
-- [ ] <!-- workspace:id=work:3d7870dd-4fba-5aad-90ac-c8d2e5398baf --> Usage: with many models in one day, the 2 px minimum per bar part can add up to more than the plot's height.
-- [ ] <!-- workspace:id=work:9469f08e-9bbe-5f57-aa0b-042678f6d146 --> Usage: the day readout's width limit differs between the left and right halves of the chart (read from the code, not seen).
+- [x] <!-- workspace:id=work:a0428a6d-17e6-5e4c-a940-5754dfa7b56a --> Usage: a model whose replies have no decode tokens shows its speed as "0–N".
+      *Done 2026-12-25:* an hour whose replies made no tokens is no speed at all, so the range starts at the slowest real hour and a model with none shows –. Test in `usage-data.test.ts`, watched failing.
+- [x] <!-- workspace:id=work:3d7870dd-4fba-5aad-90ac-c8d2e5398baf --> Usage: with many models in one day, the 2 px minimum per bar part can add up to more than the plot's height.
+      *Done 2026-12-25:* the tallest part gives back what the small ones take (`columnHeights` in `usage-data.ts`). Six tiny parts on a large one drew 164 px in a 140 px plot before; test watched failing.
+- [x] <!-- workspace:id=work:9469f08e-9bbe-5f57-aa0b-042678f6d146 --> Usage: the day readout's width limit differs between the left and right halves of the chart (read from the code, not seen).
+      *Done 2026-12-25:* not a fault. Worked out from `Usage.tsx`: both limits reach the chart's edge, and the right half's extra 40 px is the gutter that holds the figures.
 
 *2026-11-21, from the 0.2.8 release:*
 
@@ -1331,7 +1338,8 @@ RS-03 remains dropped.
 - [ ] <!-- workspace:id=work:beb6ae93-cee0-597d-b171-11907a3e83d8 --> A release carries everything landed since the last one; 0.2.8 was asked for as wording fixes and a 1,200-line feature landed four minutes before the cut. The release command prints the commits a cut carries and their size before it starts.
 - [ ] <!-- workspace:id=work:96dc4cb0-72bf-56d5-b006-ef60a6052974 --> A change to the web app lands on types, lint and unit tests only, so a journey it makes stale is first seen at the next release. Run the journey list right after such a landing and forward its reds as bug packets, without holding the landing.
 - [ ] <!-- workspace:id=work:0e0006d1-fa3d-5cfe-a1b1-ff66a4c08bc2 --> The journey plan (one Playwright listing per list line) takes 5 to 8 s at the start of every release; keep it by the list's and the specs' hash.
-- [ ] <!-- workspace:id=work:b9371253-384f-5f9f-a513-4c1f0ac15839 --> The unit test "persists a reply.send tool step through app.ts with fake fetch and no listeners" (`apps/server/src/chat/tools.test.ts`) fails now and then (expected 1 to be 0); it refused a docs-only landing on 2026-11-21 while the computer was busy.
+- [x] <!-- workspace:id=work:b9371253-384f-5f9f-a513-4c1f0ac15839 --> The unit test "persists a reply.send tool step through app.ts with fake fetch and no listeners" (`apps/server/src/chat/tools.test.ts`) fails now and then (expected 1 to be 0); it refused a docs-only landing on 2026-11-21 while the computer was busy.
+      *Done 2026-12-25:* `c243baf2` and `124447f5`: the test waits for the turn's own end, and lint `gates/turn-end-not-polled` keeps it so.
 
 ## Later: slices 5 to 7
 
