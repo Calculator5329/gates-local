@@ -773,10 +773,12 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 *Library databases list, review follow-ups:*
 
 - [ ] <!-- workspace:id=work:76e38a5f-5619-58c1-853a-9dba7ed24e02 --> A starter question can be dropped with nothing said: the chosen model's abilities are still unknown, another question is being asked, or a paste is in flight; `send` returns and the new chat shows only the person's own draft (`session/chat.ts`, `starter.ts`). A question the server refuses leaves its text only on the Settings button.
+      *In progress 2026-12-25:* Added notices and cases for a paste, another question, unavailable chat and unread models.
       *Accept:* every path that does not send a question says why in the new chat, and a unit test per path fails when the notice is removed.
 - [ ] <!-- workspace:id=work:39839908-2e57-5e02-8137-baab8bee0690 --> A double click meant to cancel a download can cancel and then start it again when the poll answers between the two presses (`LibraryImports.tsx`).
       *Accept:* the second press of a double click does nothing on either branch; a unit test holds it.
 - [ ] <!-- workspace:id=work:d032552b-f3cb-5bdb-a9e0-53ebacc81c00 --> A question asked while a reply runs: the stop warning sits over the person's own draft, "Stop and send" sends the question, and typing drops it silently. While a question's chat is being created, the person's own Send does nothing (`Composer.tsx`, `session/threads.ts`).
+      *In progress 2026-12-25:* The warning names the question, keeps it during typing and separates creation of a Library chat from the person’s own Send.
       *Accept:* the warning names the question it will send, and a Send pressed during the create goes out or says why not.
 - [ ] <!-- workspace:id=work:627ef5a9-fee3-5006-977b-3458de0e296e --> Library rows, states that read wrong: a downloaded sample in `error` says "Download it to ask these."; the phone offers questions when the computer has tools off; a table count that throws loses the whole list and Refresh does not bring it back; old counts stay beside a failed refresh; KB and MiB on one page; Remove is one click.
       *Accept:* each state says one true thing, and Remove asks once.

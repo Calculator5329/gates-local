@@ -27,6 +27,49 @@ beforeEach(async () => {
 });
 afterEach(async () => { disconnect(); browser.server.accepting = false; for (const socket of browser.server.sockets) socket.close(); await tick(); vi.unstubAllGlobals(); });
 
+it.each([
+  [{ pasting: 1 }, "paste"],
+  [{ models: undefined }, "model"],
+  [{ runtime: undefined }, "ready"],
+] as const)("says why the Library question did not send with %j", async (state, reason) => {
+  session.newThread();
+  store.setState(state);
+  await session.send(QUESTION, { keepDraft: true });
+  expect(store.getState().notice).toContain(reason);
+  expect(browser.server.calls("threads.create")).toHaveLength(0);
+  expect(drafts.getDraft(null).text).toBe("my half-written question");
+});
+
+it("a second starter pressed while another is being checked says why it did not go", async () => {
+  const waiting = browser.server.hold("turns.blocking");
+  starter.askWith(QUESTION);
+  const request = await waiting;
+  await session.send("Another question", { keepDraft: true });
+  expect(store.getState().notice).toContain("another question");
+  request.respond([]);
+  await until(() => browser.server.calls("turn.start").length === 1, 2000, "first question sent");
+});
+
+it("typing while the stop warning is open leaves the Library question available", async () => {
+  const waiting = browser.server.hold("turns.blocking");
+  starter.askWith(QUESTION);
+  (await waiting).respond([{ threadId: "B", title: "Other chat", model: "gemma3:4b", turnId: "other" }]);
+  await until(() => store.getState().stopAsk !== null, 2000, "warning");
+  drafts.editDraft("another thought");
+  expect(store.getState().stopAsk?.content).toBe(QUESTION);
+});
+
+it("the person's Send can start its own chat while the Library question's chat is being created", async () => {
+  drafts.replaceDraft(null, { images: [] });
+  const waiting = browser.server.hold("threads.create");
+  starter.askWith(QUESTION);
+  const request = await waiting;
+  await session.send("my half-written question");
+  expect(browser.server.calls("threads.create")).toHaveLength(2);
+  request.respond({ id: "Q", title: QUESTION, createdAt: 1, updatedAt: 1 });
+  await until(() => browser.server.calls("turn.start").length === 2, 2000, "both questions sent");
+});
+
 it("sends the question alone to a new chat and leaves the person's waiting words and picture as they were", async () => {
   starter.askWith(QUESTION);
   await until(() => browser.server.calls("turn.start").length === 1, 2000, "the turn start");

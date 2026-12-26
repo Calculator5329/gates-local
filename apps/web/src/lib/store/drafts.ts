@@ -32,7 +32,7 @@ export function replaceDraft(key: DraftKey, patch: Partial<DraftWords>, typing =
 }
 export function editDraft(text: string): void {
   const state = getState();
-  if (state.notice !== null || state.stopAsk !== null) setState({ notice: null, stopAsk: null });
+  if (state.notice !== null || state.stopAsk !== null) setState({ notice: null, stopAsk: state.stopAsk?.keepDraft ? state.stopAsk : null });
   replaceDraft(currentDraftKey(), { text }, true);
 }
 export function clearDraft(key: DraftKey): void {

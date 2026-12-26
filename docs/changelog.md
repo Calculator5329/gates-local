@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: tell the person what happens to a Library question
+
+- A Library question could silently disappear while the app was busy. The message box now explains why it could not send. If sending would interrupt another reply, the warning names the question and stays available while the person types their own draft.
+
 ## 2026-12-25: keep each first send with its own chat
 
 - When two chats were being created, one could take the other’s draft. Erasing and retyping the same words could also lose the newer copy. Send now tracks which draft it started with, and another send in flight keeps its own draft.

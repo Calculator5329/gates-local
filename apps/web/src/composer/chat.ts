@@ -739,9 +739,12 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     const images = draft.images;
     const files = draft.files ?? [];
     const attached = files.length ? { files } : {};
-    if (creatingDraft(draftSource(draft))) return;
-    if ((content === "" && images.length === 0 && files.length === 0) || asking) return;
-    if (s.pasting) return;
+    const skipped = (reason: string) => {
+      if (apart) setState({ notice: `The Library question didn't send. ${reason} Ask again from Settings › Library.` });
+    };
+    if (creatingDraft(draftSource(draft)) || asking) return skipped("Gates Local is starting another question.");
+    if (content === "" && images.length === 0 && files.length === 0) return;
+    if (s.pasting) return skipped("A paste is still in progress.");
     const draw = opts.draw ?? drawChoice(s);
     if (draw === undefined && imageMode(s)) return setState({ notice: "The image models are still being read. Send again in a moment." });
     const cannotSee = draw === undefined ? imageReason(s.models, s.model, images) : null;
@@ -750,9 +753,9 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     const messageId = draft.sendId ?? queueId();
     if (s.editingQueued !== null && !apart) return saveEdit(s.editingQueued, key, { content, images, files, messageId });
     const early = draw === undefined && sendsBeforeReady(s);
-    if (!(draw === undefined ? chatReady(s) || early : s.conn.kind === "open")) return;
+    if (!(draw === undefined ? chatReady(s) || early : s.conn.kind === "open")) return skipped("Chat isn’t ready yet.");
     const model = sendableModel(s.models, s.model);
-    if (model === undefined && draw === undefined && !early) return;
+    if (model === undefined && draw === undefined && !early) return skipped(s.models === undefined ? "The model list is still loading." : "The selected model isn’t available for chat yet.");
     const out: Outgoing = { content, images, ...attached, messageId, sourceVersion: draftSource(draft), model: model ?? "", threadId, keepDraft: apart, ...(draw === undefined ? {} : { draw }) };
     if (opts.act === "wait") return launch({ ...out, wait: true }, false);
     if (opts.act === "stop-other") return launch(out, true, namedTurns);
