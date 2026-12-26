@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Keep the question and reply in place while a send starts
+
+- The message bubble and live answer were rebuilt when a question reached disk. Both now use the message ID sent with the question from the first frame. Retry still uses its earlier question until the server accepts it.
+
 ## 2026-12-25: Keep neighboring replies distinct in a changed history
 
 - When a question disappeared from the middle of a chat, both answers could claim the same row. The first answer keeps the question’s place and later answers use their own IDs. Picture cards can still arrive between a question and answer.

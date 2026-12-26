@@ -703,6 +703,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [ ] <!-- workspace:id=work:a912dd15-2545-5781-b854-126e49381517 --> Verify streaming while older turns backfill in the long-thread browser journey; current coverage separates those actions.
       *Accept:* stream during backfill with no lost words, detached reader or broken follow-to-end behavior.
 - [ ] <!-- workspace:id=work:7b28fd7b-6671-5fa9-b038-5b9c3ddcc12b --> History can change a live reply's owner from a pending/answer key to its user-message key, remounting it in `Timeline`.
+      *In progress 2026-12-25:* Use the starting record’s message ID for both rows before the question saves. Added a DOM identity case alongside the delayed history test. Verification pending.
       *Accept:* delay history across a live reply and retain the reply's DOM and disclosure state when history arrives.
 - [ ] <!-- workspace:id=work:f7b624dc-e9f9-5c72-a060-a135832be07d --> The stick-to-end ResizeObserver can undo a scroll assigned in an animation-frame callback before the scroll listener clears `stick`.
       *Accept:* scroll from that callback during backfill and keep the requested reader position.
