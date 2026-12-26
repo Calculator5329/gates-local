@@ -36,7 +36,8 @@ it("UR-03 the write flushes the file and its folder, and leaves no temporary fil
   const dir = folder();
   const synced = vi.spyOn(fs, "fsyncSync");
   writeRecord(dir, rolledBack);
-  expect(synced).toHaveBeenCalledTimes(2);
+  // external: Windows cannot open a folder to flush it, so there the file is the one flush.
+  expect(synced).toHaveBeenCalledTimes(process.platform === "win32" ? 1 : 2);
   expect(readdirSync(dir)).toEqual([RECORD_FILE]);
 });
 

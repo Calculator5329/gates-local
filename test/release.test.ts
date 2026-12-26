@@ -7,6 +7,9 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { checkTag, readBlockingPlaywright, runReleaseCheck, runReleaseCommand, unitTotals, type ReleaseReport, cleanEnvironment, missingHostTools } from "../scripts/release.ts";
 import { groupAlive, processAlive } from "@gates-local/update/process-state";
 
+// A release is checked and tagged from Linux (docs/releasing.md): the check needs its namespaces, process groups and
+// a pnpm that is a program. What only reads a report runs everywhere.
+const onWindows = process.platform === "win32";
 const scratch: string[] = [];
 const processCleanups: Array<() => void> = [];
 const originalPath = process.env["PATH"];
@@ -86,7 +89,7 @@ function commandDeadline() {
 }
 
 describe("release tag decisions against a local bare remote", () => {
-  test.each(["reject", "replace", "before-create"])("RJ publication cleanup preserves only foreign tags (%s)", (mode) => {
+  test.skipIf(onWindows).each(["reject", "replace", "before-create"])("RJ publication cleanup preserves only foreign tags (%s)", (mode) => {
     const f = fixture();
     f.git("tag", "-a", "v0.5.0", "-m", "unrelated tag");
     const foreign = f.git("rev-parse", "v0.5.0");
@@ -111,7 +114,7 @@ describe("release tag decisions against a local bare remote", () => {
       expect(f.git("ls-remote", "--tags", "origin")).toContain("refs/tags/v1.0.0");
     } else expect(f.git("rev-parse", "v1.0.0")).toBe(foreign);
   });
-  test("publication sends the checked tag even if the local ref is replaced before the push", () => {
+  test.skipIf(onWindows)("publication sends the checked tag even if the local ref is replaced before the push", () => {
     const f = fixture();
     const unchecked = f.git("commit-tree", "HEAD^{tree}", "-m", "unchecked commit");
     const bin = path.join(f.dir, "bin"); mkdirSync(bin);
@@ -128,7 +131,7 @@ describe("release tag decisions against a local bare remote", () => {
     expect(remote).toContain(`${f.sha}\trefs/tags/v1.0.0^{}`);
     expect(remote).not.toContain(unchecked);
   });
-  test("a passing gate report tags and keeps the refusals; its parallel pieces never tag", async () => {
+  test.skipIf(onWindows)("a passing gate report tags and keeps the refusals; its parallel pieces never tag", async () => {
     const f = fixture();
     const gate: ReleaseReport = { ...f.report, part: "gate", tests: { unit: { passed: 0, failed: 0, skipped: 0 }, e2e: { passed: 5, failed: 0, skipped: 0 } },
       steps: ["typecheck", "lint", "build", "journeys-list", "e2e"].map((name) => ({ name, blocking: true, status: "passed" as const, exitCode: 0, durationMs: 1 })) };
@@ -142,7 +145,7 @@ describe("release tag decisions against a local bare remote", () => {
     // A check report still needs its unit tests; only the gate defers them.
     await expect(checkTag(f.cwd, "v1.0.0", { ...f.report, tests: gate.tests })).rejects.toThrow();
   });
-  test("a passing report permits dry run and explicit fixture push, ignoring timing information", async () => {
+  test.skipIf(onWindows)("a passing report permits dry run and explicit fixture push, ignoring timing information", async () => {
     const f = fixture();
     const result = await checkTag(f.cwd, "v1.0.0", f.report);
     expect(result.commit).toBe(f.sha);
@@ -163,22 +166,22 @@ describe("release tag decisions against a local bare remote", () => {
     expect(published).toContain("refs/tags/v1.0.0");
     expect(published).not.toContain("refs/tags/v0.5.0");
   });
-  test("a report with a failed step cannot tag even when its top-level status says passed", async () => {
+  test.skipIf(onWindows)("a report with a failed step cannot tag even when its top-level status says passed", async () => {
     const f = fixture();
     f.report.steps[3] = { name: "verify", blocking: true, status: "failed", exitCode: 1, durationMs: 1 };
     await expect(checkTag(f.cwd, "v1.0.0", f.report)).rejects.toThrow(/verify|failed/i);
   });
-  test("a report for a different sha cannot tag", async () => {
+  test.skipIf(onWindows)("a report for a different sha cannot tag", async () => {
     const f = fixture(); f.report.commit = "1".repeat(40);
     await expect(checkTag(f.cwd, "v1.0.0", f.report)).rejects.toThrow(/sha|commit/i);
   });
-  test("RG-03: a report from another remote with the same commit cannot tag", async () => {
+  test.skipIf(onWindows)("RG-03: a report from another remote with the same commit cannot tag", async () => {
     const f = fixture();
     const fork = path.join(f.dir, "fork.git");
     execFileSync("git", ["clone", "--bare", f.remote, fork], { stdio: "ignore" });
     await expect(checkTag(f.cwd, "v1.0.0", { ...f.report, remote: fork })).rejects.toThrow(/remote.*origin|origin.*remote/i);
   });
-  for (const change of ["main", "tag"] as const) test(`RG-04: refuses a ${change} race immediately before publishing`, () => {
+  for (const change of ["main", "tag"] as const) test.skipIf(onWindows)(`RG-04: refuses a ${change} race immediately before publishing`, () => {
     const f = fixture();
     const next = execFileSync("git", ["--git-dir", f.remote, "-c", "user.name=Release test", "-c", "user.email=release@example.com", "commit-tree", `${f.sha}^{tree}`, "-p", f.sha, "-m", "next fixture commit"], { encoding: "utf8" }).trim();
     const marker = path.join(f.dir, "race-triggered");
@@ -209,19 +212,19 @@ describe("release tag decisions against a local bare remote", () => {
       expect(f.git("ls-remote", "--tags", "origin")).toContain("refs/tags/v1.0.0");
     }
   });
-  test("a version not greater than the newest remote tag cannot tag", async () => {
+  test.skipIf(onWindows)("a version not greater than the newest remote tag cannot tag", async () => {
     const f = fixture(); f.git("tag", "v2.0.0"); f.git("push", "origin", "refs/tags/v2.0.0");
     await expect(checkTag(f.cwd, "v1.0.0", f.report)).rejects.toThrow(/greater|newer/i);
   });
-  test("an existing remote tag cannot be re-created", async () => {
+  test.skipIf(onWindows)("an existing remote tag cannot be re-created", async () => {
     const f = fixture(); f.git("tag", "v1.0.0"); f.git("push", "origin", "refs/tags/v1.0.0"); f.git("tag", "-d", "v1.0.0");
     await expect(checkTag(f.cwd, "v1.0.0", f.report)).rejects.toThrow(/exists/i);
   });
-  test("an existing local tag cannot be re-created", async () => {
+  test.skipIf(onWindows)("an existing local tag cannot be re-created", async () => {
     const f = fixture(); f.git("tag", "v1.0.0");
     await expect(checkTag(f.cwd, "v1.0.0", f.report)).rejects.toThrow(/exists/i);
   });
-  test("stale, future, incomplete, invalid-version and wrong-HEAD reports are refused", async () => {
+  test.skipIf(onWindows)("stale, future, incomplete, invalid-version and wrong-HEAD reports are refused", async () => {
     const f = fixture();
     await expect(checkTag(f.cwd, "1.0.0", f.report)).rejects.toThrow(/vX.Y.Z/);
     await expect(checkTag(f.cwd, "v1.0.0", { ...f.report, finishedAt: new Date(0).toISOString() })).rejects.toThrow(/24 hours/);
@@ -232,7 +235,7 @@ describe("release tag decisions against a local bare remote", () => {
   });
 });
 
-test("the release check names the host tools it needs and stops before the clone when one is missing", async () => {
+test.skipIf(onWindows)("the release check names the host tools it needs and stops before the clone when one is missing", async () => {
   // 0.2.0 and 0.2.1 were checked on a machine without bubblewrap: 28 of 30 sandbox tests skipped and the check passed.
   expect(missingHostTools("linux", file => file !== "/usr/bin/bwrap")).toEqual(["/usr/bin/bwrap"]);
   expect(missingHostTools("linux", () => false)).toEqual(["/usr/bin/bwrap", "/usr/bin/sqlite3"]);
@@ -250,7 +253,7 @@ test("tests started by the release check may not skip for a missing host tool", 
   expect(cleanEnvironment("/h", "/t", "/c")["GATES_LOCAL_REQUIRE_HOST_TOOLS"]).toBe("1");
 });
 
-test("a failing unit command stops the clean-clone check and writes a failed report", async () => {
+test.skipIf(onWindows)("a failing unit command stops the clean-clone check and writes a failed report", async () => {
   const f = fixture();
   // Neither this untracked file nor a modified tracked file may enter the check.
   writeFileSync(path.join(f.cwd, "unit.cjs"), "process.exit(0)");
@@ -355,7 +358,7 @@ function suppliedBrowserFixture() {
   return { ...f, sha: f.git("rev-parse", "HEAD"), root, pieces, browserPath };
 }
 
-test("supplied browser shares its complete Playwright cache with the isolated environment without downloading", async () => {
+test.skipIf(onWindows)("supplied browser shares its complete Playwright cache with the isolated environment without downloading", async () => {
   const f = suppliedBrowserFixture();
   const report = await runReleaseCheck({ cwd: f.cwd, remote: f.remote, commit: f.sha, browserPath: f.browserPath, reportPath: path.join(f.dir, "supplied.json") });
   expect(report.status, JSON.stringify(report.failures)).toBe("passed");
@@ -364,7 +367,7 @@ test("supplied browser shares its complete Playwright cache with the isolated en
   expect(report.limits).toContain("A supplied Playwright browser cache was shared with the fresh home; installing browsers into an empty cache was not proven.");
 }, 30_000);
 
-test("a supplied browser outside a Playwright cache fails setup and still reports the shared-cache limit", async () => {
+test.skipIf(onWindows)("a supplied browser outside a Playwright cache fails setup and still reports the shared-cache limit", async () => {
   const f = suppliedBrowserFixture();
   const report = await runReleaseCheck({ cwd: f.cwd, remote: f.remote, commit: f.sha, browserPath: path.join(f.dir, "chromium"), reportPath: path.join(f.dir, "outside.json") });
   expect(report.status).toBe("failed");
@@ -372,7 +375,7 @@ test("a supplied browser outside a Playwright cache fails setup and still report
   expect(report.limits).toContain("A supplied Playwright browser cache was shared with the fresh home; installing browsers into an empty cache was not proven.");
 }, 30_000);
 
-test.each(["chromium-headless-shell", "ffmpeg"])("supplied browser refuses missing %s before verify or browser tests", async piece => {
+test.skipIf(onWindows).each(["chromium-headless-shell", "ffmpeg"])("supplied browser refuses missing %s before verify or browser tests", async piece => {
   const f = suppliedBrowserFixture();
   const file = f.pieces[piece];
   if (!file) throw new Error(`Installed Playwright has no ${piece}`);
@@ -383,7 +386,7 @@ test.each(["chromium-headless-shell", "ffmpeg"])("supplied browser refuses missi
   expect(report.steps.some(step => ["verify", "e2e"].includes(step.name))).toBe(false);
 }, 30_000);
 
-test("desktop build is blocking and completes before browser tests", async () => {
+test.skipIf(onWindows)("desktop build is blocking and completes before browser tests", async () => {
   const f = protocolFixture(['if (name === "e2e" && !fs.existsSync("desktop-built")) throw new Error("Electron app was not built");']);
   const report = await runReleaseCheck({ cwd: f.cwd, remote: f.remote, commit: f.sha, reportPath: path.join(f.dir, "desktop.json") });
   expect(report.status, JSON.stringify(report.failures)).toBe("passed");
@@ -397,7 +400,7 @@ test("desktop build is blocking and completes before browser tests", async () =>
   await expect(checkTag(f.cwd, "v1.0.0", { ...f.report, commit: f.git("rev-parse", "HEAD"), steps: f.report.steps.filter(step => step.name !== "desktop-build") })).rejects.toThrow(/desktop-build/);
 }, 30_000);
 
-test.each([
+test.skipIf(onWindows).each([
   ["crash", 'process.kill(process.pid,"SIGABRT");', {completed:false,exitCode:null,signal:"SIGABRT"}],
   ["ordinary failure", 'process.exit(1);', {completed:true,exitCode:1}],
   ["stale report", 'fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE,JSON.stringify({stats:{expected:1,unexpected:0,flaky:0,skipped:0},startTime:"2000-01-01",suites:[{specs:[{tests:[{projectName:"e2e",results:[{status:"passed"}]}]}]}]})); process.exit(0);', {completed:true,exitCode:0}],
@@ -412,7 +415,7 @@ test.each([
 }, 30_000);
 
 // The pool runs the check as two jobs: the tests on any helper, the timing alone on a timing machine.
-test("the check splits in two: the correctness half runs the tests and can tag, the timing half runs none and cannot", async () => {
+test.skipIf(onWindows)("the check splits in two: the correctness half runs the tests and can tag, the timing half runs none and cannot", async () => {
   const f = protocolFixture();
   const correctness = await runReleaseCheck({ cwd: f.cwd, remote: f.remote, commit: f.sha, reportPath: path.join(f.dir, "correctness.json"), part: "correctness" });
   expect(correctness.status, JSON.stringify(correctness.failures)).toBe("passed");
@@ -435,7 +438,7 @@ function shardedFixture(extraCli: readonly string[] = []) {
   return { ...f, sha: f.git("rev-parse", "HEAD") };
 }
 
-test("the browser step runs as shards at once, each on its own network and folders, and together they run every listed test", async () => {
+test.skipIf(onWindows)("the browser step runs as shards at once, each on its own network and folders, and together they run every listed test", async () => {
   const f = shardedFixture(['if (name === "e2e") fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE + ".seen", JSON.stringify({ home: process.env.HOME, data: process.env.GL_E2E_DATA_ROOT, prebuilt: process.env.GL_E2E_PREBUILT, net: fs.readlinkSync("/proc/self/ns/net"), reporters: process.argv.find(a => a.startsWith("--reporter=")) }));']);
   const durations = path.join(f.dir, "durations.json");
   writeFileSync(durations, JSON.stringify({ "a.spec.ts": 100, "b.spec.ts": 10, "c.spec.ts": 10, "d.spec.ts": 10, "e.spec.ts": 10 }));
@@ -457,7 +460,7 @@ test("the browser step runs as shards at once, each on its own network and folde
   for (const s of seen) expect(s["reporters"], "a red leaves a bug packet, as in the gate").toMatch(/^--reporter=list,json,\/.+\/test\/e2e\/packet\/reporter\.ts$/);
 }, 30_000);
 
-test("a shard that runs fewer tests than it was given fails the check by name", async () => {
+test.skipIf(onWindows)("a shard that runs fewer tests than it was given fails the check by name", async () => {
   const f = shardedFixture(['if (process.argv.some((a) => a.includes("b\\\\.spec"))) picked -= 1;']);
   const report = await runReleaseCheck({ cwd: f.cwd, remote: f.remote, commit: f.sha, reportPath: path.join(f.dir, "short.json"), part: "correctness", shards: 2 });
   expect(report.status).toBe("failed");
@@ -465,7 +468,7 @@ test("a shard that runs fewer tests than it was given fails the check by name", 
   await expect(checkTag(f.cwd, "v1.0.0", report)).rejects.toThrow();
 }, 30_000);
 
-test("verify runs first, and a unit red still runs the browser step and keeps its verdict in the report", async () => {
+test.skipIf(onWindows)("verify runs first, and a unit red still runs the browser step and keeps its verdict in the report", async () => {
   const f = protocolFixture();
   writeFileSync(path.join(f.cwd, "unit.cjs"), 'require("node:test")("intentional unit failure", () => { throw new Error("intentional unit failure"); });');
   f.git("add", "unit.cjs"); f.git("commit", "-m", "failing unit"); f.git("push", "origin", "main");
@@ -477,7 +480,7 @@ test("verify runs first, and a unit red still runs the browser step and keeps it
   await expect(checkTag(f.cwd, "v1.0.0", report)).rejects.toThrow(/failed/);
 }, 30_000);
 
-test("RJ tagging never reads timing information", async () => {
+test.skipIf(onWindows)("RJ tagging never reads timing information", async () => {
   const f = fixture();
   Object.defineProperty(f.report,"timing",{get:()=>{throw new Error("tagging read timing");}});
   Object.defineProperty(f.report,"performance",{get:()=>{throw new Error("tagging read performance");}});
@@ -506,7 +509,7 @@ function performanceFixture(action = "") {
   return { ...f, sha: f.git("rev-parse", "HEAD") };
 }
 
-test.each(["released", "first release"])("release comparison records its exact base and retains slower results (%s)", async (mode) => {
+test.skipIf(onWindows).each(["released", "first release"])("release comparison records its exact base and retains slower results (%s)", async (mode) => {
   const f = performanceFixture();
   if (mode === "released") {
     f.git("tag", "v0.9.0", "HEAD~2"); f.git("tag", "-a", "v0.10.0", "HEAD~1", "-m", "previous release");
@@ -525,7 +528,7 @@ test.each(["released", "first release"])("release comparison records its exact b
   await expect(checkTag(f.cwd, "v1.0.0", report)).resolves.toMatchObject({ commit: f.sha });
 }, 30_000);
 
-test.each(["lightweight", "off-branch"])("release comparison ignores %s stable-shaped tags before selecting a release", async mode => {
+test.skipIf(onWindows).each(["lightweight", "off-branch"])("release comparison ignores %s stable-shaped tags before selecting a release", async mode => {
   const f = performanceFixture();
   const base = f.git("rev-parse", "HEAD~1");
   f.git("tag", "-a", "v1.0.0", base, "-m", "previous release");
@@ -543,7 +546,7 @@ test.each(["lightweight", "off-branch"])("release comparison ignores %s stable-s
   expect(fallback.performance).toMatchObject({ base: f.sha, baseSource: "fallback" });
 }, 30_000);
 
-test.each([
+test.skipIf(onWindows).each([
   ["command failure", "process.exit(17);", 17],
   ["missing report", "process.exit(0);", 0],
   ["wrong commits", 'commits.candidate = "0".repeat(40);', 0],
@@ -558,7 +561,7 @@ test.each([
   await expect(checkTag(f.cwd, "v1.0.0", report)).resolves.toMatchObject({ commit: f.sha });
 }, 30_000);
 
-test.each(["timeout", "cancel"])("release comparison preserves bounded shutdown and whole-check cancellation (%s)", async (mode) => {
+test.skipIf(onWindows).each(["timeout", "cancel"])("release comparison preserves bounded shutdown and whole-check cancellation (%s)", async (mode) => {
   const f = performanceFixture();
   const marker = path.join(f.dir, "performance-ready");
   const file = path.join(f.cwd, "perf.cjs");
@@ -582,14 +585,14 @@ test.each(["timeout", "cancel"])("release comparison preserves bounded shutdown 
   } finally { clock?.restore(); watcher.close(); abort.abort(); await checked; }
 }, 30_000);
 
-test("release comparison states its default first-release base even when that commit is unavailable", async () => {
+test.skipIf(onWindows)("release comparison states its default first-release base even when that commit is unavailable", async () => {
   const f = protocolFixture();
   const report = await runReleaseCheck({ cwd: f.cwd, remote: f.remote, commit: f.sha, reportPath: path.join(f.dir, "missing-base.json") });
   expect(report.status).toBe("passed");
   expect(report.performance).toMatchObject({ status: "unavailable", baseSource: "fallback", base: "a369f0a3b7280f33802d6f816287546814da99eb", exitCode: null, note: expect.stringMatching(/No previous release tag.*a369f0a/) });
 }, 30_000);
 
-test("RJ blocking functional failure still fails the release", async () => {
+test.skipIf(onWindows)("RJ blocking functional failure still fails the release", async () => {
   const f = protocolFixture(['if (name === "e2e") { fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE,JSON.stringify({stats:{expected:0,unexpected:1,flaky:0,skipped:0},suites:[{specs:[{title:"functional companion",tests:[{results:[{status:"failed",errors:[{message:"rendered only 399 messages"}]}]}]}]}]})); process.exit(1); }']);
   const report = await runReleaseCheck({cwd:f.cwd,remote:f.remote,commit:f.sha,reportPath:path.join(f.dir,"functional.json")});
   expect(report.status).toBe("failed");
@@ -599,7 +602,7 @@ test("RJ blocking functional failure still fails the release", async () => {
   await expect(checkTag(f.cwd,"v1.0.0",report)).rejects.toThrow(/failed/);
 },30_000);
 
-test("RJ build failure blocks before the browser project", async () => {
+test.skipIf(onWindows)("RJ build failure blocks before the browser project", async () => {
   const f = protocolFixture();
   const file = path.join(f.cwd,"package.json");
   const pkg: unknown = JSON.parse(readFileSync(file,"utf8"));
@@ -614,7 +617,7 @@ test("RJ build failure blocks before the browser project", async () => {
   expect(report.performance).toBeUndefined();
 },30_000);
 
-test("RJ timing has its own bound and its timeout is informational", async () => {
+test.skipIf(onWindows)("RJ timing has its own bound and its timeout is informational", async () => {
   const f = protocolFixture();
   const marker = path.join(f.dir,"timing-ready");
   const file = path.join(f.cwd,"tools","cli.cjs");
@@ -633,7 +636,7 @@ test("RJ timing has its own bound and its timeout is informational", async () =>
   } finally {clock.restore();watcher.close();abort.abort();await checked;}
 },30_000);
 
-test("RJ inherited writers: the failed report discloses a possible escaped descendant", async () => {
+test.skipIf(onWindows)("RJ inherited writers: the failed report discloses a possible escaped descendant", async () => {
   const f = fixture();
   const marker = path.join(f.dir, "escaped-report.pid");
   const worker = `require("node:fs").writeFileSync(${JSON.stringify(marker)},String(process.pid)); setInterval(()=>{},1000);`;
@@ -667,7 +670,7 @@ test("RJ inherited writers: the failed report discloses a possible escaped desce
   }
 }, 30_000);
 
-test("RJ whole-check cancellation fails even during informational timing", async () => {
+test.skipIf(onWindows)("RJ whole-check cancellation fails even during informational timing", async () => {
   const f = protocolFixture(['if (name === "timing") { fs.mkdirSync(process.env.GL_E2E_RESULTS,{recursive:true}); fs.writeFileSync(require("node:path").join(process.env.GL_E2E_RESULTS,"canceled-trace.txt"),"retained cancellation diagnostic"); fs.writeFileSync(require("node:path").join(process.env.HOME,"timing-started"), "ready"); setInterval(() => {}, 1000); }']);
   // Watch the report directory for the timing command's explicit readiness marker.
   const marker = path.join(f.dir, "timing-ready");
@@ -689,7 +692,7 @@ test("RJ whole-check cancellation fails even during informational timing", async
   } finally { watcher.close(); abort.abort(); await checked; }
 }, 30_000);
 
-test("RH-03: cancellation settles when an escaped session keeps stdout open", async () => {
+test.skipIf(onWindows)("RH-03: cancellation settles when an escaped session keeps stdout open", async () => {
   const f = fixture();
   const marker = path.join(f.dir, "escaped.pid");
   const worker = `require("node:fs").writeFileSync(${JSON.stringify(marker)},JSON.stringify({escaped:process.pid,owner:process.ppid})); setInterval(()=>{},1000);`;
@@ -737,7 +740,7 @@ test("RH-03: cancellation settles when an escaped session keeps stdout open", as
   }
 }, 30_000);
 
-test("RG-07: a focused blocking browser test is refused", async () => {
+test.skipIf(onWindows)("RG-07: a focused blocking browser test is refused", async () => {
   const f = protocolFixture(['if (name === "e2e" && process.argv.includes("--forbid-only")) { console.error("focused test forbidden"); process.exit(1); }']);
   const result = await runReleaseCheck({ cwd: f.cwd, remote: f.remote, commit: f.sha, reportPath: path.join(f.dir, "focused.json") });
   expect(result.status).toBe("failed");
@@ -745,7 +748,7 @@ test("RG-07: a focused blocking browser test is refused", async () => {
   expect(readFileSync(path.join(f.dir, "focused.json.artifacts", "e2e.log"), "utf8")).toContain("focused test forbidden");
 }, 30_000);
 
-test("RG-06: cancellation stops a SIGTERM-ignoring descendant after the leader closes its pipes", async () => {
+test.skipIf(onWindows)("RG-06: cancellation stops a SIGTERM-ignoring descendant after the leader closes its pipes", async () => {
   const f = fixture("node unit.cjs");
   const marker = path.join(f.dir, "descendant.pid");
   const worker = `process.on("SIGTERM",()=>{}); require("node:fs").writeFileSync(${JSON.stringify(marker)},String(process.pid)); setInterval(()=>{},1000);`;
@@ -767,7 +770,7 @@ test("RG-06: cancellation stops a SIGTERM-ignoring descendant after the leader c
   }
 }, 30_000);
 
-test("interrupting a running check stops its child and preserves a failed report before cleanup", async () => {
+test.skipIf(onWindows)("interrupting a running check stops its child and preserves a failed report before cleanup", async () => {
   const f = fixture("node unit.cjs");
   const marker = path.join(f.dir, "unit-started");
   writeFileSync(path.join(f.cwd, "unit.cjs"), `require("node:fs").writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => {}, 1000);`);

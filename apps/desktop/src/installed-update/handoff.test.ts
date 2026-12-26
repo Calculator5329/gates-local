@@ -10,6 +10,8 @@ import { STARTUP_TOKEN_ENV } from "@gates-local/update/startup";
 import { forwardedArgs, launchEnv, loggedStopAt, processGone, spawnedOutput, spawnProgram, sweepOwnTmp, testStopAt } from "./handoff.ts";
 import { WATCH_FLAG } from "./launch-kinds.ts";
 
+// What it starts is an AppImage and its process group; Windows restarts through its installer (windows.ts).
+const onWindows = process.platform === "win32";
 const roots: string[] = [];
 const pids: number[] = [];
 afterEach(() => {
@@ -78,7 +80,7 @@ describe("handoff", () => {
     expect(readdirSync(path.join(base, "gl-update-b"))).toEqual(["in-use"]);
   });
 
-  it("HO-03 a recorded process is gone only when it and its group have ended, whether or not it leads the group", async () => {
+  it.skipIf(onWindows)("HO-03 a recorded process is gone only when it and its group have ended, whether or not it leads the group (Linux process groups)", async () => {
     // Not a group leader: the group check alone would call it gone at once.
     const child = spawn("sleep", ["30"], { stdio: "ignore" });
     pids.push(child.pid!);
@@ -128,7 +130,7 @@ describe("handoff", () => {
     expect(loggedStopAt(dir, { GATES_LOCAL_UPDATE_TEST_STOP_AT: "L1.spawned" }, false)).toBeUndefined();
   });
 
-  it("HO-05 a spawned program leads its own group, gets the arguments and environment given, and a missing one throws", async () => {
+  it.skipIf(onWindows)("HO-05 a spawned program leads its own group, gets the arguments and environment given, and a missing one throws (Linux process groups)", async () => {
     const dir = folder();
     const out = path.join(dir, "seen.json");
     const script = path.join(dir, "program.mjs");
@@ -141,7 +143,7 @@ describe("handoff", () => {
     expect(() => spawnProgram(path.join(dir, "missing.AppImage"), [], {})).toThrow();
   });
 
-  it("HO-08 a test build keeps what the programs it starts print, appended to one file; a person's build keeps nothing", async () => {
+  it.skipIf(onWindows)("HO-08 (Linux: it starts /bin/sh) a test build keeps what the programs it starts print, appended to one file; a person's build keeps nothing", async () => {
     const dir = folder();
     expect(spawnedOutput(dir, false)).toBeUndefined();
     const file = spawnedOutput(dir, true);

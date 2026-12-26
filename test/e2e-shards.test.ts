@@ -1,3 +1,4 @@
+import path from "node:path";
 import { expect, test } from "vitest";
 import { defaultShards, durationsFrom, fileFilter, parseListing, planShards } from "../scripts/e2e-shards.ts";
 
@@ -34,10 +35,12 @@ test("every desktop spec lands in one shard, since the shards share one display 
 });
 
 test("a file filter matches its own spec file and no other", () => {
-  const filter = fileFilter("/repo/test/e2e", "pages.spec.ts");
+  // Playwright tries a filter on the file's URL too, so on Windows it matches the path with forward slashes.
+  const dir = path.resolve("/repo/test/e2e").replaceAll(path.sep, "/");
+  const filter = fileFilter(dir, "pages.spec.ts");
   const re = new RegExp(filter.slice(1, -1));
-  expect(re.test("/repo/test/e2e/pages.spec.ts")).toBe(true);
-  for (const other of ["/repo/test/e2e/pages-desktop.spec.ts", "/repo/test/e2e/my-pages.spec.ts", "/repo/test/e2e/pagesXspec.ts", "/repo/test/e2e/pages.spec.ts.bak"]) expect(re.test(other), other).toBe(false);
+  expect(re.test(`${dir}/pages.spec.ts`)).toBe(true);
+  for (const other of ["pages-desktop.spec.ts", "my-pages.spec.ts", "pagesXspec.ts", "pages.spec.ts.bak"]) expect(re.test(`${dir}/${other}`), other).toBe(false);
 });
 
 const timedReport = (ms: number) => ({ suites: [{ file: "a.spec.ts", specs: [{ tests: [{ results: [{ duration: ms }] }] }], suites: [{ specs: [{ tests: [{ results: [{ duration: 1000 }] }] }] }] }] });

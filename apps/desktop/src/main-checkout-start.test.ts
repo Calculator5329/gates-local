@@ -110,6 +110,26 @@ async function startApp(): Promise<void> {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 }
 
+// external: Windows locks a running electron.exe, so there the start hands over and closes, and the updater
+// opens the app again, saying it tried; elsewhere the start waits for the updater and says what it is doing.
+const closes = process.platform === "win32";
+const started = () => fake.spawned[0]!;
+async function saysItIsFinishing(): Promise<void> {
+  if (closes) await vi.waitFor(() => expect(fake.exit).toHaveBeenCalledWith(0));
+  else await vi.waitFor(() => expect(said("Gates Local is finishing an update.")).toBe(true));
+}
+async function updaterEnds(): Promise<void> {
+  end(started().pid);
+  if (!closes) return;
+  const flag = "--relaunch-arg=";
+  const again = started().args.filter((a) => a.startsWith(flag)).map((a) => a.slice(flag.length));
+  expect(started().args).toContain("--restart");
+  vi.mocked(process.on).mockRestore();
+  vi.resetModules();
+  vi.stubGlobal("process", Object.assign(Object.create(process) as typeof process, { argv: [process.argv[0]!, ...again] }));
+  await startApp();
+}
+
 const said = (words: string) => fake.loaded.some((page) => page.includes(words));
 
 it("a checkout with no update in flight starts its server", async () => {
@@ -144,11 +164,11 @@ it("an update cut off after the switch is not started as it is: the start hands 
   expect(fake.started).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(fake.spawned).toHaveLength(1));
   expect(fake.spawned[0]!.args).toContain("--finish");
-  await vi.waitFor(() => expect(said("Gates Local is finishing an update.")).toBe(true));
+  await saysItIsFinishing();
   expect(fake.started).not.toHaveBeenCalled();
 
   // The updater ends having changed nothing (this stand-in does no work): the start says so and still starts nothing.
-  end(fake.spawned[0]!.pid);
+  await updaterEnds();
   await vi.waitFor(() => expect(said("Gates Local did not start.")).toBe(true), { timeout: 5000 });
   expect(said("did not finish")).toBe(true);
   expect(fake.spawned).toHaveLength(1);
@@ -178,7 +198,7 @@ it("a checkout cut off while git was writing its files is not started: the windo
     defaultDataDir: r.data, pnpm: again.pnpm, runner: again.runner, appRunning: () => null, relaunch: vi.fn(), print: () => undefined, platform: "linux",
   });
   expect(code).toBe(1);
-  end(fake.spawned[0]!.pid);
+  await updaterEnds();
 
   await vi.waitFor(() => expect(said("Gates Local did not start.")).toBe(true), { timeout: 5000 });
   const page = fake.loaded.at(-1)!;

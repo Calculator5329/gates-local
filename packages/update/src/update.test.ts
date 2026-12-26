@@ -14,6 +14,9 @@ import { RECORD_FILE } from "./record.ts";
 import { createRunner, endTree, groupExists, realRunner, type Runner } from "./run.ts";
 import { type Repos, commit, fakePnpm, git, head, makeRepos, publish, removeRepos, testEnv } from "./testing.ts";
 import { TRANSACTION_FILE, readTransaction } from "./transaction.ts";
+import { restartWindows } from "./windows-testing.ts";
+
+vi.mock("node:child_process", async (original) => (await import("./windows-testing.ts")).withWindowsAnswers(await original()));
 
 let r: Repos;
 const survivors = new Set<number>();
@@ -857,6 +860,11 @@ describe("the saved state cannot be written", () => {
     expect(readTransaction(r.clone)).toMatchObject({ phase: "forward" });
 
     allowSaves();
+    // On Windows a command's own helpers cannot be looked for, so one not seen to end waits for a restart.
+    if (process.platform === "win32") {
+      expect((await cli([])).text).toContain("restart the computer using Restart");
+      restartWindows();
+    }
     const next = await cli([]);
     expect(next.code).toBe(0);
     expect(next.fake.calls.slice(1).map((c) => c.args)).toEqual([INSTALL_ARGS, BUILD_WEB_ARGS, BUILD_DESKTOP_ARGS]);

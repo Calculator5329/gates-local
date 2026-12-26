@@ -370,7 +370,7 @@ export function llamaRuntime(options: LlamaRuntimeOptions): FolderRuntime {
       const pid = live()?.launched.pid;
       running = undefined;
       // why: the app is exiting and cannot wait; this child is ours by handle, so its group goes with it
-      if (pid !== undefined) try { process.kill(-pid, "SIGKILL"); } catch {}
+      if (pid !== undefined) try { process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL"); } catch {}
     },
   };
 }

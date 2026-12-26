@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, it } from "vitest";
 
 const SRC = import.meta.dirname;
-const TEST_HELPERS = new Set(["testing.ts", "rules-testing.ts", "installed/testing.ts"]);
+const TEST_HELPERS = new Set(["testing.ts", "rules-testing.ts", "windows-testing.ts", "installed/testing.ts"]);
 const IMPORT = /^\s*(?:import|export)\s+(?!type\s)(?:[^"';]*?\sfrom\s+)?["']([^"']+)["']/gm;
 
 function product(): Map<string, string> {

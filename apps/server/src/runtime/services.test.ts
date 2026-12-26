@@ -15,7 +15,7 @@ import { writeGguf } from "./gguf-fixture.ts";
 import { listLoaded } from "./models.ts";
 import { createGpuLease, type GpuLease } from "../gpu/lease.ts";
 import { createModelServices, type ModelServices } from "./services.ts";
-import { freePort, freePortRun, removeDir, tmpDir, writeFakeBinary } from "./test-fakes.ts";
+import { freePort, freePortRun, removeDir, tmpDir, writeFakeBinary, writeFakeLlamaServer } from "./test-fakes.ts";
 import { ownedIdleComfy, type OwnedComfy } from "./test-image.ts";
 import { CHAT_MODELS, createClient, suggestedList, type Client, type ModelLoad, type SocketLike, type SyncChange } from "@gates-local/contracts";
 import { WebSocket } from "ws";
@@ -1288,13 +1288,6 @@ describe("the chat model the server picks when none is set", () => {
   });
 });
 
-/** A llama-server that only answers /health on the port it is given; SIGTERM ends it. */
-const fakeLlamaServer = () => `#!${process.execPath}
-const http = require("node:http");
-const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
-http.createServer((req, res) => { res.writeHead(req.url === "/health" ? 200 : 404); res.end("{}"); }).listen(port, "127.0.0.1");
-process.on("SIGTERM", () => process.exit(0));
-`;
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 it("a runtime switch with a folder model loaded keeps it listed, owned and stoppable, and app close stops it", async () => {
@@ -1312,7 +1305,7 @@ it("a runtime switch with a folder model loaded keeps it listed, owned and stopp
   const FILE = "made-up-Q4_K_M.gguf";
   writeGguf(path.join(folder, FILE), { "general.architecture": "fakearch", "fakearch.context_length": 32768, "tokenizer.chat_template": "{{ messages }}" });
   const s = await services(dataDir, { appPort: await freePort(), externalBaseUrl: old.baseUrl });
-  s.settings.update({ modelFilesFolder: folder, llamaServerPath: writeFakeBinary(path.join(work, "bin", "llama-server"), fakeLlamaServer()) });
+  s.settings.update({ modelFilesFolder: folder, llamaServerPath: writeFakeLlamaServer(path.join(work, "bin", "llama-server")) });
   expect((await s.runtime.ensure()).state).toBe("ready");
 
   expect(await s.loader.load(FILE, 8192)).toMatchObject({ state: "ready" });

@@ -23,7 +23,10 @@ import type { Runner } from "@gates-local/update/run";
 import { acknowledgeStartup, STARTUP_TOKEN_ENV, waitForStartup } from "@gates-local/update/startup";
 import { type Repos, commit, fakePnpm, git, head, makeRepos, publish, removeRepos, testEnv } from "@gates-local/update/testing";
 import { readTransaction } from "@gates-local/update/transaction";
+import { restartWindows } from "@gates-local/update/windows-testing";
 import { type CheckoutStartActs, type CheckoutStartEnd, startCheckout } from "../apps/desktop/src/checkout-start.ts";
+
+vi.mock("node:child_process", async (original) => (await import("@gates-local/update/windows-testing")).withWindowsAnswers(await original()));
 
 const STEPS = ["install", "build-web", "build-desktop"] as const;
 type Built = (typeof STEPS)[number];
@@ -39,7 +42,13 @@ const KEPT = "a file git ignores\n";
 const EDIT = "notes\nand a line I added while the update was cut off\n";
 const HALF = "half of the new version\n";
 
-class PowerCut extends Error {}
+/** The power goes, so the next thing the person does is after the computer has started again. */
+class PowerCut extends Error {
+  constructor() {
+    super("the power went out");
+    restartWindows();
+  }
+}
 
 /** Where the power goes: before the command starts, after it has ended, or (the switch only) with some files written and the commit not moved. */
 interface Kill { readonly at: number; readonly how: "before" | "after" | "part-way" }

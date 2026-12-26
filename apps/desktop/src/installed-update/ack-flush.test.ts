@@ -20,7 +20,8 @@ const { writeAck } = await import("./ack.ts");
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
-it("AK-04 the ack is flushed, then renamed, then its folder flushed before writeAck returns", () => {
+// Windows cannot flush a folder, and only an AppImage's launch writes an ack.
+it.skipIf(process.platform === "win32")("AK-04 the ack is flushed, then renamed, then its folder flushed before writeAck returns (AppImage updates: Linux only)", () => {
   const root = mkdtempSync(path.join(tmpdir(), "iu-ack-flush-"));
   roots.push(root);
   mkdirSync(path.join(root, "updates"));

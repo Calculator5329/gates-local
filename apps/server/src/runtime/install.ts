@@ -131,6 +131,9 @@ export function isInstalled(appDataDir: string, version: string): boolean {
   return existsSync(installedBinary(appDataDir, version));
 }
 
+// external: on Windows a scanner may still hold a file just written, so its folder goes with the next install
+const clearStaging = (staging: string): Promise<void> => rm(staging, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 }).catch(() => undefined);
+
 async function removeStaleStaging(stagingRoot: string, keep?: string): Promise<void> {
   let entries: string[];
   try {
@@ -141,7 +144,7 @@ async function removeStaleStaging(stagingRoot: string, keep?: string): Promise<v
   await Promise.all(
     entries
       .filter((e) => e.startsWith(STAGING_PREFIX) && path.join(stagingRoot, e) !== keep)
-      .map((e) => rm(path.join(stagingRoot, e), { recursive: true, force: true })),
+      .map((e) => clearStaging(path.join(stagingRoot, e))),
   );
 }
 
@@ -287,11 +290,11 @@ export async function installPinned(opts: InstallOptions): Promise<InstallResult
     if (!diskFull(e) && !(e instanceof InstallError && e.code === "disk-full")) throw e;
     // why: what the attempt wrote goes first, so the free figure is the disk's own
     place.keep = false;
-    await rm(staging, { recursive: true, force: true });
+    await clearStaging(staging);
     const now = await free();
     throw new InstallError("disk-full", now === undefined ? `The disk is full. Needs ${gb(installNeed(manifest))} free.` : `The disk is full. ${shortDisk(installNeed(manifest), now)}`);
   } finally {
-    if (!place.keep) await rm(staging, { recursive: true, force: true });
+    if (!place.keep) await clearStaging(staging);
   }
 }
 

@@ -185,6 +185,10 @@ describe("the guards these rules rest on", () => {
     for (const [name, was] of left) expect(sameIdentity(identify(path.join(w.aside, name)), was), `the store the new version left was not kept: ${name}`).toBe(true);
   });
 
+});
+
+// Only an AppImage's launch writes a ready note, and it flushes a folder, which Windows cannot.
+describe.skipIf(process.platform === "win32")("the ready note (AppImage updates: Linux only)", () => {
   rule("a ready note counts only for the launch it names", { without: "any-ready-note-counts", fails: /another launch's ready note was taken for this one's/ }, async () => {
     const w = new World();
     writeAck(w.dataDir, "T-earlier");

@@ -365,13 +365,16 @@ describe("the disk a download goes to", () => {
     expect(Math.abs(free - s.bavail * s.bsize)).toBeLessThan(1024 ** 3);
   });
 
-  it("folders not made yet count on the disk of their nearest folder, and a folder on another disk counts on its own", async () => {
+  it("folders not made yet count on the disk of their nearest folder", async () => {
     const here = (await stat(dir)).dev;
     expect(await volumeOf(path.join(dir, "loras", "gates-local"))).toBe(here);
     expect(await volumeOf(path.join(dir, "checkpoints", "gates-local"))).toBe(here);
+  });
+
+  it.skipIf(process.platform !== "linux")("a folder on another disk counts on its own (Linux: /proc is one every machine has)", async () => {
     const other = await volumeOf("/proc/gates-no-such/a");
     expect(other).toBe((await stat("/proc")).dev);
-    expect(other).not.toBe(here);
+    expect(other).not.toBe((await stat(dir)).dev);
   });
 
   it("the bytes of a part its note vouches for count as fetched; a part with no note, or one of another address, counts nothing", async () => {

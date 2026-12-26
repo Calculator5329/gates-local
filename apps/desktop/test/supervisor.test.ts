@@ -9,6 +9,9 @@ import { toBridgeState } from "../src/bridge.ts";
 import { findFreePort, Supervisor, TOKEN_ENV, type SupervisorOptions, type SupervisorState } from "../src/supervisor.ts";
 
 const FAKE = join(import.meta.dirname, "fixtures", "fake-server.ts");
+// external: Windows has no SIGTERM, so a stop there closes stdin and the server ends itself.
+const onWindows = process.platform === "win32";
+const STOPPED = onWindows ? { code: 0, signal: null } : { code: null, signal: "SIGTERM" };
 const HOST = join(import.meta.dirname, "fixtures", "host.ts");
 
 // Observe the real child exit, then quit before the supervisor's stderr-flush timer.
@@ -46,7 +49,7 @@ describe("kept server failure evidence", () => {
     const kept = JSON.parse(text);
     expect(kept.reason.kind).toBe("bad-ready");
     expect(kept.exit).toEqual(state.exit);
-    expect(kept.exit.signal).toBe("SIGTERM");
+    expect(kept.exit.signal).toBe(STOPPED.signal);
   });
 
   it("IN-02 bounds report bytes and count, preserves stderr's end and redaction, and only rotates its own files", async () => {
@@ -150,8 +153,8 @@ describe("kept server failure evidence", () => {
     const files = readdirSync(dataDir).filter(name => name.startsWith("server-failure-"));
     expect(files).toHaveLength(1);
     const kept = JSON.parse(readFileSync(join(dataDir, files[0]!), "utf8"));
-    expect(state).toMatchObject({ reason: { kind: "ready-timeout", timeoutMs: 200 }, exit: { code: null, signal: "SIGTERM" } });
-    expect(kept).toMatchObject({ reason: { kind: "ready-timeout" }, exit: { code: null, signal: "SIGTERM" } });
+    expect(state).toMatchObject({ reason: { kind: "ready-timeout", timeoutMs: 200 }, exit: STOPPED });
+    expect(kept).toMatchObject({ reason: { kind: "ready-timeout" }, exit: STOPPED });
     expect(kept.stderrTail).toContain("loading models...");
   });
 });
@@ -453,7 +456,8 @@ describe("Supervisor", () => {
     const hostExited = new Promise((resolve) => host.once("exit", resolve));
     host.kill("SIGKILL");
     await hostExited;
-    expect(await waitUntil(() => existsSync(join(dataDir, `eof-${pid}`)), 5_000)).toBe(true);
+    // external: Windows ends the server with its parent (libuv's job), before it can read the end of its stdin.
+    if (!onWindows) expect(await waitUntil(() => existsSync(join(dataDir, `eof-${pid}`)), 5_000)).toBe(true);
     expect(await waitUntil(() => procState(pid) !== "alive", 5_000)).toBe(true);
   });
 

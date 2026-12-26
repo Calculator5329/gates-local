@@ -26,7 +26,7 @@ it("keeps a model file's start flags across a reload and never sends them to a m
 it("takes a real folder and a runnable program, and refuses anything else by name", () => {
   const folder = path.join(root, "models");
   mkdirSync(folder, { recursive: true });
-  const program = path.join(root, "llama-server");
+  const program = path.join(root, process.platform === "win32" ? "llama-server.exe" : "llama-server");
   writeFileSync(program, "#!/bin/sh\n");
   chmodSync(program, 0o755);
   const plain = path.join(root, "notes.txt");

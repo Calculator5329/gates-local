@@ -64,7 +64,7 @@ it("PK-01: explicit profile and data overrides retain precedence in both modes",
   for (const packaged of [false, true]) {
     const chosen = path.join(tmpdir(), "chosen-profile");
     expect(await profile(packaged, chosen)).toBe(chosen);
-    const input = { platform: "linux" as const, packaged, home: "/home/u", userData: chosen, env: { GATES_LOCAL_USER_DATA: chosen } };
+    const input = { platform: process.platform, packaged, home: "/home/u", userData: chosen, env: { GATES_LOCAL_USER_DATA: chosen } };
     expect(serverDataDir(input)).toBe(path.join(chosen, "server-data"));
     expect(serverDataDir({ ...input, env: { ...input.env, GATES_LOCAL_DATA_DIR: "/chosen-data" } })).toBe("/chosen-data");
   }

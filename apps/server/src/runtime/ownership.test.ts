@@ -231,7 +231,7 @@ describe("listenerPid (S-04)", () => {
     expect(await listenerPid(11435, { platform: "linux", fs, pids: [200] })).toBe(200);
   });
 
-  it("Linux, this machine: a socket this process listens on belongs to this process, not to another", async () => {
+  it.skipIf(process.platform !== "linux")("Linux, this machine: a socket this process listens on belongs to this process, not to another", async () => {
     const server = createServer();
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     try {
@@ -260,6 +260,18 @@ describe("listenerPid (S-04)", () => {
     expect(await listenerPid(11435, { platform: "win32", run })).toBe(4242);
     expect(calls[0]).toEqual(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", windowsListenerQuery(11435)]);
     expect(await listenerPid(11435, { platform: "win32", run: noListener })).toBeUndefined();
+  });
+
+  it.skipIf(process.platform !== "win32")("Windows, this machine: a socket this process listens on is this process's, and nobody's once it is closed", async () => {
+    const server = createServer();
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address() as AddressInfo;
+    try {
+      expect(await listenerPid(port)).toBe(process.pid);
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+    expect(await listenerPid(port)).toBeUndefined();
   });
 
   it("any other platform is undefined", async () => {
@@ -374,7 +386,7 @@ describe("listenerPid matches the probed address (R2-06)", () => {
     expect(readLinuxListenerPid(11438, [300], fs, "localhost")).toBeUndefined();
   });
 
-  it("Linux, this machine: this process on 127.0.0.2:p and a child on 127.0.0.1:p; probing 127.0.0.1 is the child's", async () => {
+  it.skipIf(process.platform !== "linux")("Linux, this machine: this process on 127.0.0.2:p and a child on 127.0.0.1:p; probing 127.0.0.1 is the child's", async () => {
     const { server, port, child } = await listenerPair("127.0.0.2");
     try {
       expect(await listenerPid(port, { platform: "linux", pids: [process.pid], host: "127.0.0.1" })).toBeUndefined();
@@ -385,7 +397,7 @@ describe("listenerPid matches the probed address (R2-06)", () => {
     }
   });
 
-  it("Linux, this machine: this process on [::]:p with ipv6Only and a child on 127.0.0.1:p; probing 127.0.0.1 is never this process's", async () => {
+  it.skipIf(process.platform !== "linux")("Linux, this machine: this process on [::]:p with ipv6Only and a child on 127.0.0.1:p; probing 127.0.0.1 is never this process's", async () => {
     // The kernel default (bindv6only 0) says nothing about one socket: this one is IPv6-only.
     const { server, port, child } = await listenerPair("::");
     try {
@@ -397,7 +409,7 @@ describe("listenerPid matches the probed address (R2-06)", () => {
     }
   });
 
-  it("Linux, this machine: a listener on 0.0.0.0:p is still ours when 127.0.0.1:p is probed", async () => {
+  it.skipIf(process.platform !== "linux")("Linux, this machine: a listener on 0.0.0.0:p is still ours when 127.0.0.1:p is probed", async () => {
     const server = createServer();
     await new Promise<void>((r) => server.listen(0, "0.0.0.0", r));
     try {

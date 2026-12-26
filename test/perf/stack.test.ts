@@ -6,7 +6,8 @@ import { expect, test } from "vitest";
 import { ROOT } from "../e2e/env.ts";
 
 function stopGroup(pid: number) {
-  try { process.kill(-pid, "SIGTERM"); }
+  // external: Windows has no process groups; there the stack's own children end with it (libuv's job).
+  try { process.kill(process.platform === "win32" ? pid : -pid, "SIGTERM"); }
   catch (error) { if (!(error instanceof Error) || !("code" in error) || error.code !== "ESRCH") throw error; }
 }
 

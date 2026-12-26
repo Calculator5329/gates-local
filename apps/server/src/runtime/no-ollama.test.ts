@@ -10,7 +10,7 @@ import { writeGguf } from "./gguf-fixture.ts";
 import { listLoaded } from "./models.ts";
 import { NEEDS_OLLAMA } from "./route.ts";
 import { createModelServices, type ModelServices } from "./services.ts";
-import { freePort, removeDir, tmpDir, writeFakeBinary } from "./test-fakes.ts";
+import { freePort, removeDir, tmpDir, writeFakeBinary, writeFakeLlamaServer } from "./test-fakes.ts";
 
 const VERSION = "9.9.9-no-ollama";
 const manifest = { version: VERSION, url: "http://127.0.0.1:1/never", sha256: "0".repeat(64), sizeBytes: 1, format: "tar.zst", verified: true, source: "test" } as const;
@@ -25,14 +25,6 @@ afterEach(async () => {
   for (const s of open.splice(0)) await s.close({ stopRuntime: true });
   removeDir(work);
 });
-
-/** A llama-server that only answers /health on the port it is given; SIGTERM ends it. */
-const fakeLlamaServer = () => `#!${process.execPath}
-const http = require("node:http");
-const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
-http.createServer((req, res) => { res.writeHead(req.url === "/health" ? 200 : 404); res.end("{}"); }).listen(port, "127.0.0.1");
-process.on("SIGTERM", () => process.exit(0));
-`;
 
 // why: every case starts the same way: a closed Ollama address, a folder with one model, a llama-server
 async function withFolder(dataDir: string) {
@@ -52,7 +44,7 @@ async function withFolder(dataDir: string) {
   const folder = path.join(work, "model-files");
   mkdirSync(folder, { recursive: true });
   writeGguf(path.join(folder, FILE), { "general.architecture": "fakearch", "fakearch.context_length": 32768, "tokenizer.chat_template": "{{ messages }}" });
-  s.settings.update({ modelFilesFolder: folder, llamaServerPath: writeFakeBinary(path.join(work, "bin", "llama-server"), fakeLlamaServer()) });
+  s.settings.update({ modelFilesFolder: folder, llamaServerPath: writeFakeLlamaServer(path.join(work, "bin", "llama-server")) });
   return Object.assign(s, { pushed });
 }
 

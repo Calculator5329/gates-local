@@ -115,8 +115,8 @@ describe("the files in ComfyUI's folders", () => {
     // linked from elsewhere, as people keep models on another disk: a file, and a folder; ComfyUI lists and runs both
     await symlink(path.join(root, "outside.safetensors"), path.join(root, "checkpoints/linked.safetensors"));
     await symlink(path.join(root, "store"), path.join(root, "checkpoints/shelf"));
-    // listed by ComfyUI but not read: a pipe (reading it would wait for ever), an inpainting checkpoint
-    execFileSync("mkfifo", [path.join(root, "checkpoints/pipe.safetensors")]);
+    // listed by ComfyUI but not read: a pipe (reading it would wait for ever; Windows keeps none in a folder), an inpainting checkpoint
+    if (process.platform !== "win32") execFileSync("mkfifo", [path.join(root, "checkpoints/pipe.safetensors")]);
     await writeFile(path.join(root, "checkpoints/sd_inpaint.safetensors"), safetensors({ ...SDXL, "model.diffusion_model.input_blocks.0.0.weight": [320, 9, 3, 3] }));
   });
   afterAll(async () => { await rm(root, { recursive: true, force: true }); });

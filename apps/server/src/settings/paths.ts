@@ -15,6 +15,8 @@ function kindOf(file: string): "dir" | "file" | undefined {
 }
 
 function runnable(file: string): boolean {
+  // external: Windows has no run permission and calls every file runnable; it starts only an .exe.
+  if (process.platform === "win32") return /\.exe$/i.test(file);
   try {
     accessSync(file, constants.X_OK);
     return true;

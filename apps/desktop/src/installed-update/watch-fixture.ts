@@ -202,7 +202,7 @@ export class World {
     const twoPaths = new Set<keyof FileOps>(["rename", "link", "copyFile"]);
     const changes = new Set<keyof FileOps>(["writeFile", "rename", "link", "copyFile", "unlink", "removeTree"]);
     const wrap = (op: keyof FileOps, real: (...args: string[]) => void, isDelete = false) => (...args: string[]): void => {
-      log.ops.push(`${op} ${args.map(a => path.relative(this.root, a)).join(" ")}`);
+      log.ops.push(`${op} ${args.map(a => path.relative(this.root, a).replaceAll(path.sep, "/")).join(" ")}`);
       const fault = firing(op, args);
       if (fault !== undefined && (fault.when ?? "before") === "before") throw ioError(fault.code, args[0] ?? "", args[1]);
       const dest = (twoPaths.has(op) ? args[1] : args[0]) ?? "";

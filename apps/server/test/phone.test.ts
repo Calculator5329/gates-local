@@ -20,6 +20,10 @@ import { type Handlers, type WsServer, startWsServer } from "../src/ws/server.ts
 import { createSettingsHandlers } from "../src/settings/handlers.ts";
 import { openSettingsStore } from "../src/settings/store.ts";
 
+// The phone listener is an owner-only Unix socket, checked by uid and mode; Windows has none of the three, and the
+// server refuses to start one there (socket.ts), so only what is decided before the socket runs on both.
+const onWindows = process.platform === "win32";
+
 const reusedIdentity = vi.hoisted(() => ({ socketPath: "", inodes: new Set<string>(), equalTimes: false }));
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
@@ -99,7 +103,7 @@ function handlers(): Partial<Handlers> {
   return { "threads.list": () => methodSamples["threads.list"].result } as Partial<Handlers>;
 }
 
-it("AV-01 phone updates are status-only while the desktop listener retains its controls", async () => {
+it.skipIf(onWindows)("AV-01 phone updates are status-only while the desktop listener retains its controls", async () => {
   const fx = fixture();
   let mutations = 0;
   const server = await startWsServer({ port: 0, token: TOKEN, allowedOrigins: [],
@@ -143,7 +147,7 @@ async function walkServer(fx: Fixture, called: MethodName[]): Promise<{ phone: C
 }
 
 describe("the contracts table decides what the phone may call", () => {
-  it.each(methodNames)("%s answers as its row says on the phone and always on the computer", async (method) => {
+  it.skipIf(onWindows).each(methodNames)("%s answers as its row says on the phone and always on the computer", async (method) => {
     const called: MethodName[] = [];
     const { phone, desktop } = await walkServer(fixture(), called);
     // sync.negotiate belongs to the transport, so no application handler ever runs for it.
@@ -164,14 +168,14 @@ describe("the contracts table decides what the phone may call", () => {
   });
 });
 
-it("BD-CO-01 the phone's Retry can ask Ollama for its model list", async () => {
+it.skipIf(onWindows)("BD-CO-01 the phone's Retry can ask Ollama for its model list", async () => {
   const called: MethodName[] = [];
   const { phone } = await walkServer(fixture(), called);
   await expect(phone.call("models.refresh", {})).resolves.toBeDefined();
   expect(called).toEqual(["models.refresh"]);
 });
 
-it("BD-02 the phone may look for Ollama again but not start it", async () => {
+it.skipIf(onWindows)("BD-02 the phone may look for Ollama again but not start it", async () => {
   const called: MethodName[] = [];
   const { phone } = await walkServer(fixture(), called);
   await expect(phone.call("runtime.discover", {})).resolves.toBeDefined();
@@ -180,7 +184,7 @@ it("BD-02 the phone may look for Ollama again but not start it", async () => {
   expect(called).toEqual(["runtime.discover"]);
 });
 
-it("UB-01 the phone cannot write settings, Reset included, while the computer can", async () => {
+it.skipIf(onWindows)("UB-01 the phone cannot write settings, Reset included, while the computer can", async () => {
   const fx = fixture();
   const settings = await openSettingsStore({ dataDir: fx.dataDir, systemOllamaAnswers: async () => false });
   settings.update({ updateAutomatic: false, updateEveryChange: true, theme: "light", tools: false, defaultNumCtx: 8192 });
@@ -298,7 +302,7 @@ const NOT_SERVE: ReadonlyArray<readonly [string, Record<string, string>]> = [
 ];
 
 describe("phone listener admission (Serve's Unix-backend header shape)", () => {
-  it("a static GET is refused for every shape that is not Serve's for the owner, and admitted for Serve's", async () => {
+  it.skipIf(onWindows)("a static GET is refused for every shape that is not Serve's for the owner, and admitted for Serve's", async () => {
     const fx = fixture();
     const logs: string[] = [];
     const s = await start(fx, logs);
@@ -321,7 +325,7 @@ describe("phone listener admission (Serve's Unix-backend header shape)", () => {
     }
   });
 
-  it("the upgrade is refused for every non-Serve shape and for a wrong or missing Origin", async () => {
+  it.skipIf(onWindows)("the upgrade is refused for every non-Serve shape and for a wrong or missing Origin", async () => {
     const fx = fixture();
     const logs: string[] = [];
     const s = await start(fx, logs);
@@ -337,14 +341,14 @@ describe("phone listener admission (Serve's Unix-backend header shape)", () => {
     }
   });
 
-  it("an upgrade in Serve's shape with the exact Origin opens without a token and answers a real method", async () => {
+  it.skipIf(onWindows)("an upgrade in Serve's shape with the exact Origin opens without a token and answers a real method", async () => {
     const fx = fixture();
     const s = await start(fx);
     const c = await opened(phoneSocket(s.phoneSocket, SERVE, ORIGIN));
     expect(await c.call("threads.list", {})).toEqual(methodSamples["threads.list"].result);
   });
 
-  it("an admitted upgrade on any path but /ws gets 404", async () => {
+  it.skipIf(onWindows)("an admitted upgrade on any path but /ws gets 404", async () => {
     const fx = fixture();
     const s = await start(fx);
     expect(await upgrade(s.phoneSocket, SERVE, ORIGIN, "/")).toBe(404);
@@ -352,7 +356,7 @@ describe("phone listener admission (Serve's Unix-backend header shape)", () => {
     expect(await upgrade(s.phoneSocket, SERVE, ORIGIN, "/ws/x")).toBe(404);
   });
 
-  it("a state-changing request needs the exact Origin before anything else answers", async () => {
+  it.skipIf(onWindows)("a state-changing request needs the exact Origin before anything else answers", async () => {
     const fx = fixture();
     const s = await start(fx);
     expect((await req(s.phoneSocket, "/", SERVE, "POST")).status).toBe(403);
@@ -361,7 +365,7 @@ describe("phone listener admission (Serve's Unix-backend header shape)", () => {
     expect((await req(s.phoneSocket, "/", { ...SERVE, origin: ORIGIN }, "DELETE")).status).toBe(405);
   });
 
-  it("a push reaches a token-listener client and a phone-listener client both", async () => {
+  it.skipIf(onWindows)("a push reaches a token-listener client and a phone-listener client both", async () => {
     const fx = fixture();
     const s = await start(fx);
     const desk = new WebSocket(`ws://127.0.0.1:${s.port}/?token=${TOKEN}`);
@@ -397,7 +401,7 @@ const SELF_SPELLINGS = ["127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1
 // finds the self node by its Tailscale address), so the source address is
 // checked apart from the login: every case here carries the right login.
 describe("phone listener source address (Serve's X-Forwarded-For)", () => {
-  it("refuses a request and an upgrade from any of this machine's own addresses, in every spelling, a zone id included", async () => {
+  it.skipIf(onWindows)("refuses a request and an upgrade from any of this machine's own addresses, in every spelling, a zone id included", async () => {
     const fx = fixture();
     const logs: string[] = [];
     const s = await start(fx, logs);
@@ -410,7 +414,7 @@ describe("phone listener source address (Serve's X-Forwarded-For)", () => {
     for (const l of logs) expect(l).not.toContain("127.0.0.1");
   });
 
-  it("refuses a missing, multi-valued or malformed X-Forwarded-For", async () => {
+  it.skipIf(onWindows)("refuses a missing, multi-valued or malformed X-Forwarded-For", async () => {
     const fx = fixture();
     const s = await start(fx);
     const { "x-forwarded-for": _, ...noSource } = SERVE;
@@ -432,7 +436,7 @@ describe("phone listener source address (Serve's X-Forwarded-For)", () => {
     }
   });
 
-  it("with GATES_LOCAL_WEB_PEERS set admits only the listed phones, in any spelling, and still needs the login", async () => {
+  it.skipIf(onWindows)("with GATES_LOCAL_WEB_PEERS set admits only the listed phones, in any spelling, and still needs the login", async () => {
     const fx = fixture();
     const s = await start(fx, [], [PHONE_ADDR, "2001:db8::7"]);
     for (const outside of ["192.0.2.11", "2001:db8::8", "100.64.0.9"]) {
@@ -446,7 +450,7 @@ describe("phone listener source address (Serve's X-Forwarded-For)", () => {
     expect((await req(s.phoneSocket, "/", { ...SERVE, "tailscale-user-login": "intruder@example.com" })).status).toBe(403);
   });
 
-  it("an allowlist naming this machine still refuses this machine", async () => {
+  it.skipIf(onWindows)("an allowlist naming this machine still refuses this machine", async () => {
     const fx = fixture();
     const s = await start(fx, [], ["127.0.0.1", PHONE_ADDR]);
     expect((await req(s.phoneSocket, "/", { ...SERVE, "x-forwarded-for": "127.0.0.1" })).status).toBe(403);
@@ -461,7 +465,7 @@ describe("phone listener source address (Serve's X-Forwarded-For)", () => {
 });
 
 describe("phone listener static files", () => {
-  it("GET / and any path that is not a file give index.html with the same-origin meta and this listener's frame policy, no-cache", async () => {
+  it.skipIf(onWindows)("GET / and any path that is not a file give index.html with the same-origin meta and this listener's frame policy, no-cache", async () => {
     const fx = fixture();
     const s = await start(fx);
     for (const p of ["/", "/index.html", "/thread/42", "/assets/", "/nope.js"]) {
@@ -476,7 +480,7 @@ describe("phone listener static files", () => {
     }
   });
 
-  it("real files serve with their content types", async () => {
+  it.skipIf(onWindows)("real files serve with their content types", async () => {
     const fx = fixture();
     const s = await start(fx);
     const js = await req(s.phoneSocket, "/assets/app-abc.js");
@@ -489,7 +493,7 @@ describe("phone listener static files", () => {
     expect(css.headers["content-type"]).toMatch(/^text\/css/);
   });
 
-  it.each([
+  it.skipIf(onWindows).each([
     "/../outside/secret.txt",
     "/assets/../../outside/secret.txt",
     "/%2e%2e/outside/secret.txt",
@@ -511,7 +515,7 @@ describe("phone listener static files", () => {
     expectSecurityHeaders(r);
   });
 
-  it("serves /files/ images with this listener's admission instead of the token", async () => {
+  it.skipIf(onWindows)("serves /files/ images with this listener's admission instead of the token", async () => {
     const fx = fixture();
     const s = await start(fx);
     const ok = await req(s.phoneSocket, "/files/images/abc.png");
@@ -556,7 +560,7 @@ async function withUmask<T>(mask: number, fn: () => Promise<T>): Promise<T> {
 }
 
 describe("phone socket", () => {
-  it("makes a missing parent 0700 and the socket 0600 even under umask 0, owned by this uid", async () => {
+  it.skipIf(onWindows)("makes a missing parent 0700 and the socket 0600 even under umask 0, owned by this uid", async () => {
     const fx = fixture();
     const s = await withUmask(0, () => start(fx));
     const dir = lstatSync(fx.runDir);
@@ -568,13 +572,13 @@ describe("phone socket", () => {
     expect(sock.uid).toBe(process.getuid?.());
   });
 
-  it("accepts an existing 0700 parent", async () => {
+  it.skipIf(onWindows)("accepts an existing 0700 parent", async () => {
     const fx = fixture();
     mkdirSync(fx.runDir, { mode: 0o700 });
     await start(fx);
   });
 
-  it.each([0o750, 0o740, 0o705, 0o701, 0o770])("refuses a parent with mode %o (group or other access) and creates nothing", async (mode) => {
+  it.skipIf(onWindows).each([0o750, 0o740, 0o705, 0o701, 0o770])("refuses a parent with mode %o (group or other access) and creates nothing", async (mode) => {
     const fx = fixture();
     mkdirSync(fx.runDir);
     chmodSync(fx.runDir, mode);
@@ -583,7 +587,7 @@ describe("phone socket", () => {
     expect(statSync(fx.runDir).mode & 0o777).toBe(mode);
   });
 
-  it("refuses a parent that is a symlink, even to a 0700 directory", async () => {
+  it.skipIf(onWindows)("refuses a parent that is a symlink, even to a 0700 directory", async () => {
     const fx = fixture();
     const real = path.join(fx.dir, "real-run");
     mkdirSync(real, { mode: 0o700 });
@@ -592,13 +596,13 @@ describe("phone socket", () => {
     expect(existsSync(path.join(real, "phone.sock"))).toBe(false);
   });
 
-  it("refuses a parent that is a file", async () => {
+  it.skipIf(onWindows)("refuses a parent that is a file", async () => {
     const fx = fixture();
     writeFileSync(fx.runDir, "x");
     await expect(startRaw(fx)).rejects.toThrow(/not a real directory/);
   });
 
-  it("refuses a stale non-socket at the path and leaves it alone", async () => {
+  it.skipIf(onWindows)("refuses a stale non-socket at the path and leaves it alone", async () => {
     const fx = fixture();
     mkdirSync(fx.runDir, { mode: 0o700 });
     writeFileSync(fx.socketPath, "not a socket");
@@ -606,7 +610,7 @@ describe("phone socket", () => {
     expect(readFileSync(fx.socketPath, "utf8")).toBe("not a socket");
   });
 
-  it("refuses a symlink at the socket path and leaves it alone", async () => {
+  it.skipIf(onWindows)("refuses a symlink at the socket path and leaves it alone", async () => {
     const fx = fixture();
     mkdirSync(fx.runDir, { mode: 0o700 });
     symlinkSync(path.join(fx.dir, "elsewhere.sock"), fx.socketPath);
@@ -614,14 +618,14 @@ describe("phone socket", () => {
     expect(lstatSync(fx.socketPath).isSymbolicLink()).toBe(true);
   });
 
-  it("removes a stale socket a dead server left, then listens", async () => {
+  it.skipIf(onWindows)("removes a stale socket a dead server left, then listens", async () => {
     const fx = fixture();
     await staleSocket(fx);
     const s = await start(fx);
     expect((await req(s.phoneSocket, "/")).status).toBe(200);
   });
 
-  it("RJ equal identity: never removes a live socket with reused inode and equal timestamps", async () => {
+  it.skipIf(onWindows)("RJ equal identity: never removes a live socket with reused inode and equal timestamps", async () => {
     const fx = fixture(); await staleSocket(fx);
     reusedIdentity.socketPath = fx.socketPath; reusedIdentity.equalTimes = true;
     const before = lstatSync(fx.socketPath,{bigint:true});
@@ -640,7 +644,7 @@ describe("phone socket", () => {
     expect(loser.listening).toBe(false);
   });
 
-  it.each(["exit", "kill"])("RJ socket lease: excludes a live process and recovers after %s", async (mode) => {
+  it.skipIf(onWindows).each(["exit", "kill"])("RJ socket lease: excludes a live process and recovers after %s", async (mode) => {
     const fx = fixture();
     const script = `import {createServer} from "node:http"; import {listenOwnerSocket} from ${JSON.stringify(path.resolve("apps/server/src/web/socket.ts"))}; const server=createServer((_q,r)=>r.end("child")); await listenOwnerSocket(server,${JSON.stringify(fx.socketPath)}); process.stdin.once("data",()=>process.exit(0)); console.log("ready");`;
     const child = spawn(process.execPath,["--input-type=module","-e",script],{stdio:["pipe","pipe","inherit"]});
@@ -661,7 +665,7 @@ describe("phone socket", () => {
     expect(existsSync(lock)).toBe(false);
   });
 
-  it.each([false, true])("two starts that both find the same stale socket: exactly one binds, and the path reaches it (reused inode: %s)", async (reuseInode) => {
+  it.skipIf(onWindows).each([false, true])("two starts that both find the same stale socket: exactly one binds, and the path reaches it (reused inode: %s)", async (reuseInode) => {
     const fx = fixture();
     await staleSocket(fx);
     if (reuseInode) reusedIdentity.socketPath = fx.socketPath;
@@ -690,7 +694,7 @@ describe("phone socket", () => {
     expect((await req(fx.socketPath, "/")).body).toBe("first");
   });
 
-  it.each([false, true])("refuses to run when the path is no longer the socket it bound, and leaves the other socket alone (reused inode: %s)", async (reuseInode) => {
+  it.skipIf(onWindows).each([false, true])("refuses to run when the path is no longer the socket it bound, and leaves the other socket alone (reused inode: %s)", async (reuseInode) => {
     const fx = fixture();
     if (reuseInode) reusedIdentity.socketPath = fx.socketPath;
     mkdirSync(fx.runDir, { mode: 0o700 });
@@ -717,7 +721,7 @@ describe("phone socket", () => {
     expect(reply).toBe("other\n");
   });
 
-  it("refuses a socket another server is listening on, and that server keeps it", async () => {
+  it.skipIf(onWindows)("refuses a socket another server is listening on, and that server keeps it", async () => {
     const fx = fixture();
     mkdirSync(fx.runDir, { mode: 0o700 });
     // The probe connects and drops at once; the reset lands on this end.
@@ -728,12 +732,18 @@ describe("phone socket", () => {
     expect(lstatSync(fx.socketPath).isSocket()).toBe(true);
   });
 
+  it.skipIf(!onWindows)("on Windows a phone listener is refused by name, and nothing is made", async () => {
+    const fx = fixture();
+    await expect(startRaw(fx)).rejects.toThrow("the phone socket needs a POSIX system");
+    expect(existsSync(fx.runDir)).toBe(false);
+  });
+
   it("refuses a relative socket path", async () => {
     const fx = fixture();
     await expect(startRaw(fx, [], "run/phone.sock")).rejects.toThrow(/absolute/);
   });
 
-  it("close removes the socket file", async () => {
+  it.skipIf(onWindows)("close removes the socket file", async () => {
     const fx = fixture();
     const s = await startRaw(fx);
     expect(existsSync(fx.socketPath)).toBe(true);

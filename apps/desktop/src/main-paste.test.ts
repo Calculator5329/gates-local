@@ -22,7 +22,8 @@ const fake = vi.hoisted(() => {
     executeJavaScriptInIsolatedWorld: vi.fn(async (_id: number, scripts: Array<{ code: string }>) => (await import("node:vm")).runInNewContext(scripts[0]!.code, world)),
     setWindowOpenHandler: vi.fn(), setWebRTCIPHandlingPolicy: vi.fn(),
   };
-  return { handlers, events, frame, contents, document, world, original, Textarea, read: vi.fn(async () => [{ types: ["text/uri-list"], getType: async () => new Blob(["file:///srv/docs/private.pdf"]) }]) };
+  const file = process.platform === "win32" ? { url: "file:///C:/srv/docs/private.pdf", path: "C:\\srv\\docs\\private.pdf" } : { url: "file:///srv/docs/private.pdf", path: "/srv/docs/private.pdf" };
+  return { file, handlers, events, frame, contents, document, world, original, Textarea, read: vi.fn(async () => [{ types: ["text/uri-list"], getType: async () => new Blob([file.url]) }]) };
 });
 vi.mock("electron", () => ({
   app: { setName: vi.fn(), setPath: vi.fn(), getPath: () => ".", requestSingleInstanceLock: () => true, on: vi.fn(), whenReady: () => Promise.resolve(), isPackaged: false, commandLine: { hasSwitch: () => false, appendSwitch: vi.fn() } },
@@ -58,7 +59,7 @@ it("a capturing page keydown caller cannot steal the paths of a main-observed pa
   const request = fake.handlers.get("gates-local:clipboard-file-paths");
   const stolen = request ? await request({ sender: fake.contents, senderFrame: fake.frame }) : { paths: [] };
   expect(stolen).toMatchObject({ paths: [] });
-  await vi.waitFor(() => expect(fake.original.dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: "gates-local:native-paste", init: expect.objectContaining({ detail: expect.objectContaining({ paths: ["/srv/docs/private.pdf"], skipped: false, version: 1 }) }) })));
+  await vi.waitFor(() => expect(fake.original.dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: "gates-local:native-paste", init: expect.objectContaining({ detail: expect.objectContaining({ paths: [fake.file.path], skipped: false, version: 1 }) }) })));
   expect(fake.read).toHaveBeenCalledTimes(1);
   fake.document.activeElement = null;
   for (const fn of fake.events.get("before-input-event") ?? []) fn({ preventDefault: vi.fn() }, input);
@@ -72,7 +73,7 @@ it("a capturing page keydown caller cannot steal the paths of a main-observed pa
   await vi.waitFor(() => expect(fake.read).toHaveBeenCalledTimes(2));
   fake.original.isConnected = false;
   fake.document.activeElement = new fake.Textarea();
-  paused.finish?.([{ types: ["text/uri-list"], getType: async () => new Blob(["file:///srv/docs/private.pdf"]) }]);
+  paused.finish?.([{ types: ["text/uri-list"], getType: async () => new Blob([fake.file.url]) }]);
   await new Promise(resolve => setTimeout(resolve, 50));
   expect(fake.contents.send.mock.calls.filter(([channel]) => channel === "gates-local:clipboard-paste")).toHaveLength(0);
   expect(fake.document.activeElement.dispatchEvent).not.toHaveBeenCalled();
@@ -86,7 +87,7 @@ it("a capturing page keydown caller cannot steal the paths of a main-observed pa
     await vi.waitFor(() => expect(fake.read).toHaveBeenCalledTimes(reads + 1));
     if (changed === "version") fake.original.dataset.draftVersion = "2";
     else fake.world.location.href += "#thread=B";
-    paused.finish?.([{ types: ["text/uri-list"], getType: async () => new Blob(["file:///srv/docs/private.pdf"]) }]);
+    paused.finish?.([{ types: ["text/uri-list"], getType: async () => new Blob([fake.file.url]) }]);
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(fake.original.dispatchEvent).toHaveBeenCalledTimes(1);
   }

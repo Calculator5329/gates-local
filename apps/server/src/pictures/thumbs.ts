@@ -80,6 +80,8 @@ async function imagesRoot(dataDir: string): Promise<string | undefined> {
 async function readPlain(file: string): Promise<Buffer | undefined> {
   let handle;
   try {
+    // external: Windows has no O_NOFOLLOW, so there only this refuses a link.
+    if (await realpath(file) !== file) return undefined;
     handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     return (await handle.stat()).isFile() ? await handle.readFile() : undefined;
   } catch (error) {

@@ -44,7 +44,8 @@ describe("Restart to update: who may update", () => {
     expect(replaceability(facts({ env: { APPIMAGE: file }, probe: error("EROFS") }))).toEqual({ restart: "read-only", program: file });
     expect(replaceability(facts({ env: { APPIMAGE: file }, probe: error("EACCES") }))).toEqual({ restart: "no-permission", program: file });
     expect(replaceability(facts({ env: { APPIMAGE: file }, probe: error("EPERM") }))).toEqual({ restart: "no-permission", program: file });
-    if (process.getuid?.() !== 0) {
+    // external: on Windows a folder's read-only mark does not refuse a write in it.
+    if (process.getuid !== undefined && process.getuid() !== 0) {
       const ro = path.join(root, "ro");
       const locked = appImage(ro);
       chmodSync(ro, 0o500);

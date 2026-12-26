@@ -8,6 +8,8 @@ import { realFileOps } from "@gates-local/update/installed/files";
 import { asideFolder, copyPath, installCopy, restoreEntry, setAside, STORE_NAME } from "./restore.ts";
 import { contents, copyStore, createStore, liveFiles, migrateWithLiveWal } from "./store-fixture.ts";
 
+// Only an AppImage's go-back moves the store, and it flushes folders, which Windows cannot.
+const onWindows = process.platform === "win32";
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
@@ -54,7 +56,7 @@ describe("IR-01, the restore", () => {
     expect(restoreEntry(dataDir, 3)).toEqual({ kind: "copy-missing", copy: copyPath(dataDir, 3) });
   });
 
-  it("B2a run again after a kill that followed its last rename still flushes both folders before it counts as done", () => {
+  it.skipIf(onWindows)("B2a run again after a kill that followed its last rename still flushes both folders before it counts as done", () => {
     const { dataDir } = migrated();
     expect(() => setAside(dataDir, ID, realFileOps, name => { if (name === `${STORE_NAME}-shm`) throw new Error("killed"); })).toThrow("killed");
     expect(liveFiles(dataDir)).toEqual([]);
@@ -63,7 +65,7 @@ describe("IR-01, the restore", () => {
     expect(flushed.toSorted()).toEqual([asideFolder(dataDir, ID), dataDir].toSorted());
   });
 
-  it("B2a then B2b from a database set aside while its WAL is still live", () => {
+  it.skipIf(onWindows)("B2a then B2b from a database set aside while its WAL is still live", () => {
     const { dataDir } = migrated();
     setAside(dataDir, ID, realFileOps);
     expect(liveFiles(dataDir)).toEqual([]);
@@ -73,7 +75,7 @@ describe("IR-01, the restore", () => {
   });
 
   for (const [crashAfter, left] of [[STORE_NAME, 2], [`${STORE_NAME}-wal`, 1], [`${STORE_NAME}-shm`, 0]] as const) {
-    it(`B2a resumed after the rename of ${crashAfter}: moves whatever is still live, then B2b`, () => {
+    it.skipIf(onWindows)(`B2a resumed after the rename of ${crashAfter}: moves whatever is still live, then B2b`, () => {
       const { dataDir } = migrated();
       expect(() => setAside(dataDir, ID, realFileOps, name => { if (name === crashAfter) throw new Error("crash"); })).toThrow("crash");
       expect(liveFiles(dataDir)).toHaveLength(left);
@@ -84,7 +86,7 @@ describe("IR-01, the restore", () => {
     });
   }
 
-  it("a copy installed before the aside moves were durable: the old WAL left at the live path is never replayed onto the copy", () => {
+  it.skipIf(onWindows)("a copy installed before the aside moves were durable: the old WAL left at the live path is never replayed onto the copy", () => {
     const { dataDir, live } = migrated();
     const aside = asideFolder(dataDir, ID);
     mkdirSync(aside, { recursive: true });
@@ -97,14 +99,14 @@ describe("IR-01, the restore", () => {
     expectAsideWhole(dataDir);
   });
 
-  it("a live store that is not the copy under restore-install (the aside rename was lost) is set aside, not kept", () => {
+  it.skipIf(onWindows)("a live store that is not the copy under restore-install (the aside rename was lost) is set aside, not kept", () => {
     const { dataDir } = migrated();
     installCopy(dataDir, ID, 4, realFileOps);
     expectRestored(dataDir);
     expectAsideWhole(dataDir);
   });
 
-  it("B2b resumed with a partial .restoring, after its flush, and after its rename", () => {
+  it.skipIf(onWindows)("B2b resumed with a partial .restoring, after its flush, and after its rename", () => {
     for (const point of ["partial", "flush", "rename"] as const) {
       const { dataDir } = migrated();
       setAside(dataDir, ID, realFileOps);
@@ -129,7 +131,7 @@ describe("IR-01, the restore", () => {
     expect(contents(live)).toEqual({ version: 6, ids: MIGRATED });
   });
 
-  it("intermediate copies present: the copy at storeBefore is the one restored", () => {
+  it.skipIf(onWindows)("intermediate copies present: the copy at storeBefore is the one restored", () => {
     const root = mkdtempSync(path.join(tmpdir(), "iu-restore-")); roots.push(root);
     const dataDir = path.join(root, "data");
     createStore(dataDir, 4, BEFORE);

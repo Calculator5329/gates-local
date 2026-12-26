@@ -234,7 +234,7 @@ const savedOldStates: readonly [string, "missing" | "not-old", (file: string) =>
 const putBackCases = toPutBack.flatMap(([way, make, change]) => savedOldStates.map(([state, saved, spoil]) => [way, state, make, change, saved, spoil] as const));
 
 describe("B3 with new at the path and the saved old version not there: rollback-failed with B3's own sentence, nothing moved", () => {
-  it.each(putBackCases)("reached %s; the saved file is %s", async (_way, _state, make, change, saved, spoil) => {
+  for (const [way, state, make, change, saved, spoil] of putBackCases) it.skipIf(state === "a named pipe" && process.platform === "win32")(`reached ${way}; the saved file is ${state}`, async () => {
     const w = make();
     const hadStore = existsSync(w.live);
     const fx = change(w.effects(newLog(), "B3.before"));

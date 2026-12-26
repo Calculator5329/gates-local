@@ -5,6 +5,8 @@ import { afterEach, expect, it } from "vitest";
 import { realFileOps, type FileOps } from "./files.ts";
 import { approve, readTransaction, transactionFile, UnreadableTransaction, writeIntent, type InstalledTransaction } from "./transaction.ts";
 
+// Only an AppImage's update writes one (its artifact must be a Linux AppImage to read back), and it flushes a folder.
+const onWindows = process.platform === "win32";
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 function dataDir(): string {
@@ -23,7 +25,7 @@ it("H: the approval carries the copy, versions, pins, deadline as uptime + 30 s 
   expect(tx).toMatchObject({ version: 1, id: "t-1", intent: "approved", deadline: { uptime: 1030, boot: "boot-a" }, processes: { main: record(10), server: record(11) }, artifact, listDigest: "b".repeat(128) });
 });
 
-it("an intent reads back as written, including the later rows' fields", () => {
+it.skipIf(onWindows)("an intent reads back as written, including the later rows' fields", () => {
   const dir = dataDir(); const file = transactionFile(dir);
   const tx: InstalledTransaction = { ...approved(dir), intent: "launch-old", old: { size: 3, sha512: "c".repeat(128) }, new: { size: 12, sha512: "a".repeat(128) }, storeBefore: 4,
     t1: { token: "T1", boot: "boot-a", record: record(20) }, t2: { token: "T2", boot: "boot-a", spawnFailed: true } };
@@ -31,7 +33,7 @@ it("an intent reads back as written, including the later rows' fields", () => {
   expect(readTransaction(file)).toEqual(tx);
 });
 
-it("writes the file, flushes it, renames it into place, then flushes the folder, in that order", () => {
+it.skipIf(onWindows)("writes the file, flushes it, renames it into place, then flushes the folder, in that order", () => {
   const dir = dataDir(); const file = transactionFile(dir); const calls: string[] = [];
   const ops: FileOps = { ...realFileOps,
     writeFile: (f, d, m) => { calls.push(`write ${path.basename(f)}`); realFileOps.writeFile(f, d, m); },
@@ -41,7 +43,7 @@ it("writes the file, flushes it, renames it into place, then flushes the folder,
   expect(calls).toEqual(["write installed-update.json.tmp", "rename installed-update.json.tmp installed-update.json", "flush updates"]);
 });
 
-it("a write that fails leaves the previous intent whole: a reader never sees half a file", () => {
+it.skipIf(onWindows)("a write that fails leaves the previous intent whole: a reader never sees half a file", () => {
   const dir = dataDir(); const file = transactionFile(dir);
   writeIntent(file, approved(dir));
   const before = readFileSync(file, "utf8");

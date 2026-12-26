@@ -181,6 +181,38 @@ export function writeFakeBinary(file: string, script = fakeOllamaScript()): stri
   return exe;
 }
 
+const FAKE_LLAMA = `#!${process.execPath}
+const http = require("node:http");
+const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
+http.createServer((req, res) => { res.writeHead(req.url === "/health" ? 200 : 404); res.end("{}"); }).listen(port, "127.0.0.1");
+process.on("SIGTERM", () => process.exit(0));
+`;
+const FAKE_LLAMA_WINDOWS = `using System; using System.Net; using System.Net.Sockets; using System.Text;
+class Fake {
+  static void Main(string[] args) {
+    var server = new TcpListener(IPAddress.Loopback, int.Parse(args[Array.IndexOf(args, "--port") + 1]));
+    server.Start();
+    var asked = new byte[4096];
+    while (true) using (var client = server.AcceptTcpClient()) using (var stream = client.GetStream()) {
+      var health = Encoding.ASCII.GetString(asked, 0, stream.Read(asked, 0, asked.Length)).StartsWith("GET /health ");
+      var answer = Encoding.ASCII.GetBytes("HTTP/1.1 " + (health ? "200 OK" : "404 Not Found") + "\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\n{}");
+      stream.Write(answer, 0, answer.Length);
+    }
+  }
+}
+`;
+
+// external: Node under another name takes llama-server's "-m" as its own option and ends, so Windows gets a real
+// program, built with the C# compiler every Windows 10 and 11 carries.
+export function writeFakeLlamaServer(file: string): string {
+  if (process.platform !== "win32") return writeFakeBinary(file, FAKE_LLAMA);
+  const exe = `${file}.exe`;
+  mkdirSync(path.dirname(exe), { recursive: true });
+  writeFileSync(`${file}.cs`, FAKE_LLAMA_WINDOWS);
+  execFileSync(path.join(process.env["SystemRoot"] ?? "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"), ["/nologo", `/out:${exe}`, `${file}.cs`], { windowsHide: true, stdio: ["ignore", "ignore", "inherit"] });
+  return exe;
+}
+
 export function buildFakeTarball(workDir: string): Buffer {
   const src = path.join(workDir, "tarball-src");
   writeFakeBinary(path.join(src, "bin", "ollama"));

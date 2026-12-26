@@ -92,7 +92,7 @@ describe("downloading a version", () => {
     expect(page.requests).toEqual([ARTIFACT_PATH]);
   });
 
-  it("writes an AppImage executable, so a person who puts it in place can start it", async () => {
+  it.skipIf(platform === "win32")("writes an AppImage executable, so a person who puts it in place can start it (POSIX modes)", async () => {
     page.serve(good(), { file: FILE, bytes: BYTES });
     expect(await downloadRelease(options())).toMatchObject({ kind: "ready" });
     expect(fs.statSync(path.join(folder(), FILE)).mode & 0o100).toBe(0o100);
@@ -477,7 +477,8 @@ describe("the final rename", () => {
     expect(fs.existsSync(folder())).toBe(false);
   }, 10_000);
 
-  it.each(["linux", "darwin"])("on %s, a refused rename is a real permission problem and is not waited on", async (pretend) => {
+  // On Linux the clean-up first asks /proc whether the folder is in use, so that half needs a real one.
+  for (const pretend of ["linux", "darwin"]) it.skipIf(pretend === "linux" && platform === "win32")(`on ${pretend}, a refused rename is a real permission problem and is not waited on`, async () => {
     Object.defineProperty(process, "platform", { value: pretend });
     page.serve(good(), { file: FILE, bytes: BYTES });
     const calls = vi.spyOn(fs.promises, "rename").mockRejectedValue(Object.assign(new Error("EPERM: refused, rename"), { code: "EPERM" }));

@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { accessSync, constants, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,13 +13,16 @@ import type { InstallProgress } from "./types.ts";
 const sha256 = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
 // The disk and the folder moves, as a full disk or a virus scanner on Windows would answer them.
-const fsFaults = vi.hoisted(() => ({ write: undefined as Error | undefined, moveRefusals: 0, moves: 0 }));
+const fsFaults = vi.hoisted(() => ({ write: undefined as Error | undefined, moveRefusals: 0, moves: 0, firstMove: undefined as ((tree: string) => Promise<void>) | undefined }));
 vi.mock("node:fs/promises", async (real) => {
   const fs = await real<typeof import("node:fs/promises")>();
   // the unpacked tree's move into place: refused while refusals are left, as a scanner holding a file refuses it
   const rename: typeof fs.rename = async (from, to) => {
     if (path.basename(String(from)) !== "tree") return fs.rename(from, to);
     fsFaults.moves += 1;
+    const first = fsFaults.firstMove;
+    fsFaults.firstMove = undefined;
+    await first?.(String(from));
     if (fsFaults.moveRefusals > 0) {
       fsFaults.moveRefusals -= 1;
       throw Object.assign(new Error(`EPERM: operation not permitted, rename '${String(from)}'`), { code: "EPERM" });
@@ -81,6 +86,23 @@ async function expectInstallError(p: Promise<unknown>, code: string): Promise<In
   return e as InstallError;
 }
 
+/** Opens `name` of the staged install, sharing only reading, as the first move starts; letGo closes it. */
+function heldFromTheFirstMove(name = "tree/ollama.exe"): { letGo: () => Promise<void> } {
+  let holder: Promise<{ letGo: () => Promise<void> }> | undefined;
+  fsFaults.firstMove = async (tree) => {
+    holder = holdOpen(path.join(path.dirname(tree), name));
+    await holder;
+  };
+  return { letGo: async () => { await (await holder!).letGo(); } };
+}
+
+async function holdOpen(file: string): Promise<{ letGo: () => Promise<void> }> {
+  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$f = [IO.File]::Open('${file.replaceAll("'", "''")}', 'Open', 'Read', 'Read'); 'held'; [void][Console]::In.ReadLine(); $f.Close()`], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+  const ended = once(child, "exit");
+  await Promise.race([once(child.stdout, "data"), ended.then(() => { throw new Error("the holder ended before it held the file"); })]);
+  return { letGo: async () => { child.stdin.end("\n"); await ended; } };
+}
+
 beforeEach(async () => {
   work = tmpDir("install");
   appDataDir = path.join(work, "data", "gates-local");
@@ -93,6 +115,7 @@ afterEach(async () => {
   fsFaults.write = undefined;
   fsFaults.moveRefusals = 0;
   fsFaults.moves = 0;
+  fsFaults.firstMove = undefined;
   await server.close();
   removeDir(work);
 });
@@ -185,6 +208,41 @@ describe("installPinned", () => {
     expect(server.hits).toBe(1);
     accessSync(r.binary, constants.X_OK);
     expectNothingInstalled.staging();
+  });
+
+  // The same with a real hold: another program has a file of the install open, as a scanner does.
+  describe.skipIf(process.platform !== "win32")("a file of the install held open by another program (native Windows)", () => {
+    it("let go while the move is being tried again: the install lands", async () => {
+      const held = heldFromTheFirstMove();
+      const installing = installPinned({ appDataDir, manifest: manifest() });
+      await vi.waitFor(() => expect(fsFaults.moves).toBeGreaterThan(3), { timeout: 15_000 });
+      await held.letGo();
+      accessSync((await installing).binary, constants.X_OK);
+      expect(server.hits).toBe(1);
+      expectNothingInstalled.staging();
+    });
+
+    it("the archive, held when the engine is in place: the install has landed and says so, and the next one clears it", async () => {
+      const held = heldFromTheFirstMove("asset");
+      const r = await installPinned({ appDataDir, manifest: manifest() });
+      accessSync(r.binary, constants.X_OK);
+      await held.letGo();
+      await installPinned({ appDataDir, manifest: manifest({ version: "9.9.10-test" }) });
+      expectNothingInstalled.staging();
+    });
+
+    it("held past the wait: the move is refused and says so, and Retry moves the kept copy with no second download", async () => {
+      const held = heldFromTheFirstMove();
+      const e = await expectInstallError(installPinned({ appDataDir, manifest: manifest(), moveRetryMs: 4000 }), "move-failed");
+      expect(e.message).toMatch(/may be holding one of its files. The download is kept; Retry moves it again/);
+      expect(fsFaults.moves).toBeGreaterThan(1);
+      expect(existsSync(installDir(appDataDir, "9.9.9-test"))).toBe(false);
+      await held.letGo();
+      const r = await installPinned({ appDataDir, manifest: manifest() });
+      accessSync(r.binary, constants.X_OK);
+      expect(server.hits).toBe(1);
+      expectNothingInstalled.staging();
+    });
   });
 
   it("a download longer than the pinned size is refused before it is hashed to completion", async () => {

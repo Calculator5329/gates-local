@@ -26,6 +26,7 @@ export class LaunchError extends Error {
 }
 
 const HOST = "127.0.0.1";
+const onWindows = process.platform === "win32";
 // why: a cold start reads the whole file from disk, which takes minutes for a large model
 const START_TIMEOUT_MS = 10 * 60_000;
 const HEALTH_EVERY_MS = 250;
@@ -64,11 +65,13 @@ export function processLauncher(options: { stateFile: string; logFile: string; p
     mkdirSync(path.dirname(options.logFile), { recursive: true });
     const out = openSync(options.logFile, "a");
     const argv = [...args, "--host", HOST, "--port", String(port)];
-    const child = spawn(binary, argv, { detached: true, windowsHide: true, stdio: ["ignore", out, out] });
+    // external: on Windows only a child that is not detached ends with this process, whatever ends it.
+    const child = spawn(binary, argv, { detached: !onWindows, windowsHide: true, stdio: ["ignore", out, out] });
     closeSync(out);
     let exited: string | undefined;
     child.on("error", (e) => { exited = e.message; });
     child.on("exit", (code, sig) => { exited = `exited with ${sig ?? `code ${code}`}`; });
+    const ended = new Promise<void>((resolve) => { child.once("exit", () => resolve()); child.once("error", () => resolve()); });
     child.unref();
     const pid = child.pid;
     const identity = pid === undefined ? undefined : readProc(pid);
@@ -81,6 +84,11 @@ export function processLauncher(options: { stateFile: string; logFile: string; p
       baseUrl,
       alive: () => exited === undefined,
       async stop() {
+        // external: Windows has no signals or groups; stopOwned stops nothing there, so the handle does.
+        if (onWindows && exited === undefined) {
+          child.kill();
+          await ended;
+        }
         const result = await stopOwned(options.stateFile);
         if (!result.stopped && result.reason === "no-record" && exited === undefined && pid !== undefined) {
           // why: no record means the start never wrote one; this child is ours by handle

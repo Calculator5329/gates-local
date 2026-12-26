@@ -36,7 +36,8 @@ function forceStop(pid: number) {
   catch (error) { if (typeof error !== "object" || error === null || !("code" in error) || error.code !== "ESRCH") throw error; }
 }
 
-test.each(["spawn", "readiness", "measurement", "normal"])("first-run owns detached groups during %s and never stops another run", async stage => {
+// The perf tools own their children by process group (processes.ts), so they run on Linux.
+test.skipIf(process.platform === "win32").each(["spawn", "readiness", "measurement", "normal"])("first-run owns detached groups during %s and never stops another run", async stage => {
   seam.stage = stage; seam.phase = ""; seam.children.clear(); seam.ready = 0; seam.abort = new AbortController();
   let release = noop;
   seam.gate = new Promise<void>(resolve => { release = resolve; });

@@ -12,6 +12,8 @@ import { writeResult } from "./results.ts";
 import { approve, LOCK_NAME, transactionFile, writeIntent } from "@gates-local/update/installed/transaction";
 import { earlierFailure, otherCopy, secondLaunch } from "@gates-local/update/installed/words";
 
+// An unfinished transaction is an AppImage's: writing one flushes a folder, which Windows cannot, and no Windows launch comes here (main.ts).
+const onWindows = process.platform === "win32";
 const roots: string[] = [];
 const pids: number[] = [];
 afterEach(() => {
@@ -24,6 +26,7 @@ function dataDir(): string {
   mkdirSync(path.join(root, "updates"));
   return root;
 }
+const sleeper = () => spawn(process.execPath, ["-e", "setTimeout(() => undefined, 30000)"], { stdio: "ignore" });
 const lockFile = (dir: string) => path.join(dir, "updates", LOCK_NAME);
 /** The watcher writes the result, then lets go of the lock; the token launch's first read came before both. */
 function lockFreesAfterTheResult(dir: string): "free" {
@@ -41,7 +44,7 @@ describe("launch routing facts", () => {
   it("RT-01 update.lock is held only by a live owner other than this process; a dead owner's lock counts as free", () => {
     const dir = dataDir();
     expect(probeUpdateLock(dir)).toBe("free");
-    const child = spawn("sleep", ["30"], { stdio: "ignore" });
+    const child = sleeper();
     pids.push(child.pid!);
     const taken = acquireFileLock(lockFile(dir), { pid: child.pid! });
     expect(taken.ok).toBe(true);
@@ -78,7 +81,7 @@ describe("launch routing facts", () => {
 
   it("RT-05 a token launch waits while the watcher holds update.lock, opens on a result carrying its token, and says the watcher died otherwise", () => {
     const dir = dataDir();
-    const child = spawn("sleep", ["30"], { stdio: "ignore" });
+    const child = sleeper();
     pids.push(child.pid!);
     expect(acquireFileLock(lockFile(dir), { pid: child.pid! }).ok).toBe(true);
     expect(tokenWait(dir, "t1")).toBe("waiting");
@@ -103,7 +106,7 @@ describe("launch routing facts", () => {
     expect(tokenWait(dir, "t1", lockFreesAfterTheResult)).toBe("released");
   });
 
-  it("RT-06 a launch with no program to replace reads the transaction and the lock first, and starts nothing while an update is unfinished", () => {
+  it.skipIf(onWindows)("RT-06 a launch with no program to replace reads the transaction and the lock first, and starts nothing while an update is unfinished", () => {
     const program = "/apps/Gates-Local.AppImage";
     // An unfinished transaction (a go-back paused between B2a and B2b): no threads.sqlite, and none is made.
     const paused = dataDir();
@@ -114,7 +117,7 @@ describe("launch routing facts", () => {
     expect(existsSync(path.join(paused, "threads.sqlite"))).toBe(false);
     // update.lock held by a live owner, no transaction yet.
     const held = dataDir();
-    const child = spawn("sleep", ["30"], { stdio: "ignore" });
+    const child = sleeper();
     pids.push(child.pid!);
     expect(acquireFileLock(lockFile(held), { pid: child.pid! }).ok).toBe(true);
     expect(route(held)).toEqual({ started: [], said: [secondLaunch().text] });
@@ -126,7 +129,7 @@ describe("launch routing facts", () => {
     expect(route(failed)).toEqual({ started: [{ page: earlierFailure(), hold: true }], said: [] });
   });
 
-  it("RT-08 a launch with no program to replace starts past a cleanup transaction with update.lock free, and leaves it for its copy", () => {
+  it.skipIf(onWindows)("RT-08 a launch with no program to replace starts past a cleanup transaction with update.lock free, and leaves it for its copy", () => {
     const dir = dataDir();
     const record = { pid: 9, start: "s", uptime: 1 };
     const tx = approve({ id: "x", copy: { program: "/apps/Gates-Local.AppImage", dataDir: dir }, from: "1.4.0", to: "1.5.0", listDigest: "b".repeat(128), artifact: { platform: "linux", arch: "x64", kind: "appimage", file: "a.AppImage", size: 1, sha512: "a".repeat(128) }, uptime: 1, boot: "b", main: record, server: record });
@@ -134,7 +137,7 @@ describe("launch routing facts", () => {
     expect(route(dir)).toEqual({ started: [{}], said: [] });
     expect(existsSync(transactionFile(dir))).toBe(true);
     // A watcher holding update.lock reopens the app by itself: that is what the launch says.
-    const child = spawn("sleep", ["30"], { stdio: "ignore" });
+    const child = sleeper();
     pids.push(child.pid!);
     expect(acquireFileLock(lockFile(dir), { pid: child.pid! }).ok).toBe(true);
     expect(route(dir)).toEqual({ started: [], said: [secondLaunch().text] });

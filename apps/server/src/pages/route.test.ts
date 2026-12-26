@@ -125,7 +125,7 @@ describe("the page route on the computer's listener", () => {
 });
 
 describe("the page route on the phone's listener", () => {
-  it("takes a page with Serve's admission and the exact Origin, and frames it for that origin only", async () => {
+  it.skipIf(process.platform === "win32")("(the phone's Unix socket: not on Windows) takes a page with Serve's admission and the exact Origin, and frames it for that origin only", async () => {
     const base = path.join(os.homedir(), ".cache", "gates-local-tests");
     mkdirSync(base, { recursive: true });
     const dir = mkdtempSync(path.join(base, "pages-"));

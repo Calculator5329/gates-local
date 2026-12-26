@@ -32,6 +32,9 @@ function cacheTmp(): string {
   return dir;
 }
 
+// external: Windows never takes an ollama from PATH (src/runtime/mode.test.ts, S-07), so it has nothing to start.
+const NOT_RUN = process.platform === "win32" ? "missing" : "stopped";
+
 interface Launched {
   child: ChildProcess;
   stdout: string[];
@@ -181,7 +184,7 @@ describe("server CLI", () => {
     );
     const line = await until("the runtime line", () => s.stderr.find((l) => /runtime (ready|stopped|missing|error|starting|wrong-service) /.test(l)));
     expect(existsSync(ran)).toBe(false);
-    expect(line).toContain("runtime stopped (none)");
+    expect(line).toContain(`runtime ${NOT_RUN} (none)`);
     expect(s.stderr.some((l) => l.includes("runtime discover-only"))).toBe(true);
   });
 
@@ -235,7 +238,7 @@ describe("server CLI", () => {
       client.close();
       return status;
     };
-    expect((await statusWith({}, "search")).state).toBe("stopped");
+    expect((await statusWith({}, "search")).state).toBe(NOT_RUN);
     expect((await statusWith({ GATES_LOCAL_OLLAMA_BINARY: "none" }, "none")).state).toBe("missing");
   });
 
@@ -266,7 +269,7 @@ describe("server CLI", () => {
     // A short observation window checks that Retry schedules no later start.
     await new Promise(resolve => setTimeout(resolve, 300));
     expect(existsSync(record) ? readFileSync(record, "utf8") : "").toBe("");
-    expect(retried).toMatchObject({ state: "stopped", owner: "none" });
+    expect(retried).toMatchObject({ state: NOT_RUN, owner: "none" });
     client.close();
   }, 30_000);
 
@@ -362,7 +365,7 @@ describe("server CLI phone listener (GATES_LOCAL_WEB_LISTEN)", () => {
     expect(existsSync(path.join(tmp, "run")), "no socket directory made").toBe(false);
   });
 
-  it("refuses to start when the socket directory has group access: no ready line, directory untouched", async () => {
+  it.skipIf(process.platform === "win32")("refuses to start when the socket directory has group access: no ready line, directory untouched", async () => {
     const tmp = cacheTmp();
     const run = path.join(tmp, "run");
     mkdirSync(run);
@@ -387,7 +390,7 @@ describe("server CLI phone listener (GATES_LOCAL_WEB_LISTEN)", () => {
     expect(existsSync(path.join(run, "phone.sock"))).toBe(false);
   });
 
-  it("with every knob right it opens the owner-only phone socket beside the token listener", async () => {
+  it.skipIf(process.platform === "win32")("with every knob right it opens the owner-only phone socket beside the token listener", async () => {
     const tmp = cacheTmp();
     const socketPath = path.join(tmp, "run", "phone.sock");
     const s = launch(

@@ -109,7 +109,8 @@ describe("fake ollama", () => {
     const reply = post(fake, "/api/chat", { model: "gemma4:12b", messages: [{ role: "user", content: "early release" }] }).then(ndjson).catch(() => []);
     await vi.waitFor(() => expect(fake.state().turns).toHaveLength(1));
     await post(fake, "/__fake/release", { id: 1 });
-    await vi.waitFor(() => expect(fake.state().turns[0]?.outcome).toBe("done"), { timeout: 1000 });
+    // Each of the reply's words waits for a timer, and a Windows timer of 0 ms takes about 16.
+    await vi.waitFor(() => expect(fake.state().turns[0]?.outcome).toBe("done"), { timeout: 10_000 });
     expect((await reply).at(-1)).toMatchObject({ done: true });
   });
 

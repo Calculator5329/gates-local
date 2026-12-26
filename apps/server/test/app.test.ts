@@ -2174,7 +2174,8 @@ async function stoppedOllama() {
   const pushed: unknown[] = [];
   const app = createApp({ store, runtime, catalog, push: (channel, payload) => { if (channel === "runtime.changed") pushed.push(payload); } });
   cleanups.push(() => app.shutdown());
-  expect(await runtime.discover()).toMatchObject({ state: "stopped" });
+  // external: Windows never takes an ollama from PATH (src/runtime/mode.test.ts, S-07), so it has nothing to start.
+  expect(await runtime.discover()).toMatchObject({ state: process.platform === "win32" ? "missing" : "stopped" });
   const answering = async () => {
     const fake = await startFakeOllama({ port, tags: [{ name: MODEL, digest: "q", size: 1, modified_at: "2026-01-01T00:00:00Z" }] });
     cleanups.push(() => fake.close());

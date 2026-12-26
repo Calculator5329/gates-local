@@ -6,6 +6,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ackFile, readAck, waitForAck, writeAck } from "./ack.ts";
 
+// Only an AppImage's launch writes an ack (main.ts: the token of routeInstalled), and it flushes a folder.
+const onWindows = process.platform === "win32";
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 function dataDir(): string {
@@ -16,7 +18,7 @@ function dataDir(): string {
 }
 const record = { pid: 4242, start: "s", uptime: 1 };
 
-describe("ack", () => {
+describe.skipIf(onWindows)("ack (AppImage updates: Linux only)", () => {
   it("AK-01 only the ack carrying this token is ready", () => {
     const dir = dataDir();
     expect(readAck(dir, "T1")).toBe(false);

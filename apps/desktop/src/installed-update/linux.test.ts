@@ -7,6 +7,9 @@ import { afterEach, expect, it } from "vitest";
 import { identify, realFileOps, type FileOps, type Identity } from "@gates-local/update/installed/files";
 import { holds, keepPrevious, programPaths, putBack, recoverStage, removeKept, removeStaging, replace, stage } from "./linux.ts";
 
+// The replace of an AppImage: it flushes folders and sets POSIX modes, and Windows updates through its
+// installer. What reads a path without either runs everywhere.
+const onWindows = process.platform === "win32";
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
@@ -36,7 +39,7 @@ function holdsInChild(program: string, old: Identity, next: Identity): { readonl
   return { status: run.status, out: run.stdout };
 }
 
-it("a named pipe at the program path is never opened: holds says neither, without blocking", () => {
+it.skipIf(onWindows)("a named pipe at the program path is never opened: holds says neither, without blocking", () => {
   const c = copy();
   rmSync(c.program);
   execFileSync("mkfifo", [c.program]);
@@ -52,11 +55,11 @@ it("a folder at the program path is never opened: identify gives null and holds 
 });
 
 it("names the staged and kept files after the program file and the transaction id, in its own folder", () => {
-  const p = programPaths("/apps/Gates-Local.AppImage", "tx1");
-  expect(p).toEqual({ program: "/apps/Gates-Local.AppImage", dir: "/apps", name: "Gates-Local.AppImage", incoming: "/apps/.Gates-Local.AppImage.incoming-tx1", previous: "/apps/.Gates-Local.AppImage.previous-tx1", previousPart: "/apps/.Gates-Local.AppImage.previous-tx1.part" });
+  const dir = path.resolve("/apps"), program = path.join(dir, "Gates-Local.AppImage");
+  expect(programPaths(program, "tx1")).toEqual({ program, dir, name: "Gates-Local.AppImage", incoming: path.join(dir, ".Gates-Local.AppImage.incoming-tx1"), previous: path.join(dir, ".Gates-Local.AppImage.previous-tx1"), previousPart: path.join(dir, ".Gates-Local.AppImage.previous-tx1.part") });
 });
 
-it("S1 stages an executable copy, flushes it and the program folder; recovery redoes only a partial one", () => {
+it.skipIf(onWindows)("S1 stages an executable copy, flushes it and the program folder; recovery redoes only a partial one", () => {
   const c = copy(); const log: string[] = [];
   stage(c.p, c.artifact, calls(log, c.root));
   expect(holds(c.p.incoming, c.old, c.next)).toBe("new");
@@ -68,7 +71,7 @@ it("S1 stages an executable copy, flushes it and the program folder; recovery re
   expect(readFileSync(c.program, "utf8")).toBe("old program bytes");
 });
 
-it("S1 recovery flushes a staged file that already matches new again, and never copies it over", () => {
+it.skipIf(onWindows)("S1 recovery flushes a staged file that already matches new again, and never copies it over", () => {
   const c = copy(); const log: string[] = [];
   stage(c.p, c.artifact, realFileOps);
   const ino = statSync(c.p.incoming).ino;
@@ -81,14 +84,14 @@ it("S1 recovery flushes a staged file that already matches new again, and never 
   expect(statSync(c.p.incoming).mode & 0o777).toBe(0o755);
 });
 
-it("S2 keeps the previous file as a hard link, and flushes the folder", () => {
+it.skipIf(onWindows)("S2 keeps the previous file as a hard link, and flushes the folder", () => {
   const c = copy(); const log: string[] = [];
   keepPrevious(c.p, c.old, calls(log, c.root));
   expect(statSync(c.p.previous).ino).toBe(statSync(c.program).ino);
   expect(log).toEqual(["link .Gates-Local.AppImage.previous-tx1", "flush program folder"]);
 });
 
-it("S2 copies when the volume refuses hard links: .part, flush, match old, rename", () => {
+it.skipIf(onWindows)("S2 copies when the volume refuses hard links: .part, flush, match old, rename", () => {
   const c = copy(); const log: string[] = [];
   const noLinks: FileOps = { ...calls(log, c.root), link: () => { throw Object.assign(new Error("link refused"), { code: "EPERM" }); } };
   keepPrevious(c.p, c.old, noLinks);
@@ -98,7 +101,7 @@ it("S2 copies when the volume refuses hard links: .part, flush, match old, renam
   expect(log).toEqual(["flush .Gates-Local.AppImage.previous-tx1.part", "rename .Gates-Local.AppImage.previous-tx1.part .Gates-Local.AppImage.previous-tx1", "flush program folder"]);
 });
 
-it("S2 recovery: a kept file that matches old is done; a .part or a mismatch is deleted and S2 redone", () => {
+it.skipIf(onWindows)("S2 recovery: a kept file that matches old is done; a .part or a mismatch is deleted and S2 redone", () => {
   const c = copy();
   keepPrevious(c.p, c.old, realFileOps);
   const ino = statSync(c.p.previous).ino;
@@ -110,7 +113,7 @@ it("S2 recovery: a kept file that matches old is done; a .part or a mismatch is 
   expect(existsSync(c.p.previousPart)).toBe(false);
 });
 
-it("S3 replaces by rename and flushes the folder after it; B3 puts the previous file back", () => {
+it.skipIf(onWindows)("S3 replaces by rename and flushes the folder after it; B3 puts the previous file back", () => {
   const c = copy(); const log: string[] = [];
   stage(c.p, c.artifact, realFileOps); keepPrevious(c.p, c.old, realFileOps);
   replace(c.p, calls(log, c.root), () => log.push("after rename"));
@@ -131,7 +134,7 @@ it("identity: what is at a path is old, new or neither, and nothing there is nei
   expect(holds(c.program, c.old, c.next)).toBe("neither");
 });
 
-it("staging removal leaves the kept file; row C's removal takes the kept file too", () => {
+it.skipIf(onWindows)("staging removal leaves the kept file; row C's removal takes the kept file too", () => {
   const c = copy();
   stage(c.p, c.artifact, realFileOps); keepPrevious(c.p, c.old, realFileOps); writeFileSync(c.p.previousPart, "half");
   removeStaging(c.p, realFileOps);
