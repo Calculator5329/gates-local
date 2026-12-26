@@ -1,5 +1,33 @@
 # Decisions
 
+## 2026-12-25 · Downloads, the runtime and settings when something goes wrong
+
+**Decided (the coordinator's picks; the owner may change any of them):**
+
+- A model download the app closed on is named at the next start and never resumes by itself. A
+  lost network is tried again for about an hour; an Ollama that is gone is not.
+- An unfinished model download is kept for a week. The app's own Ollama starts with
+  `OLLAMA_NOPRUNE` only while its folder holds one touched in the last 7 days, because the same
+  switch also stops its other clean-ups.
+- The app notices Ollama ending and says so. Only Retry starts the app's own copy again. A system
+  Ollama is watched by opening its port every 3 seconds, and comes back by itself.
+- With no pick for a computer, first run offers the smallest listed model at the largest context it
+  runs at, and that context becomes the default. `qwen3.5:2b` is the second pick on a computer with
+  no GPU and 8 GB, which often reports 7.2 GiB, where the 4B does not run.
+- A measured saving on a loaded model shrinks with the distance to the context asked about. A
+  measured excess is kept whole.
+- A vision projector goes to a model only on a match of name or header. When unsure, none is given.
+- A setting this version cannot use falls back to its own default, and what the file held stays in
+  it until that setting is changed or reset. Unknown keys are kept; retired ones are dropped.
+- The desktop app keeps `logs/server.log`: about 1 MB and one older file. Text that an error quotes
+  is left out, so a chat's words stay out of it.
+- There is no Text size setting. The window's zoom keys do that, and Shortcuts lists them.
+- A picture model download goes only into the five folders of models the app uses. A workflow's
+  other folders show their files with no Download.
+- A usage file that is whole but cannot be used now is never moved or changed; usage counts in
+  memory until the next start. Only a damaged file is set aside.
+- The usage chart always has three grid lines.
+
 ## 2026-12-23 · A price between two dollar signs stays text
 
 **Decided:** a pair of single dollar signs in a reply is a price, drawn as typed, when it opens on an amount and holds a plain word ("$5 a month, or 50$"), or opens right after a digit on anything but a letter or a TeX mark ("5$/month and 10$/month"). A TeX mark (`\ ^ _ { }`) between them always makes it maths, and so does a sum with no words in it (`$2x + 3y = 7$`).

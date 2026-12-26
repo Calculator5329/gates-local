@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-25: models, downloads, the runtime and settings say what is true
+
+- Model downloads: a download that failed said so only on the page that started it, and one cut off by closing the app was forgotten. Now the row in Models gives the reason with Retry, also after a reload, and a download cut by a restart reads "Interrupted when Gates Local closed." Nothing resumes by itself ([decision](decisions.md)).
+- Model downloads: a dead download went on showing a speed and a time left. Now the speed goes after 3 seconds without data and the row says it is stalled after 15. A lost network is tried again for about an hour, and Cancel ends that. The drive is checked before the download starts (for the app's own Ollama; a system Ollama does not say where its folder is).
+- Ollama: when it died while the app was open, everything still said ready and only a restart of the app helped. Now the app notices, and Retry starts the app's own copy again. A system Ollama that comes back is picked up by itself, and is still never started or stopped by the app. An installed Ollama that is not running is no longer called "not installed", and a slow one is no longer called another program.
+- Ollama: its start-up clean-up deleted a model download left unfinished for over an hour. It is kept for a week now. The app's own 1.5 GB engine download carries on where it stopped instead of starting again.
+- First run: on a computer with nothing recommended (no GPU and little memory, or a GPU that cannot be read) the screen told people to type a command in a terminal. Now it offers the smallest listed model with one button. `qwen3.5:2b` is on the list for that; its size is from the registry and it has not been run here.
+- First run: a GPU that could not be read said "Checking memory" for ever, "Connecting…" had no way out, and the offered model could change under the pointer. Each is fixed, and a folder of model files is named as the other way to start.
+- Model list: with a folder of model files set, the first list after a start could hold the folder's files alone. A model pulled in a terminal needed a restart to appear. A list still being read was shown as one that failed. All three are fixed, and with Ollama down Models names that instead of checking for ever.
+- Fit: a loaded model file could say "Runs on the GPU" on a computer with none, and a 24 GB file on a 16 GB card could read "measured, fits" on Windows. One vision projector was given to every model in its folder. gemma3 and gpt-oss were judged far too large at big contexts, because the layers that keep only a short window were counted whole (from llama.cpp's source; not measured on a card).
+- Settings: one value this version does not know put every setting back to its default. Now it costs only itself, and what a newer version wrote is kept in the file.
+- Desktop: the server's output was thrown away, so a failed reply left nothing to look into. `logs/server.log` in the data folder keeps about 1 MB and one older file, without the words of a chat ([decision](decisions.md)). When the window's process dies, the server no longer dies on its next log line before it has cleaned up.
+- Settings: Shortcuts lists the desktop app's own keys, zoom among them. Under reduced motion no spinner turns.
+- Pictures: a full drive or a lost network during a picture model download said "the image setup ran into a problem". Now it says which, with the figures, and carries on from the part it kept. The file is checked against the hash its site publishes. A workflow can no longer send a download to a folder outside the model folders.
+- Pictures: the app's own image engine lost its list of ready setups at every restart. Retry on a failed picture could run another chat's model. "HyperRealistic" was taken for a few-step model.
+- Usage: a usage file that was locked, read-only or written by a newer version was moved aside, so the history looked gone. Now only a damaged file is moved. A failed first read has a Retry, and rows keep their order while the page is open.
+- Library: the second press of a double click could restart a cancelled download or cancel a clone. A copy of your own database says when it was taken. Questions are not offered where Run commands is off.
+- Tests: each fix has a test that was watched failing on the old code, except where the roadmap line says otherwise. All of it ran on fakes: no real GPU, Windows computer, full drive or large download.
+
 ## 2026-12-23: a reload keeps the whole chat, and four more faults a test bench found
 
 - Chat: reloading just as a reply began could hide the whole earlier conversation until the next reload. The page reads the list of running replies first and the chat a moment later. When the new question was saved between the two, the page took that one question for the whole chat and never read the rest. Now rows that arrive before the chat has been read never count as the chat, so it is always read.
