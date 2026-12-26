@@ -603,6 +603,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [ ] <!-- workspace:id=work:35f11948-721a-5afd-8730-2671bebfd1a9 --> Two overlapping first sends can leave a stray draft in the first created chat (`session/threads.ts`, `session/chat.ts`).
       *Accept:* hold both creates, change the draft between sends, then settle them in either order without a duplicate unsent copy.
 - [ ] <!-- workspace:id=work:de7b1aba-7295-5561-807d-d618b11f8554 --> Editing another queued row can overwrite changed words left by a confirmed queued edit; `beginQueuedDraft` retains only the older backup.
+      *In progress 2026-12-25:* The next edit keeps both unsent copies when the first editor has already closed. Switching directly between active editors still keeps the first backup.
       *Accept:* late-confirm an edited row, change its words, then edit a second row and recover both unsent copies.
 - [ ] <!-- workspace:id=work:11662a8b-85ac-5fcb-9c6a-80c177a213f1 --> A refused send after its chat is deleted can recreate an orphan draft and a notice pointing to that deleted chat in `session/chat.ts`.
       *Accept:* delete during a held send, refuse it, and offer a reachable recovery location without an orphan slot.

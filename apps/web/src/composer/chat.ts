@@ -234,7 +234,7 @@ function dropped(id: string, notice?: string): void {
 export function editQueued(id: string): void {
   const q = waitingReplies(getState()).find((x) => x.id === id);
   if (!q) return;
-  beginQueuedDraft(q.threadId, q.text, q.images ?? [], q.messageId, q.files);
+  beginQueuedDraft(q.threadId, q.text, q.images ?? [], q.messageId, q.files, getState().editingQueued === null);
   edited = { id, base: q.messageId, text: q.text };
   editsHere.add(id);
   setState({ editingQueued: id, notice: null, stopAsk: null });
