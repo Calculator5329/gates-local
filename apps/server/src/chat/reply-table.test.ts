@@ -774,6 +774,7 @@ describe("the queue file's rows are made from the record", () => {
   it.each<readonly [string, Partial<SavedEntry>, Stage]>([
     ["waiting", {}, "queued"],
     ["on hold", { held: true }, "held"],
+    ["on hold after a stop", { held: true, heldBecause: "stopped" }, "held"],
     ["on hold, refused", { held: true, why }, "held"],
     ["on hold behind a reply that failed twice", { held: true, retry: "failed" }, "held"],
     ["waiting while the reply before it runs once more", { held: true, retry: "running" }, "queued"],
@@ -785,6 +786,14 @@ describe("the queue file's rows are made from the record", () => {
     expect(rec.stage).toBe(stage);
     expect(toQueued(rec)).toEqual({ ...row, ...flags });
   });
+  it("a second restart keeps the first restart's hold and leaves an older hold unexplained", () => {
+    const restart = EVENTS["the app restarts"];
+    const first = move(fromQueued(row), restart).next!;
+    const again = fromQueued(toQueued(first)!);
+    expect(move(again, restart).next).toMatchObject({ stage: "held", why: { why: "restart" } });
+    expect(move(fromQueued({ ...row, held: true }), restart).next).toMatchObject({ stage: "held", why: { why: "unknown" } });
+  });
+
   it("a row with flags that disagree is still one stage: Send now wins over a hold", () => {
     expect(fromQueued({ ...row, now: true, held: true, retry: "failed" })).toMatchObject({ stage: "next" });
     expect(toQueued(fromQueued({ ...row, now: true, held: true, retry: "failed" }))).toEqual({ ...row, now: true });

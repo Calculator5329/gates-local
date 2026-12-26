@@ -585,6 +585,7 @@ export type WaitFor = typeof WaitFor.Type;
 
 /** Why a message is on hold. */
 export const HeldWhy = S.Union([
+  S.Struct({ why: S.Literal("unknown") }),
   S.Struct({ why: S.Literal("stopped") }),
   S.Struct({ why: S.Literal("failed") }),
   S.Struct({ why: S.Literal("restart") }),

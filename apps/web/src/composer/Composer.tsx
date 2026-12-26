@@ -543,6 +543,7 @@ export function queueWords(q: WaitingReply, editing: boolean, first: string | un
       case "refused": return HELD_FOR[at.held.code] ?? "On hold";
       case "stopped": return HELD_STOPPED;
       case "restart": return HELD_RESTART;
+      case "unknown": return "On hold";
     }
   }
   // why: Send now waits only for its own chat: the server's record says it goes next

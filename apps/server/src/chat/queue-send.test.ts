@@ -169,7 +169,7 @@ it("a message refused for memory keeps what runs instead, and goes with the cont
 it("a message moved from a page's own older queue waits on hold, even with its chat free", async () => {
   const r = rig();
   r.open();
-  expect(await r.h["reply.send"]({ ...r.entry("q1", "second"), held: true }, { clientId: 1 })).toMatchObject({ answer: "done", reply: { stage: "held", held: { why: "stopped" } } });
+  expect(await r.h["reply.send"]({ ...r.entry("q1", "second"), held: true }, { clientId: 1 })).toMatchObject({ answer: "done", reply: { stage: "held", held: { why: "unknown" } } });
   await settle();
   expect(r.starts()).toEqual([]);
   await r.h["reply.now"]({ id: "q1" }, { clientId: 1 });

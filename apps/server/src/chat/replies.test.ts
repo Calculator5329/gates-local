@@ -229,8 +229,8 @@ describe("the server's record of every message", () => {
     q.take("b", "turn-b", 1);
     const again = store(file).q;
     expect(again.list()).toEqual([
-      { ...entry("a", "t1", { images: ["data:image/png;base64,AAAA"] }), held: true },
-      { ...entry("b"), held: true },
+      { ...entry("a", "t1", { images: ["data:image/png;base64,AAAA"] }), held: true, heldBecause: "restart" },
+      { ...entry("b"), held: true, heldBecause: "restart" },
     ]);
     expect(again.pick(idle)).toBeUndefined();
     // an entry that does not read is left out, not the whole queue
@@ -259,7 +259,7 @@ describe("the server's record of every message", () => {
     // the app closed after a's question was saved and before its row left the file
     const inChat = (messageId: string): Message | undefined => (messageId === "m-a" ? question("m-a") : messageId === "m-c" ? question("m-c", "another chat") : undefined);
     const { q: again, heard } = store(file, { saved: inChat });
-    expect(again.list(), "the one that was asked is not listed; a saved message of another chat with the same id does not count").toEqual([{ ...entry("b"), held: true }, { ...entry("c", "t2"), held: true }]);
+    expect(again.list(), "the one that was asked is not listed; a saved message of another chat with the same id does not count").toEqual([{ ...entry("b"), held: true, heldBecause: "restart" }, { ...entry("c", "t2"), held: true, heldBecause: "restart" }]);
     expect(again.remove({ id: "a" })).toEqual({ answer: "gone", why: "sent", question: question("m-a") });
     expect(waits(again, entry("a")), "a window that still has it is told it was sent, and not given it back").toBe("sent");
     expect(again.list().map((e) => e.id)).toEqual(["b", "c"]);

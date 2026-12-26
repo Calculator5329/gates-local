@@ -16,6 +16,7 @@ export const SavedEntry = S.Struct({
   draw: S.optional(ImageChoice),
   drawCount: S.optional(ImageCount),
   held: S.optional(S.Literal(true)),
+  heldBecause: S.optional(S.Literals(["stopped", "restart"])),
   retry: S.optional(S.Literals(["running", "failed"])),
   now: S.optional(S.Literal(true)),
   stopOthers: S.optional(S.Literal(true)),

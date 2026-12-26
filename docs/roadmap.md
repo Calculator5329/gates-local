@@ -199,6 +199,7 @@ never shows a whisper stop, start or restart.
 - [ ] One damaged saved picture card stops the Pictures index, so every earlier picture not yet indexed stays off the Pictures screen (`pictures/table.ts`, `unindexed()` reads the card with no check that it is whole).
       *Accept:* a store with one damaged card indexes the rest.
 - [ ] <!-- workspace:id=work:9e49540b-3358-529b-ab6d-0b3d97835ff8 --> An old saved queue row with held:true says "you stopped the reply before it" even when the person did not.
+      *In progress 2026-12-25:* Saved holds distinguish a restart from Stop. Older disk and browser queues have a neutral label. Restart, queue import and wording tests await the machine.
       *Accept:* a held row loaded from before the reason was saved shows a neutral "On hold".
 - [ ] <!-- workspace:id=work:2e6c3483-97e8-54c3-bb93-29c9d927e3e9 --> The refused attachment chip scrolls into view on every revisit of the thread, not only when it is added.
       *Accept:* reopening a thread with a refused chip leaves the strip where it was.
