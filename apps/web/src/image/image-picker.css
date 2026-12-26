@@ -29,6 +29,7 @@
 /* a Defaults row: the style's name alone, no mark, so the name takes the first column (picker.css puts it in the second) */
 .image-picker .pk-r.style .pk-select{grid-template-columns:minmax(0,1fr) auto}
 .image-picker .pk-r.style .pk-select>.pk-name{grid-column:1}
+.image-picker .pk-r.style .pk-select>.pk-v{grid-column:2}
 /* a row ComfyUI cannot run yet: greyed, its reason or its download under the name, the action at the right */
 .image-picker .pk-r.off{height:auto;min-height:52px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .image-picker .pk-r.off .pk-select{grid-column:1;grid-row:1;height:30px;cursor:default}

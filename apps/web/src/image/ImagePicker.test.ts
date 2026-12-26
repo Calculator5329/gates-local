@@ -70,7 +70,7 @@ const ready: ImagePreset = { id: "moss-image", name: "MOSS-Image", family: "moss
 const running: ImageDownload = { preset: "flux2-klein-4b", name: "qwen_3_4b.safetensors", file: 2, files: 3, state: "downloading", completedBytes: 5, totalBytes: 10, setupCompletedBytes: 30, setupTotalBytes: 120, bytesPerSecond: 9 };
 
 function picker(over: Record<string, unknown> = {}) {
-  probe.state = { pop: { id: "images" }, imagePresets: { presets: [ready], others, readAt: 1 }, imageStatus: { state: "ready" }, imageDownload: undefined, gpu: undefined, unavailable: {}, ...over };
+  probe.state = { pop: { id: "images" }, imagePresets: { presets: [ready], others, readAt: 1, unloadsChat: true }, imageStatus: { state: "ready" }, imageDownload: undefined, gpu: undefined, unavailable: {}, ...over };
 }
 beforeEach(() => { probe.calls = []; probe.args = []; probe.slots = {}; probe.sets = []; probe.chosen = undefined; probe.ruler = undefined; probe.answer = null; });
 
@@ -117,7 +117,7 @@ it("WIN-SETUP-01: before any download the disk row says where the files go, what
 
 it("with no free figure for the folder, what is left to fetch ends the disk row with no stray dot, and the card's size shares the one footer row", () => {
   const klein = { ...others[0]!, needs: { files: KLEIN_FILES, download: true, bytes: 8 * GIB, leftBytes: 8 * GIB } };
-  picker({ imagePresets: { presets: [], others: [klein], readAt: 1, disk: { picked: false } }, gpu: { vendor: "nvidia", totalBytes: 16 * GIB, freeBytes: 2 * GIB } });
+  picker({ imagePresets: { presets: [], others: [klein], readAt: 1, unloadsChat: true, disk: { picked: false } }, gpu: { vendor: "nvidia", totalBytes: 16 * GIB, freeBytes: 2 * GIB } });
   expect(text(disk().node)).toBe(`No folder yet${gb(8 * GIB)} to fetch`);
   const footer = tree().find((n) => n.type === "footer")!;
   expect(nodes(footer.props["children"]).some((n) => n.props["data-testid"] === "image.picker.disk")).toBe(true);
@@ -252,6 +252,25 @@ it("a picked row keeps the size picked now when it has it, else runs at its firs
   (row("c").all.find((n) => n.props["className"] === "pk-select")!.props["onClick"] as () => void)();
   await Promise.resolve();
   expect(probe.args.filter(([n]) => n === "pickImage").map(([, a]) => a[0])).toEqual([{ preset: "b", width: 512, height: 512 }, { preset: "c", width: 1024, height: 1024 }]);
+});
+
+it("marks a model as too big only when even its smallest size exceeds the card", () => {
+  const smaller = { ...ready, id: "small", sizes: [...sizes, { width: 512, height: 512, bytes: 4 * GIB }] };
+  picker({ imagePresets: { presets: [ready, smaller], unloadsChat: true }, gpu: { vendor: "nvidia", totalBytes: 4 * GIB } });
+  expect(text(row(ready.id).node)).toBe("MOSS-ImageToo big");
+  expect(labels(row(ready.id).all)).toContain("MOSS-Image, too big at every size");
+  expect(text(row(smaller.id).node)).not.toContain("Too big");
+});
+
+it("a remote engine and a processor setup do not use this computer's card", () => {
+  for (const mode of [{}, { slow: "Runs on the processor." }]) {
+    picker({ imagePresets: { presets: [ready], ...mode }, gpu: { vendor: "nvidia", totalBytes: 4 * GIB } });
+    expect(text(row(ready.id).node)).not.toContain("Too big");
+    expect(tree().some(n => n.props["className"] === "pk-cost no")).toBe(false);
+    const footer = tree().find(n => n.props["data-testid"] === "image.picker.card")!;
+    expect(text(footer)).not.toContain("4 GB");
+    expect(labels(tree())).toContain(`${gb(10 * GIB)} estimated; ${"slow" in mode ? "runs in system memory" : "no GPU reading"}`);
+  }
 });
 
 it("a size past the card's memory shows the ruler's overflow past the edge, in red, and says by how much", async () => {

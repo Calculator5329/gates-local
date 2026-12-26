@@ -19,9 +19,9 @@ test.afterEach(async () => { await comfy.close(); });
 const THREE_GB_FREE = 16_303 - 4182 - 3072;
 const DEFAULTS = ["General", "People", "Characters", "Pixel art", "Game sprites", "Backgrounds", "Icons", "Text and logos", "Painterly and concept art"];
 
-async function openPicker(page: Page, open: () => Promise<void>, otherMib = 0) {
+async function openPicker(page: Page, open: () => Promise<void>, otherMib = 0, totalMib?: number) {
   await stack.reset("models", 0, undefined, "system", undefined, comfy.url);
-  await stack.gpu(otherMib);
+  await stack.gpu(otherMib, totalMib);
   await open(); await waitReady(page);
   const server = new URL(page.url()).searchParams.get("server");
   if (!server) throw new Error("No test server URL");
@@ -135,6 +135,17 @@ test("(b) a Defaults row is the style's name alone, its setup in the size pane o
   await page.locator("#modelBtn").click();
   await expect(picker.getByTestId("image.picker.other")).toHaveAttribute("aria-pressed", "true");
   await expect(other.locator('.pk-r[data-preset="moss-image"]')).toHaveAttribute("aria-selected", "true");
+});
+
+test("the picker flags a model too big at every size before a hover", async ({ page, open }, info) => {
+  comfy.withApp();
+  const picker = await openPicker(page, open, 0, 4400);
+  await picker.getByTestId("image.picker.other").click();
+  const row = picker.locator('[data-preset="z-image-int8"]');
+  await expect(row).toContainText("Too big");
+  await expect(row.getByRole("button")).toHaveAccessibleName(/too big at every size/);
+  await expect(row.getByRole("button")).toBeEnabled();
+  await picker.screenshot({ path: info.outputPath("too-big.png"), animations: "disabled" });
 });
 
 // Guards the owner's report (c): every size said the same number and a bar was green that did not fit.

@@ -2,7 +2,7 @@ import "../picker/picker.css";
 import "./image-picker.css";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import type { ImageChoice, ImageDownload, ImagePreset } from "@gates-local/contracts";
-import { cardGb, gb, noGpu, timeLeft } from "../lib/words/format.ts";
+import { cardGb, gb, timeLeft } from "../lib/words/format.ts";
 import { Icon } from "../lib/ui/icons.tsx";
 import { chosenImage, imageCard, sizeLabel } from "./image-choice.ts";
 import { ImageMark } from "./ImageMark.tsx";
@@ -101,7 +101,7 @@ export function ImagePicker() {
   const pushed = useStore((s) => s.imageDownload);
   const view = useStore(chosenImage), chosen = view?.listed === true ? view : undefined;
   const gpu = useStore((s) => s.gpu);
-  const phone = useMedia(PHONE), cpu = noGpu(gpu);
+  const phone = useMedia(PHONE);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [step, setStep] = useState<"models" | "sizes">("models");
@@ -118,6 +118,9 @@ export function ImagePicker() {
   const ref = useRef<HTMLDivElement>(null);
   const known = presets === undefined || presets === NA ? undefined : presets;
   const note = known?.noGpu ?? known?.slow;
+  const cpu = known?.slow !== undefined;
+  // why: the server gives neither local GPU flag for a remote engine or an unreadable card
+  const card = known?.unloadsChat || known?.noGpu !== undefined ? imageCard(gpu) : undefined;
   const listed: Row[] = known === undefined ? [] : [...known.presets.map((p) => ({ ...p, ready: true })), ...(known.others ?? []).map((p) => ({ ...p, ready: false }))];
   const defaults = defaultsOf(listed);
   const isDefault = new Set(defaults.map((d) => d.row.id));
@@ -229,8 +232,13 @@ export function ImagePicker() {
   const check = (p: Row) => p.ready && p.id === chosen?.preset.id ? <Icon id="check" cls="s12" /> : null;
 
   function readyRow(p: Row, style?: string) {
+    const tooBig = card !== undefined && !cpu && p.sizes.length > 0 && p.sizes.every(z => z.bytes > card);
+    const label = style ?? p.name;
     return <div key={p.id} className={`pk-r${style === undefined ? "" : " style"}${p.id === chosen?.preset.id ? " sel" : ""}${p.id === active?.id ? " hl" : ""}`} role="option" data-testid="image.picker.option" aria-selected={p.id === chosen?.preset.id} data-preset={p.id} onMouseMove={() => setHighlight(p.id)}>
-      <button type="button" className="pk-select" data-testid="image.picker.select" tabIndex={p.id === (chosen?.preset.id ?? firstReady) ? 0 : -1} aria-label={style ?? p.name} onClick={() => choose(p)}>{rowLabel(p, style)}</button>
+      <button type="button" className="pk-select" data-testid="image.picker.select" tabIndex={p.id === (chosen?.preset.id ?? firstReady) ? 0 : -1} aria-label={tooBig ? `${label}, too big at every size` : label} onClick={() => choose(p)}>
+        {rowLabel(p, style)}
+        {tooBig ? <span className="pk-v no">Too big</span> : null}
+      </button>
     </div>;
   }
 
@@ -288,7 +296,6 @@ export function ImagePicker() {
   }
 
   if (pop === null) return null;
-  const card = imageCard(gpu);
   const disk = diskRow();
   const close = <button className="pk-close" data-testid="image.picker.close" aria-label="Close" onClick={() => closePop(true)}><Icon id="x" /></button>;
   if (listed.length === 0) {

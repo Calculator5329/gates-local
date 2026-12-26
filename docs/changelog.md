@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: picture models that are too large for the card
+
+- It took hovering over every size to learn that a picture model could not fit. Its row now says “Too big” when every offered size exceeds the card, including in the button’s accessible name. It remains selectable.
+- A remote ComfyUI could show a fit estimate based on this computer’s GPU. The picker now uses that GPU only when the server reports local card capacity. Processor setups use the server’s processor status.
+
 ## 2026-12-25: retrying an update to an installed model
 
 - When a model update failed, reopening Models hid the error because the old copy was still installed. The failure and Retry now stay with that copy even after an app restart. Replacing the model clears the notice. Retrying shows progress and Cancel in the original row, and cancelling leaves the old copy installed.
