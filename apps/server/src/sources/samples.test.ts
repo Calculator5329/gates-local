@@ -22,10 +22,10 @@ describe("the sample catalog", () => {
     const notices = readFileSync(new URL("../../../../THIRD_PARTY_NOTICES.md", import.meta.url), "utf8");
     const readme = readFileSync(new URL("../../../../README.md", import.meta.url), "utf8");
     const [, owner, repo, commit] = PINNED.exec(sample.url)!;
-    expect(notices).toContain(sample.label);
-    expect(notices).toContain(sample.license.split(" · ")[0]);
-    expect(notices).toContain(holder(sample.license));
-    expect(notices).toContain(`${owner}/${repo}/blob/${commit}`);
+    // Three samples are MIT, so each is read from its own entry, never the whole file.
+    const entry = notices.split(/\n(?=- |\n)/).find(part => part.startsWith(`- **${sample.label}`) && part.includes(`${owner}/${repo}/blob/${commit}`)) ?? "";
+    expect(entry).toMatch(new RegExp(`^- \\*\\*[^*]+:\\*\\* \\[?${sample.license.split(" · ")[0]}[,\\]]`));
+    expect(entry).toContain(holder(sample.license));
     expect(readme).toContain(`${sample.label} (`);
     expect(readme).toContain(`github.com/${owner}/${repo}`);
   });

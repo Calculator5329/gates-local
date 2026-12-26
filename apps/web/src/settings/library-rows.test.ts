@@ -1,6 +1,6 @@
 import type { SampleDatabase, Source, SourceImport } from "@gates-local/contracts";
 import { describe, expect, it } from "vitest";
-import { askWhy, databaseRows } from "./library-rows.ts";
+import { askWhy, copiedOn, databaseRows } from "./library-rows.ts";
 
 const sample = (id: string): SampleDatabase => ({ id, label: id, description: `${id} data`, sizeBytes: 1000, url: `https://example.test/${id}.db`, license: "MIT", licenseUrl: "https://example.test/LICENSE", tables: [{ name: "t", rows: 1 }], questions: ["q1", "q2", "q3", "q4"] });
 const SAMPLES = [sample("chinook"), sample("northwind"), sample("worldcup")];
@@ -49,12 +49,20 @@ describe("the Databases rows", () => {
 });
 
 describe("why a question cannot be asked", () => {
-  const ready = { downloaded: true, chat: true, tools: true, tool: true };
+  const ready = { state: "ready", chat: true, tools: true, tool: true } as const;
   it("names the first thing missing, or nothing when it can be asked", () => {
     expect(askWhy(ready)).toBeNull();
-    expect(askWhy({ ...ready, downloaded: false, chat: false })).toBe("Download it to ask these.");
+    expect(askWhy({ ...ready, state: undefined, chat: false })).toBe("Download it to ask these.");
+    expect(askWhy({ ...ready, state: "error" })).toBe("Refresh it to ask these.");
+    expect(askWhy({ ...ready, state: "refreshing" })).toBe("Wait for the refresh to ask these.");
     expect(askWhy({ ...ready, chat: false, tools: false })).toBe("Needs a model that can chat.");
     expect(askWhy({ ...ready, tools: false, tool: false })).toBe("Needs tools turned on, in Tools.");
-    expect(askWhy({ ...ready, tool: false })).toBe("Needs the database tool, in Tools.");
+    expect(askWhy({ ...ready, tool: false })).toBe("Needs Run commands, in Tools.");
   });
+});
+
+it("a copy from another year says which year", () => {
+  const at = new Date(2026, 10, 3, 12).getTime();
+  expect(copiedOn(at, new Date(2026, 11, 30).getTime())).not.toContain("2026");
+  expect(copiedOn(at, new Date(2027, 0, 2).getTime())).toContain("2026");
 });

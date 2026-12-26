@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { colourSlots, compact, duration, rangeStart, readPrefs, speedText, usageView, writePrefs, type UsageRead } from "./usage-data.ts";
+import { barHeights, colourSlots, compact, duration, gridOf, rangeStart, readPrefs, speedText, usageView, writePrefs, type UsageRead } from "./usage-data.ts";
 
 const HOUR = 3_600_000;
 const zone = process.env["TZ"];
@@ -128,6 +128,19 @@ describe("models", () => {
     expect(colours(before)).toEqual({ "a:1": 0, "b:1": 1, "c:1": 2 });
   });
 
+  it("rows keep the order they opened in while figures change, and a model used since comes last", () => {
+    process.env["TZ"] = "UTC";
+    const models = ["a:1", "b:1", "c:1"];
+    const later = { models, rows: [row(hour, "a:1", 9, 1), row(hour, "b:1", 900, 1), row(hour, "c:1", 5000, 1)] };
+    const names = (held?: string[]) => usageView(later, "7d", now, held).lines.map((l) => l.model);
+    expect(names()).toEqual(["c:1", "b:1", "a:1"]);
+    expect(names(["a:1", "b:1"])).toEqual(["a:1", "b:1", "c:1"]);
+    // With six on show, a seventh joins Other: no row on show gives way to it.
+    const six = ["a:1", "b:1", "c:1", "d:1", "e:1", "f:1"];
+    const seventh = { models: [...six, "g:1"], rows: [...six.map((m) => row(hour, m, 1, 1)), row(hour, "g:1", 9000, 1)] };
+    expect(usageView(seventh, "7d", now, six).lines.map((l) => l.model)).toEqual([...six, null]);
+  });
+
   it("two drawn models never share a colour, even when first use wraps the palette", () => {
     const order = Array.from({ length: 12 }, (_, i) => `m${i}:1`);
     const slots = colourSlots(order, ["m0:1", "m8:1", "m3:1"]);
@@ -219,6 +232,16 @@ describe("speed", () => {
     expect(speedText(b)).toBe("–");
   });
 
+  it("an hour that wrote no tokens has no speed, so no range starts at 0", () => {
+    process.env["TZ"] = "UTC";
+    const view = usageView({ models: ["a:1", "b:1"], rows: [
+      row(day(7, 9), "a:1", 10, 600, 1, { decodeTokens: 600, decodeMs: 10_000 }),
+      row(day(7, 10), "a:1", 10, 0, 1, { decodeTokens: 0, decodeMs: 40 }),
+      row(day(7, 10), "b:1", 10, 0, 1, { decodeTokens: 0, decodeMs: 40 }),
+    ] }, "7d", now);
+    expect(view.lines.map(speedText)).toEqual(["60", "–"]);
+  });
+
   it("Other has no speed", () => {
     process.env["TZ"] = "UTC";
     const models = ["a:1", "b:1", "c:1", "d:1", "e:1", "f:1", "g:1"];
@@ -227,6 +250,28 @@ describe("speed", () => {
     expect(other.model).toBeNull();
     expect([other.speedTotal, other.speedLow, other.speedHigh]).toEqual([null, null, null]);
     expect(speedText(other)).toBe("–");
+  });
+});
+
+describe("the plot", () => {
+  it("a day's parts and the gaps between them never pass the plot, and each part shows", () => {
+    const parts = barHeights([1_000_000, 0, 1, 1, 1, 1, 1, 1], 1_000_000, 140, 2);
+    const drawn = parts.filter((h) => h > 0);
+    expect(drawn).toHaveLength(7);
+    expect(drawn.reduce((a, h) => a + h, 0) + 2 * (drawn.length - 1)).toBeLessThanOrEqual(140);
+    expect(Math.min(...drawn)).toBeGreaterThanOrEqual(2);
+    expect(barHeights([50, 50], 200, 140, 2), "with room, a part is its share, its gap taken from it").toEqual([35, 33]);
+  });
+
+  it("draws three grid lines at round whole figures whatever was used, so a read moves none of them", () => {
+    for (const max of [1, 7, 10, 999, 1840, 40_200, 100_001, 12_300_000]) {
+      const { top, step } = gridOf(max);
+      expect(top, String(max)).toBe(step * 3);
+      expect(Number.isInteger(step), String(max)).toBe(true);
+      expect(top, String(max)).toBeGreaterThanOrEqual(max);
+      expect(max < 10 || top <= max * 1.5, String(max)).toBe(true);
+    }
+    expect(gridOf(0)).toEqual({ top: 0, step: 0 });
   });
 });
 

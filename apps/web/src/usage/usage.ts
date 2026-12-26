@@ -36,6 +36,7 @@ export function createUsage({ read, beforeOpen, asked, enter, exit }: UsageEffec
       again = true;
       return reading;
     }
+    if (data.failed) publish({ read: null, failed: false });
     reading = read()
       .then(
         (next) => publish({ read: next, failed: false }),
@@ -95,6 +96,7 @@ export function createUsage({ read, beforeOpen, asked, enter, exit }: UsageEffec
         listeners.add(listener);
         return () => { listeners.delete(listener); };
       },
+      retry: refresh,
     },
   };
 }

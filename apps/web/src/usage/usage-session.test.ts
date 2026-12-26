@@ -102,6 +102,24 @@ describe("the Usage pop-up opens complete", () => {
   });
 });
 
+describe("a first read that fails", () => {
+  it("says so, and Retry goes back to placeholders and then the figures", async () => {
+    let fail = true;
+    const read = vi.fn(async () => {
+      if (fail) throw new Error("down");
+      return row(4);
+    });
+    const u = usage.createUsage({ read, ...quiet });
+    await u.openUsage();
+    expect(u.usageData.get()).toEqual({ read: null, failed: true });
+    fail = false;
+    const again = u.usageData.retry();
+    expect(u.usageData.get()).toEqual({ read: null, failed: false });
+    await again;
+    expect(u.usageData.get()).toEqual({ read: row(4), failed: false });
+  });
+});
+
 describe("the footer icon toggles it", () => {
   it("opens, then closes", async () => {
     const { read, answer } = held();

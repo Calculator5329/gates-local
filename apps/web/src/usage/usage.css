@@ -37,7 +37,7 @@
 .us-col.on::before{content:"";position:absolute;inset:0 -1px;background:var(--hover)}
 .us-col i{position:relative;display:block;flex:none}
 .us-col i:last-child{border-radius:3px 3px 0 0}
-.us-fail{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--muted-foreground)}
+.us-fail{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;gap:12px;font-size:13px;color:var(--muted-foreground)}
 .us-read{position:absolute;top:0;z-index:2;display:flex;flex-direction:column;min-width:0;padding:6px 10px;background:var(--popover);border:1px solid var(--popover-border);border-radius:var(--r-sm);box-shadow:var(--popover-shadow);font-size:12px;line-height:18px;white-space:nowrap;pointer-events:none}
 .us-read b{font-weight:600;margin-bottom:2px}
 .us-none{color:var(--muted-foreground)}
@@ -56,6 +56,8 @@
 .us-rows th[scope="row"],.us-rows thead th:first-child{text-align:left;padding-left:0}
 .us-rows tbody tr{border-top:1px solid var(--border)}
 .us-name{display:flex;align-items:center;gap:8px;min-width:0}
+.us-rows .us-ph{max-width:100%}
+.us-rows th .us-ph{width:10em}
 .us-key{flex:none;width:12px;height:3px;border-radius:1px}
 .us-label{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:500}
 /* Speed: a muted bar from the slowest timed hour to the fastest, a dot at the range's figure, one scale for every row. */

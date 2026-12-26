@@ -19,28 +19,46 @@ const isDatabase = (row: Locator, label: string) => expect(row.getByRole("button
 // Guards the owner's rule that nothing moves, on the Library he raised: a sample downloads in place.
 test("a sample downloads in its own row: same place and height throughout, one row at the end", async ({ page, open }) => {
   await open(); await library(page);
-  const row = slot(page, "chinook"); const button = fill(row);
+  const row = slot(page, "worldcup"); const button = fill(row);
   const add = page.getByTestId("settings.library.add-sqlite");
   await expect(button).toHaveText("Download"); await expect(row).toContainText("Sample ·"); await expect(row.locator(".import-rest")).toContainText("8 KB");
   const before = await size(row); const addBefore = await size(add); const buttonBefore = await size(button);
   await button.click(); await expect(button).toHaveText(/^\d+%$/);
   await expect(button).toHaveAttribute("data-tip", "Cancel download");
-  for (let n = 0; n < 4; n++) { expect(await size(row)).toEqual(before); expect(await size(button)).toEqual(buttonBefore); }
-  // Part filled: the fake sends 512 bytes every 200 ms and each step is pushed to the window.
-  await expect(button).toHaveText(/^[3-7]\d%$/); expect(await size(button)).toEqual(buttonBefore);
+  // Part filled: the fake stops this one at half until it is cancelled, so the size is read in that state on any machine.
+  await expect(button).toHaveText("50%");
+  expect(await size(row)).toEqual(before); expect(await size(button)).toEqual(buttonBefore);
   // Pressing the filling button cancels; the grey line says so and the button offers Retry.
   await button.click(); await expect(button).toHaveText("Retry"); await expect(row.locator(".import-status")).toContainText("Cancelled.");
   expect(await size(row)).toEqual(before);
+  // The rest runs through; every frame is measured, the short one with the check included.
+  await row.evaluate((el: HTMLElement) => {
+    const w = window as unknown as { rowFrames: { state: string; box: number[] }[] };
+    w.rowFrames = [];
+    const frame = () => {
+      const slotButton = el.querySelector(".fill-btn"); const box = el.getBoundingClientRect();
+      w.rowFrames.push({ state: slotButton === null ? "database" : slotButton.classList.contains("done") ? "check" : "filling", box: [box.x, box.y, box.width, box.height] });
+      if (slotButton !== null) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
   await button.click(); await expect(button).toHaveText(/^\d+%$/);
-  await isDatabase(row, "Chinook");
+  await isDatabase(row, "World Cup");
   expect(await size(row)).toEqual(before);
+  const frames = await page.evaluate(() => (window as unknown as { rowFrames: { state: string; box: number[] }[] }).rowFrames);
+  expect([...new Set(frames.map(f => f.state))]).toEqual(["filling", "check", "database"]);
+  expect([...new Set(frames.map(f => f.box.join()))], "the row's box in every frame").toHaveLength(1);
   await expect(row).toContainText("1 table");
   // One row for the database: no second row, no "Ready in Library", no "Added"; the Add row has not moved.
-  await expect(page.locator(".db-row", { hasText: "Chinook" })).toHaveCount(1);
+  await expect(page.locator(".db-row", { hasText: "World Cup" })).toHaveCount(1);
   await expect(page.getByText("Ready in Library")).toHaveCount(0); await expect(page.getByText("Added", { exact: true })).toHaveCount(0);
   expect(await size(add)).toEqual(addBefore);
   // Removing it turns the slot back into the sample, in place.
-  await row.getByRole("button", { name: "Remove Chinook" }).click(); await expect(button).toHaveText("Download");
+  await row.getByRole("button", { name: "Remove World Cup" }).click();
+  // The first press asks, in the same place.
+  const sure = row.getByRole("button", { name: "Remove World Cup from Library" });
+  await expect(sure).toBeFocused(); expect(await size(row)).toEqual(before);
+  await sure.click(); await expect(button).toHaveText("Download");
   expect(await size(row)).toEqual(before);
 });
 

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -32,8 +32,9 @@ const totals = (u: ReturnType<typeof createUsage>) =>
 /**
  * Starts the server's usage `failures` times with the stored replies unreadable, a live reply
  * in each (recorded, and saved in the thread store too), then once with them readable.
+ * `clockMoves` is how far the computer's clock is set between two starts.
  */
-function starts(failures: number) {
+function starts(failures: number, clockMoves = 0) {
   const file = join(dir, "usage.sqlite");
   let t = T0;
   const stored: StoredReply[] = [{ model: "m:1", at: T0 - 5 * HOUR, promptTokens: 100, completionTokens: 1 }];
@@ -51,7 +52,7 @@ function starts(failures: number) {
     stored.push({ model: "m:1", at: t, promptTokens: 50, completionTokens: 1 });
     u.close();
     left--;
-    t += HOUR;
+    t += HOUR + clockMoves;
   }
   const u = start();
   const out = { totals: totals(u), lines };
@@ -143,8 +144,7 @@ describe("openUsageStore", () => {
     expect(s.read(0).rows).toEqual([]);
   });
 
-  // The thread store also keeps every reply recorded live, so a fill that ran late would count
-  // those twice: the fill takes only replies from before the file was first opened.
+  // The thread store also keeps every reply recorded live, so a fill that ran late could count those twice.
   describe("a fill that fails runs again later and counts each reply once", () => {
     it("failed once (the review's probe)", () => {
       const { totals: got, lines } = starts(1);
@@ -156,12 +156,65 @@ describe("openUsageStore", () => {
       expect(starts(2).totals).toEqual([200, 3]);
     });
 
-    it("the cutoff is dropped once the fill succeeds", () => {
-      starts(1);
-      const db = new DatabaseSync(join(dir, "usage.sqlite"));
-      const keys = db.prepare("SELECT key FROM usage_meta ORDER BY key").all().map((r) => String(r["key"]));
-      db.close();
-      expect(keys).toEqual(["filled"]);
+    it("the clock was moved back in between", () => {
+      expect(starts(2, -4 * HOUR).totals).toEqual([200, 3]);
+    });
+
+    it("a model with more replies counted live than the thread store still holds keeps them", () => {
+      const s = usage({ now: () => T0 });
+      s.record("deleted:1", { promptTokens: 70, completionTokens: 1 }, true);
+      s.record("m:1", { promptTokens: 50, completionTokens: 1 }, true);
+      expect(s.fillOnce([
+        { model: "m:1", at: T0, promptTokens: 50, completionTokens: 1 },
+        { model: "m:1", at: T0 - HOUR, promptTokens: 100, completionTokens: 1 },
+      ])).toBe(true);
+      expect(s.read(0).rows.map((r) => [r.model, r.promptTokens, r.replies])).toEqual([["m:1", 100, 1], ["deleted:1", 70, 1], ["m:1", 50, 1]]);
+    });
+  });
+
+  // The owner's history is in that file: only a file that can never be read again is set aside.
+  describe("a file that is whole but cannot be used now is left as it was, and usage runs in memory", () => {
+    const file = () => join(dir, "usage.sqlite");
+    /** One reply saved in a good file, which `spoil` then puts out of reach. */
+    function put(spoil: (file: string) => () => void) {
+      const s = openUsageStore(file(), { now: () => T0 });
+      s.record("old:1", { promptTokens: 9, completionTokens: 1 }, true);
+      s.close();
+      const restore = spoil(file());
+      const before = readFileSync(file());
+      const lines: string[] = [];
+      const again = openUsageStore(file(), { now: () => T0, log: (l) => lines.push(l), busyTimeoutMs: 20 });
+      again.record("new:1", { promptTokens: 3, completionTokens: 1 }, true);
+      const models = again.read(0).models;
+      again.close();
+      const same = readFileSync(file()).equals(before);
+      restore();
+      return { models, same, lines, aside: readdirSync(dir).filter((n) => n.includes(".bad-")) };
+    }
+    const left = { models: ["new:1"], same: true, lines: [expect.stringMatching(/^usage: .*left as it is.*in memory/)], aside: [] };
+
+    it("written by a newer version", () => {
+      expect(put((f) => {
+        const db = new DatabaseSync(f);
+        db.exec("PRAGMA journal_mode = DELETE; PRAGMA user_version = 99");
+        db.close();
+        return () => {};
+      })).toEqual(left);
+    });
+
+    it("read-only", () => {
+      expect(put((f) => {
+        chmodSync(f, 0o400);
+        return () => chmodSync(f, 0o600);
+      })).toEqual(left);
+    });
+
+    it("locked by another program", () => {
+      expect(put((f) => {
+        const other = new DatabaseSync(f);
+        other.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+        return () => other.close();
+      })).toEqual(left);
     });
   });
 

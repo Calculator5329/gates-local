@@ -4,7 +4,7 @@ import { rtOf } from "../runtime/words.tsx";
 import { count, fileSize } from "../lib/words/format.ts";
 import { handleKey } from "../lib/ui/handles.ts";
 import { Icon } from "../lib/ui/icons.tsx";
-import { askWhy, databaseRows, type DbRow } from "./library-rows.ts";
+import { askWhy, copiedOn, databaseRows, type DbRow } from "./library-rows.ts";
 import { chatModels } from "../models/pick.ts";
 import { applyServerEvent, libraryRequest, refreshSource, removeSource, retryImports } from "../lib/session/index.ts";
 import { libraryToolCanUse } from "../lib/words/settings-rules.ts";
@@ -16,8 +16,10 @@ import { useAnimationFrame } from "../lib/ui/kit/frame.ts";
 import { useFlash } from "../lib/ui/kit/flash.ts";
 import { useChange } from "../lib/ui/kit/popover.ts";
 
-const bytes = (n: number) => n < 1_048_576 ? `${Math.ceil(n / 1024)} KiB` : `${(n / 1_048_576).toFixed(1)} MiB`;
 const busy = (j?: SourceImport) => j !== undefined && ["downloading", "cloning", "adding"].includes(j.state);
+// why: the server can answer between a double click's presses, which flips what the button does
+const secondOfDouble = (e: MouseEvent) => e.detail > 1;
+const focusOn = (el: HTMLElement | null) => el?.focus();
 const USUAL_SAMPLES = 4;
 const FINISH_MS = 900;
 const still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -29,7 +31,7 @@ const DB_TOOL = typeof navigator !== "undefined" && /\bWindows\b/.test(navigator
 
 const line = (rest: string, job?: SourceImport, added = false, prefix = "") => {
   const error = !added && job?.state === "error";
-  const words = !job ? "" : added ? "Ready in Library" : job.detail ? job.detail : job.state === "downloading" ? `Downloading ${bytes(job.bytes)}${job.total ? ` of ${bytes(job.total)}` : ""}` : job.state === "cloning" ? `Cloning · ${bytes(job.bytes)} received` : job.state === "adding" ? "Adding to Library…" : "Ready in Library";
+  const words = !job ? "" : added ? "Ready in Library" : job.detail ? job.detail : job.state === "downloading" ? `Downloading ${fileSize(job.bytes)}${job.total ? ` of ${fileSize(job.total)}` : ""}` : job.state === "cloning" ? `Cloning · ${fileSize(job.bytes)} received` : job.state === "adding" ? "Adding to Library…" : "Ready in Library";
   return (
     <span className="d import-line">
       <span className={job ? "import-rest gone" : "import-rest"}>{rest}</span>
@@ -38,16 +40,30 @@ const line = (rest: string, job?: SourceImport, added = false, prefix = "") => {
   );
 };
 
+const dbFacts = (src: Source) => [
+  ...(src.tables ? [count(src.tableCount ?? src.tables.length, "table")] : []),
+  ...(src.sizeBytes === undefined ? [] : [fileSize(src.sizeBytes)]),
+  ...(src.snapshotAt === undefined || src.managed?.kind === "sample" ? [] : [`copied ${copiedOn(src.snapshotAt)}`]),
+].join(" · ");
+
 const dbWords = (src: Source) =>
-  src.state === "refreshing" ? "Refreshing…"
-    : src.state === "error" ? src.detail ?? "Couldn't read it."
-      : [...(src.tables ? [count(src.tableCount ?? src.tables.length, "table")] : []), ...(src.sizeBytes === undefined ? [] : [fileSize(src.sizeBytes)])].join(" · ");
+  src.state === "refreshing" ? "Refreshing…" : src.state === "error" ? src.detail ?? "Couldn't read it." : dbFacts(src);
 
-const dbLine = (src: Source) => src.state === "error"
-  ? <span className="d act-err" role="alert">{dbWords(src)}</span>
-  : <span className="d">{dbWords(src)}</span>;
+const FILE_STAYS = "The file itself stays.";
+const COPY_GOES = "Deletes the download.";
 
-const sampleLine = (sample: SampleDatabase, job: SourceImport | undefined, source: Source | undefined) => {
+const dbLine = (src: Source, asking: boolean) => {
+  if (src.state === "error" && !asking) return <span className="d act-err" role="alert">{dbWords(src)}</span>;
+  const over = asking ? FILE_STAYS : src.state === "refreshing" ? dbWords(src) : "";
+  return (
+    <span className="d import-line">
+      <span className={over === "" ? "import-rest" : "import-rest gone"}>{dbFacts(src)}</span>
+      <span className="import-status" role="status">{over}</span>
+    </span>
+  );
+};
+
+const sampleLine = (sample: SampleDatabase, job: SourceImport | undefined, source: Source | undefined, asking: boolean) => {
   const ended = !source && (job?.state === "error" || job?.state === "cancelled");
   const words = job?.detail ?? (job?.state === "cancelled" ? "Download cancelled." : "Couldn't download it.");
   const as = source ?? { state: "ready", tables: sample.tables, sizeBytes: sample.sizeBytes } as Source;
@@ -55,7 +71,7 @@ const sampleLine = (sample: SampleDatabase, job: SourceImport | undefined, sourc
     <span className="d import-line">
       <span className={source || ended ? "import-rest gone" : "import-rest"}>{`Sample · ${sample.description} · ${fileSize(sample.sizeBytes)}`}</span>
       <span className={ended ? "import-status" : "import-status gone"} role={job?.state === "error" && ended ? "alert" : "status"}>{ended ? words : ""}</span>
-      <span className={source ? `import-db${as.state === "error" ? " act-err" : ""}` : "import-db gone"} aria-hidden={source ? undefined : true}>{dbWords(as)}</span>
+      <span className={source ? `import-db${as.state === "error" && !asking ? " act-err" : ""}` : "import-db gone"} aria-hidden={source ? undefined : true}>{asking ? COPY_GOES : dbWords(as)}</span>
     </span>
   );
 };
@@ -115,6 +131,7 @@ export default function LibraryImports({ add, clone, clones = [] }: { add: React
   const [opened, setOpened] = useState<readonly string[]>([]);
   const [finishMs, setFinishMs] = useState(FINISH_MS);
   const [finishing, finish] = useFlash<readonly string[]>(finishMs);
+  const [asking, setAsking] = useState<string>();
   const [rowErr, setRowErr] = useState<Readonly<Record<string, string>>>({});
   const sources = useStore(s => s.sources);
   const tools = useStore(s => s.settings === NA || s.settings?.tools === true);
@@ -162,7 +179,8 @@ export default function LibraryImports({ add, clone, clones = [] }: { add: React
     finish([...(finishing ?? []), ...ids]);
   });
   const toggle = (key: string) => setOpened(o => o.includes(key) ? o.filter(k => k !== key) : [...o, key]);
-  const usable = libraryToolCanUse(DB_TOOL, list);
+  const shell = useStore(s => s.shellStatus);
+  const usable = libraryToolCanUse(DB_TOOL, list, shell);
 
   const fillButton = (row: DbRow, sample: SampleDatabase, done: boolean) => {
     const job = row.job;
@@ -178,14 +196,14 @@ export default function LibraryImports({ add, clone, clones = [] }: { add: React
         done={done}
         idle={job?.state === "error" || job?.state === "cancelled" ? "Retry" : "Download"}
         blocked={pending !== undefined && pending !== sample.id}
-        onPress={e => { if (job && busy(job)) { if (e.detail <= 1) void cancel(job); } else if (!running && !done) void start(sample.id, () => libraryRequest("sources.downloadSample", { id: sample.id })); }}
+        onPress={e => { if (secondOfDouble(e)) return; if (job && busy(job)) void cancel(job); else if (!running && !done) void start(sample.id, () => libraryRequest("sources.downloadSample", { id: sample.id })); }}
       />
     );
   };
 
   const more = (row: DbRow) => {
-    const tables = row.source?.tables ?? row.sample?.tables;
-    const why = row.sample ? askWhy({ downloaded: row.source?.state === "ready", chat, tools, tool: usable }) : null;
+    const tables = (row.source?.state === "error" ? undefined : row.source?.tables) ?? row.sample?.tables;
+    const why = row.sample ? askWhy({ state: row.source?.state, chat, tools, tool: usable }) : null;
     return (
       <div className="db-more">
         {row.source && !row.sample ? <span className="d db-path"><PathText path={row.source.path} /></span> : null}
@@ -222,6 +240,7 @@ export default function LibraryImports({ add, clone, clones = [] }: { add: React
     const open = opened.includes(row.key);
     const done = sample !== undefined && source !== undefined && (finishing?.includes(sample.id) === true || (ran.current.has(sample.id) && !still()));
     const own = source !== undefined && sample === undefined;
+    const sure = asking === row.key;
     return (
       <div className={`srow db-row${open ? " open" : ""}`} key={row.key} data-db={row.key}>
         <button type="button" className="db-open" data-testid={`settings.database.open-${handleKey(row.key)}`} aria-expanded={open} onClick={() => toggle(row.key)}>
@@ -229,18 +248,22 @@ export default function LibraryImports({ add, clone, clones = [] }: { add: React
           <Icon id="db" cls="src-ic" />
           <span className="sl">
             <b>{name}</b>
-            {sample ? sampleLine(sample, row.job, done ? undefined : source) : source ? dbLine(source) : null}
+            {sample ? sampleLine(sample, row.job, done ? undefined : source, sure) : source ? dbLine(source, sure) : null}
           </span>
         </button>
         <div className="sv">
-          {sample && (!source || done) ? (download ? fillButton(row, sample, done) : null) : source && edit ? (
+          {sample && (!source || done) ? (download ? fillButton(row, sample, done) : null) : source && edit ? sure ? (
+            <button type="button" ref={focusOn} className="btn outline import-action" data-testid={`settings.database.confirm-${handleKey(row.key)}`} aria-label={`Remove ${name} from Library`} onBlur={() => setAsking(undefined)} onClick={e => { if (secondOfDouble(e)) return; setAsking(undefined); void act(row.key, removeSource(source.id)); }}>
+              Remove
+            </button>
+          ) : (
             <>
               {own || source.state === "error" ? (
                 <button type="button" className="ibtn" data-testid={`settings.database.refresh-${handleKey(row.key)}`} aria-label={`Refresh ${name}`} data-tip="Refresh" onClick={() => void act(row.key, refreshSource(source.id))}>
                   <Icon id="refresh" />
                 </button>
               ) : null}
-              <button type="button" className="ibtn" data-testid={`settings.database.remove-${handleKey(row.key)}`} aria-label={`Remove ${name}`} data-tip="Remove from Library" onClick={() => void act(row.key, removeSource(source.id))}>
+              <button type="button" className="ibtn" data-testid={`settings.database.remove-${handleKey(row.key)}`} aria-label={`Remove ${name}`} data-tip="Remove from Library" onClick={() => setAsking(row.key)}>
                 <Icon id="trash" />
               </button>
             </>
@@ -286,10 +309,10 @@ export default function LibraryImports({ add, clone, clones = [] }: { add: React
         <Grp title="Clone a repository">
           {clones}
           {clone ? <div className="srow">
-            <div className="sl"><b>GitHub URL</b>{line("Up to 64 MiB and 10,000 files.", shownJob, false, shownJob ? `${shownJob.label} · ` : "")}</div>
+            <div className="sl"><b>GitHub URL</b>{line("Up to 64 MB and 10,000 files.", shownJob, false, shownJob ? `${shownJob.label} · ` : "")}</div>
             <div className="sv">
               <input className="inp import-url" data-testid="settings.clone.url" aria-label="Public GitHub repository URL" placeholder="https://github.com/owner/repo" value={url} disabled={busy(repoJob)} onChange={e => setUrl(e.target.value)} />
-              <button type="button" className="btn outline import-action" data-testid="settings.clone.start" disabled={cloneAdded || pending !== undefined} onClick={() => repoJob && busy(repoJob) ? void cancel(repoJob) : (setUrl(repoUrl), void start("repository", () => libraryRequest("sources.clone", { url: repoUrl })))}>
+              <button type="button" className="btn outline import-action" data-testid="settings.clone.start" disabled={cloneAdded || pending !== undefined} onClick={e => { if (secondOfDouble(e)) return; if (repoJob && busy(repoJob)) void cancel(repoJob); else { setUrl(repoUrl); void start("repository", () => libraryRequest("sources.clone", { url: repoUrl })); } }}>
                 {cloneAdded ? "Added" : busy(repoJob) ? "Cancel" : pending === "repository" ? "Starting…" : repoJob?.state === "error" || repoJob?.state === "cancelled" ? "Retry" : "Clone"}
               </button>
             </div>

@@ -29,10 +29,12 @@ vi.mock("../lib/store/store.ts", () => ({ NA: "na", useStore: (select: (s: unkno
 vi.mock("../runtime/words.tsx", () => ({ rtOf: () => host.rt }));
 vi.mock("../composer/starter.ts", () => ({ askWith: host.start }));
 import LibraryImports, { MIN_FILL_MS } from "./LibraryImports.tsx";
+import { removeSource } from "../lib/session/index.ts";
+import { copiedOn } from "./library-rows.ts";
 import { PathText } from "../lib/ui/settings-controls.tsx";
 import { fileSize } from "../lib/words/format.ts";
 
-type Props = { children?: ReactNode; onClick?: (event?: { detail: number }) => void; onChange?: (event: { target: { value: string } }) => void; disabled?: boolean; "aria-label"?: string; "data-tip"?: string; className?: string; path?: string };
+type Props = { children?: ReactNode; onClick?: (event?: { detail: number }) => void; onBlur?: () => void; onChange?: (event: { target: { value: string } }) => void; disabled?: boolean; "aria-label"?: string; "data-tip"?: string; className?: string; path?: string };
 function leaveSettings() {
   for (const cleanup of host.cleanups.splice(0)) cleanup();
   host.slots = []; host.at = 0; host.fresh = true;
@@ -100,23 +102,23 @@ it.each(["cancelled", "error"] as const)("Retry after leaving Library and return
     return repoJobs[0];
   });
   find(render(), "input").onChange!({ target: { value: url } });
-  find(render(), "button", "Clone").onClick!();
+  find(render(), "button", "Clone").onClick!({ detail: 1 });
   await Promise.resolve(); await Promise.resolve();
   leaveSettings(); repoJobs = [{ ...repoJobs[0]!, state }];
   render(); await Promise.resolve(); await Promise.resolve();
-  find(render(), "button", "Retry").onClick!();
+  find(render(), "button", "Retry").onClick!({ detail: 1 });
   expect(host.request).toHaveBeenLastCalledWith("sources.clone", { url });
   leaveSettings(); repoJobs = [{ ...repoJobs[0]!, state }];
   render(); await Promise.resolve(); await Promise.resolve();
   const other = "https://github.com/example/other";
   find(render(), "input").onChange!({ target: { value: other } });
-  find(render(), "button", "Clone").onClick!();
+  find(render(), "button", "Clone").onClick!({ detail: 1 });
   expect(host.request).toHaveBeenLastCalledWith("sources.clone", { url: other });
 });
 
 it("Download in a sample's row asks the server for that sample", async () => {
   render(); await settle();
-  find(render(), "button", "Download Chinook").onClick!();
+  find(render(), "button", "Download Chinook").onClick!({ detail: 1 });
   expect(host.request).toHaveBeenLastCalledWith("sources.downloadSample", { id: "chinook" });
 });
 
@@ -154,6 +156,41 @@ it("a double click on Download starts it and does not cancel it", async () => {
   expect(host.request.mock.calls.map(c => c[0]).filter(m => m !== "sources.imports")).toEqual(["sources.downloadSample"]);
 });
 
+it("a double click meant to cancel a download cancels it and does not start it again", async () => {
+  jobs = [{ id: "job-1", kind: "sample", key: "chinook", label: "Chinook", state: "downloading", bytes: 420, total: 1000 }];
+  render(); await settle();
+  find(render(), "button", "Cancel download, 0% done").onClick!({ detail: 1 });
+  jobs = [{ id: "job-1", kind: "sample", key: "chinook", label: "Chinook", state: "cancelled", bytes: 420, total: 1000 }];
+  await settle();
+  find(render(), "button", "Retry Chinook").onClick!({ detail: 2 });
+  expect(host.request.mock.calls.map(c => c[0])).toEqual(["sources.cancelImport"]);
+});
+
+it("a double click on Clone starts it and does not cancel it, and one on Cancel does not start it again", async () => {
+  const url = "https://github.com/example/docs";
+  let repoJobs: unknown[] = [];
+  const job = (state: string) => [{ id: "job", kind: "repository", key: url, label: "example/docs", state, bytes: 0 }];
+  Object.defineProperty(host.state, "sourceImports", { get: () => ({ samples: [], jobs: repoJobs }) });
+  host.request.mockImplementation(async () => { repoJobs = job("cloning"); return repoJobs[0]; });
+  find(render(), "input").onChange!({ target: { value: url } });
+  find(render(), "button", "Clone").onClick!({ detail: 1 });
+  await settle();
+  find(render(), "button", "Cancel").onClick!({ detail: 2 });
+  expect(host.request.mock.calls.map(c => c[0])).toEqual(["sources.clone"]);
+  host.request.mockImplementation(async () => { repoJobs = job("cancelled"); return {}; });
+  find(render(), "button", "Cancel").onClick!({ detail: 1 });
+  await settle();
+  find(render(), "button", "Retry").onClick!({ detail: 2 });
+  expect(host.request.mock.calls.map(c => c[0])).toEqual(["sources.clone", "sources.cancelImport"]);
+});
+
+it("a download that says it has more than its whole size reads 100%, never past it", async () => {
+  jobs = [{ id: "job-1", kind: "sample", key: "chinook", label: "Chinook", state: "downloading", bytes: 1500, total: 1000 }];
+  render(); await settle();
+  now += MIN_FILL_MS * 2;
+  find(render(), "button", "Cancel download, 100% done");
+});
+
 it("a downloaded sample's question starts a new chat with its words", async () => {
   host.state = { ...host.state, sources: [COPY] };
   render(); await settle();
@@ -164,6 +201,28 @@ it("a downloaded sample's question starts a new chat with its words", async () =
   ask.onClick!();
   // The chat has no other way to know which database the question is about.
   expect(host.start).toHaveBeenCalledWith("In Chinook: Which artist has the most albums?");
+});
+
+const openRow = () => all(render(), (_, p) => p.className?.startsWith("db-open") === true)[0]!.onClick!();
+const whys = () => all(render(), (_, p) => p.className === "d db-why").map(p => text(p.children));
+it("with no model that can chat, a question is off and says so", async () => {
+  host.state = { ...host.state, sources: [COPY], models: [] };
+  render(); await settle(); openRow();
+  expect(whys()).toEqual(["Needs a model that can chat."]);
+  expect(all(render(), (t, p) => t === "button" && p.className === "db-q").every(b => b.disabled === true)).toBe(true);
+});
+
+it("where this computer cannot run commands, a question is off and names the tool it needs", async () => {
+  host.state = { ...host.state, sources: [COPY], shellStatus: { state: "off", word: "Needs bubblewrap" } };
+  render(); await settle(); openRow();
+  expect(whys()).toEqual(["Needs Run commands, in Tools."]);
+});
+
+it("a downloaded sample that cannot be read asks for a refresh, not another download", async () => {
+  host.state = { ...host.state, sources: [{ ...COPY, state: "error", tables: [{ name: "stale", rows: 3 }] }] };
+  render(); await settle(); openRow();
+  expect(whys()).toEqual(["Refresh it to ask these."]);
+  expect(all(render(), (_, p) => p.className === "db-t").map(p => text(p.children)), "the catalog's tables, not the last copy's").toEqual(["albums 347"]);
 });
 
 const OWN = { id: "own", kind: "sqlite", label: "shop", path: "/data/shops/2026/shop.db", addedAt: 1, state: "ready", snapshotAt: Date.UTC(2026, 10, 3, 12), tables: [{ name: "orders", rows: 12 }] };
@@ -179,7 +238,7 @@ it("a database past 500 tables says how many it has, not how many are listed", a
   host.state = { ...host.state, sources: [{ ...OWN, tables, tableCount: 812, sizeBytes: 2048 }] };
   render(); await settle();
   const row = all(render(), (_, p) => (p as { "data-db"?: string })["data-db"] === "db:own")[0]!;
-  expect(text(all(row.children, (_, p) => p.className === "sl")[0]!.children)).toBe("shop812 tables · 2 KB");
+  expect(text(all(row.children, (_, p) => p.className === "sl")[0]!.children)).toBe(`shop812 tables · 2 KB · copied ${copiedOn(OWN.snapshotAt)}`);
 });
 
 it("a virtual table is named without a count", async () => {
@@ -188,7 +247,7 @@ it("a virtual table is named without a count", async () => {
   const row = () => all(render(), (_, p) => (p as { "data-db"?: string })["data-db"] === "db:own")[0]!;
   all(row().children, (_, p) => p.className === "db-open")[0]!.onClick!();
   expect(all(row().children, (_, p) => p.className === "db-t").map(p => text(p.children))).toEqual(["docs", "orders 12"]);
-  expect(text(all(row().children, (_, p) => p.className === "sl")[0]!.children)).toBe("shop2 tables");
+  expect(text(all(row().children, (_, p) => p.className === "sl")[0]!.children)).toBe(`shop2 tables · copied ${copiedOn(OWN.snapshotAt)}`);
 });
 
 it("an opened own database shows its path first, on one line", async () => {
@@ -202,6 +261,33 @@ it("an opened own database shows its path first, on one line", async () => {
   const path = Children.toArray(first?.props.children).find(isValidElement) as { type: unknown; props: Props } | undefined;
   expect(path?.type).toBe(PathText);
   expect(path?.props.path).toBe("/data/shops/2026/shop.db");
+});
+
+it("an own database that could not be refreshed shows no counts from the copy before", async () => {
+  host.state = { ...host.state, sources: [{ ...OWN, state: "error", detail: "The file is gone." }] };
+  render(); await settle();
+  const row = () => all(render(), (_, p) => (p as { "data-db"?: string })["data-db"] === "db:own")[0]!;
+  all(row().children, (_, p) => p.className === "db-open")[0]!.onClick!();
+  expect(all(row().children, (_, p) => p.className === "db-t")).toEqual([]);
+  expect(text(all(row().children, (_, p) => p.className === "db-more")[0]!.children)).toContain("Refresh it to list its tables.");
+});
+
+it("Remove asks once in the row: the first press removes nothing, leaving puts the icons back, the second removes", async () => {
+  vi.mocked(removeSource).mockReset().mockResolvedValue(null);
+  host.state = { ...host.state, sources: [OWN] };
+  render(); await settle();
+  const sure = () => all(render(), (t, p) => t === "button" && p["aria-label"] === "Remove shop from Library")[0];
+  find(render(), "button", "Remove shop").onClick!({ detail: 1 });
+  expect(removeSource).not.toHaveBeenCalled();
+  expect(text(all(render(), (_, p) => p.className === "sl")[1]!.children), "what is kept is said where the counts were").toContain("The file itself stays.");
+  expect(all(render(), (t, p) => t === "button" && p["aria-label"] === "Refresh shop"), "one choice at a time").toEqual([]);
+  sure()!.onClick!({ detail: 2 });
+  expect(removeSource, "the second press of a double click is not the answer").not.toHaveBeenCalled();
+  sure()!.onBlur!();
+  expect(sure()).toBeUndefined();
+  find(render(), "button", "Remove shop").onClick!({ detail: 1 });
+  sure()!.onClick!({ detail: 1 });
+  expect(removeSource).toHaveBeenCalledExactlyOnceWith("own");
 });
 
 it("with tools off a question sends nothing and says why", async () => {
@@ -238,11 +324,14 @@ const ownDbLine = (src: object) => {
   host.state = { ...host.state, sources: [{ ...OWN, ...src }] };
   leaveSettings(); render();
   const row = all(render(), (_, p) => (p as { "data-db"?: string })["data-db"] === "db:own")[0]!;
-  const words = all(row.children, (_, p) => (p.className ?? "").split(" ").includes("d"))[0]!;
+  const words = all(row.children, (_, p) => (p.className ?? "").split(" ").includes("d") || p.className === "import-status")
+    .filter(p => !all(p.children, (_, inner) => inner.className === "import-status").length)[0]!;
   return [text(words.children), (words as { role?: string }).role ?? null];
 };
 it("an own database's line says Refreshing… while it refreshes, and its error or Couldn't read it. when that fails", async () => {
-  expect(ownDbLine({ state: "refreshing" })).toEqual(["Refreshing…", null]);
+  expect(ownDbLine({ state: "refreshing" })).toEqual(["Refreshing…", "status"]);
+  // The words it had stay under it, unseen, so a line that wraps on a phone keeps its height.
+  expect(all(render(), (_, p) => p.className === "import-rest gone").map(p => text(p.children))).toContain(`1 table · copied ${copiedOn(OWN.snapshotAt)}`);
   expect(ownDbLine({ state: "error" })).toEqual(["Couldn't read it.", "alert"]);
   expect(ownDbLine({ state: "error", detail: "The file is gone." })).toEqual(["The file is gone.", "alert"]);
 });
@@ -279,11 +368,11 @@ const cloneLine = () => {
 it("the clone row's line keeps its rest words unseen under the job's, says what the job is doing, and makes a failure an alert", async () => {
   let repoJobs: unknown[] = [];
   Object.defineProperty(host.state, "sourceImports", { get: () => ({ samples: [], jobs: repoJobs }) });
-  expect(cloneLine()).toEqual(["import-rest", "Up to 64 MiB and 10,000 files.", "", "status"]);
+  expect(cloneLine()).toEqual(["import-rest", "Up to 64 MB and 10,000 files.", "", "status"]);
   repoJobs = [{ id: "job", kind: "repository", key: "https://github.com/example/docs", label: "example/docs", state: "cloning", bytes: 2048 }];
-  expect(cloneLine()).toEqual(["import-rest gone", "Up to 64 MiB and 10,000 files.", "example/docs · Cloning · 2 KiB received", "status"]);
+  expect(cloneLine()).toEqual(["import-rest gone", "Up to 64 MB and 10,000 files.", "example/docs · Cloning · 2 KB received", "status"]);
   repoJobs = [{ id: "job", kind: "repository", key: "https://github.com/example/docs", label: "example/docs", state: "error", bytes: 0, detail: "Git is not installed. Install Git and try again." }];
-  expect(cloneLine()).toEqual(["import-rest gone", "Up to 64 MiB and 10,000 files.", "example/docs · Git is not installed. Install Git and try again.", "alert"]);
+  expect(cloneLine()).toEqual(["import-rest gone", "Up to 64 MB and 10,000 files.", "example/docs · Git is not installed. Install Git and try again.", "alert"]);
 });
 
 it.each(["error", "cancelled"] as const)("a sample whose download ended %s offers Retry", async state => {

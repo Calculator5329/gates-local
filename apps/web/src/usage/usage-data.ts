@@ -59,7 +59,7 @@ const dayKey = (ms: number) => {
   const d = new Date(ms);
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 };
-const ratio = (tokens: number, ms: number) => (ms > 0 ? tokens / (ms / 1000) : null);
+const ratio = (tokens: number, ms: number) => (tokens > 0 && ms > 0 ? tokens / (ms / 1000) : null);
 
 export function rangeStart(range: UsageRange, now: number, _rows: readonly UsageRow[]): number {
   if (range === "all") return 0;
@@ -117,7 +117,7 @@ function line(model: string | null, colour: number | "other", s: Sums, spread: S
   };
 }
 
-export function usageView(read: UsageRead, range: UsageRange, now: number): UsageView {
+export function usageView(read: UsageRead, range: UsageRange, now: number, held: readonly string[] = []): UsageView {
   const periods = periodsFor(range, now, read.rows);
   const hourly = range === "24h";
   const index = new Map(periods.map((start, i) => [hourly ? String(start) : dayKey(start), i]));
@@ -146,7 +146,11 @@ export function usageView(read: UsageRead, range: UsageRange, now: number): Usag
     return i < 0 ? Number.MAX_SAFE_INTEGER : i;
   };
   const tokens = (s: Sums) => sum(s.prompt) + sum(s.completion);
-  const ranked = [...byModel].filter(([, s]) => tokens(s) > 0).toSorted(([a, x], [b, y]) => tokens(y) - tokens(x) || order(a) - order(b));
+  const place = (m: string) => {
+    const i = held.indexOf(m);
+    return i < 0 ? held.length : i;
+  };
+  const ranked = [...byModel].filter(([, s]) => tokens(s) > 0).toSorted(([a, x], [b, y]) => place(a) - place(b) || tokens(y) - tokens(x) || order(a) - order(b));
   const drawn = ranked.length > DRAWN ? ranked.slice(0, DRAWN) : ranked;
   const rest = ranked.slice(drawn.length);
   const slots = colourSlots(read.models, drawn.map(([m]) => m));
@@ -167,6 +171,30 @@ export function usageView(read: UsageRead, range: UsageRange, now: number): Usag
       wallMs: sum(lines.map((l) => sum(l.wallMs))),
     },
   };
+}
+
+export function niceCeil(v: number): number {
+  if (v <= 0) return 0;
+  const p = 10 ** Math.floor(Math.log10(v));
+  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+
+// why: always three lines, so neither a read landing nor a range picked moves one
+export function gridOf(max: number): { top: number; step: number } {
+  const step = Math.ceil(niceCeil(max / 3));
+  return { top: step * 3, step };
+}
+
+const MIN_PART = 2;
+
+// why: the small parts' 2 px come off the tallest part, or the bar would pass the plot
+export function barHeights(tokens: readonly number[], top: number, plot: number, gap: number): number[] {
+  let below = 0;
+  const heights = tokens.map((v) => (v <= 0 ? 0 : Math.max(MIN_PART, (v / top) * plot - (below++ > 0 ? gap : 0))));
+  const over = sum(heights) + gap * Math.max(0, below - 1) - plot;
+  if (over > 0) heights[heights.indexOf(Math.max(...heights))]! -= over;
+  return heights;
 }
 
 // why: one figure hides hours far apart (102 and 3.9 read as 14), so those show slowest–fastest

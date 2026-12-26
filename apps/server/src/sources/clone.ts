@@ -8,7 +8,7 @@ import { childOutput } from "../child-output.ts";
 export const REPO_BYTES = 64 * 1024 * 1024;
 export const REPO_FILES = 10_000;
 export const IMPORT_MS = 60_000;
-export const TOO_LARGE = "This repository is too large. Choose one under 64 MiB and 10,000 files.";
+export const TOO_LARGE = "This repository is too large. Choose one under 64 MB and 10,000 files.";
 
 export function githubRepo(input: string): string {
   const match = /^https:\/\/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9_][A-Za-z0-9_.-]{0,99})(?:\.git)?\/?$/.exec(input);

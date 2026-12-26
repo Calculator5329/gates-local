@@ -1,11 +1,11 @@
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, useMemo, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, useMemo, useState, useSyncExternalStore } from "react";
 import { DialogHead } from "../lib/ui/Panel.tsx";
 import { pickerLabels } from "../picker/picker-models.ts";
 import { closeUsage, usageData } from "../lib/session/index.ts";
 import { NA, useStore } from "../lib/store/store.ts";
 import {
-  RANGES, type UsageLine, type UsagePrefs, type UsageRange, type UsageView,
-  compact, duration, readPrefs, speedText, usageView, writePrefs,
+  RANGES, type UsageLine, type UsagePrefs, type UsageRange, type UsageRead, type UsageView,
+  barHeights, compact, duration, gridOf, niceCeil, readPrefs, speedText, usageView, writePrefs,
 } from "./usage-data.ts";
 import "./usage.css";
 
@@ -20,6 +20,9 @@ const memory = { getItem: () => null, setItem: () => {} };
 
 const PLOT_H = 140;
 const GAP = 2;
+const GRID_LINES = [1, 2, 3];
+const ROW_PLACES = [1, 2, 3];
+const NOTHING_READ: UsageRead = { rows: [], models: [] };
 
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
 const hourFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -29,20 +32,6 @@ const exact = (n: number) => Math.round(n).toLocaleString();
 const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
 const keyColour = (l: UsageLine) => (l.colour === "other" ? "var(--muted-foreground)" : `var(--u${l.colour})`);
 const tokensAt = (l: UsageLine, i: number) => l.prompt[i]! + l.completion[i]!;
-
-function niceCeil(v: number): number {
-  if (v <= 0) return 0;
-  const p = 10 ** Math.floor(Math.log10(v));
-  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
-  return 10 * p;
-}
-
-// why: two or three grid lines at round figures, the top one at or above the tallest column
-function gridOf(max: number): { top: number; step: number } {
-  if (max <= 0) return { top: 0, step: 0 };
-  const step = Math.max(1, niceCeil(max / 3));
-  return { top: step * Math.ceil(max / step), step };
-}
 
 // why: first, last and a whole number of periods apart between; odd ones give way at 320 px
 function ticksOf(n: number): { i: number; kind: "first" | "mid" | "odd" | "last" }[] {
@@ -82,15 +71,10 @@ function Num({ value, label, ph }: { value: string; label: string; ph: boolean }
 }
 
 function Column({ lines, i, top, on }: { lines: readonly UsageLine[]; i: number; top: number; on: boolean }) {
-  let below = 0;
+  const heights = barHeights(lines.map((l) => tokensAt(l, i)), top, PLOT_H, GAP);
   return (
     <div className={on ? "us-col on" : "us-col"}>
-      {lines.map((l) => {
-        const v = tokensAt(l, i);
-        if (v <= 0) return null;
-        const px = (v / top) * PLOT_H - (below++ > 0 ? GAP : 0);
-        return <i key={l.model ?? "other"} style={{ height: Math.max(2, px), background: keyColour(l) }} />;
-      })}
+      {lines.map((l, k) => heights[k]! > 0 ? <i key={l.model ?? "other"} style={{ height: heights[k], background: keyColour(l) }} /> : null)}
     </div>
   );
 }
@@ -109,15 +93,23 @@ export function Usage() {
   const data = useSyncExternalStore(usageData.subscribe, usageData.get, usageData.get);
   const catalog = useStore((s) => (s.catalog === NA ? undefined : s.catalog));
   const [prefs, setPrefs] = useState<UsagePrefs>(() => readPrefs(storage() ?? memory));
-  const [at, setAt] = useState<number | null>(null);
+  const [picked, setAt] = useState<number | null>(null);
+  const [orders] = useState(() => new Map<UsageRange, readonly string[]>());
   const pickRange = (range: UsageRange) => {
     setPrefs({ range });
     writePrefs(storage() ?? memory, { range });
     setAt(null);
   };
-  const read = data.read ?? { rows: [], models: [] };
-  const ph = data.read === null;
-  const view = useMemo(() => usageView(read, prefs.range, Date.now()), [read, prefs.range]);
+  const read = data.read ?? NOTHING_READ;
+  const ph = data.read === null && !data.failed;
+  const at = data.read === null ? null : picked;
+  const figure = (value: string) => (data.failed ? "–" : value);
+  // why: rows stay in the order the range first showed, so a reply ending moves none of them
+  const view = useMemo(() => {
+    const next = usageView(read, prefs.range, Date.now(), orders.get(prefs.range));
+    if (read !== NOTHING_READ) orders.set(prefs.range, next.lines.flatMap((l) => (l.model === null ? [] : [l.model])));
+    return next;
+  }, [read, prefs.range, orders]);
   const labels = useMemo(() => pickerLabels(view.lines.flatMap((l) => (l.model === null ? [] : [l.model])), catalog), [view, catalog]);
   const nameOf = (l: UsageLine) => (l.model === null ? "Other" : labels.get(l.model) ?? l.model);
   const n = view.periods.length;
@@ -137,6 +129,10 @@ export function Usage() {
       setAt(e.key === "Home" ? 0 : n - 1);
     }
   };
+  const retry = (e: MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.closest<HTMLElement>(".us-chart")?.focus();
+    void usageData.retry();
+  };
   const onPlotMove = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     const f = box.width === 0 ? 0 : (e.clientX - box.left) / box.width;
@@ -145,7 +141,7 @@ export function Usage() {
   // why: the readout opens toward the wider side, capped there, so it never leaves the pop-up
   const side: CSSProperties | null = at === null ? null : at < n / 2
     ? { left: `calc(${pct((at + 1) / n)} + 8px)`, maxWidth: `calc(${pct((n - at - 1) / n)} - 8px)` }
-    : { right: `calc(${pct((n - at) / n)} + 8px)`, maxWidth: `calc(${pct(at / n)} + 32px)` };
+    : { right: `calc(${pct((n - at) / n)} + 8px)`, maxWidth: `calc(${pct(at / n)} - 8px)` };
 
   return (
     <>
@@ -157,10 +153,10 @@ export function Usage() {
     <div className="dlg-body">
     <div className="us">
       <div className="us-nums">
-        <Num ph={ph} value={compact(t.promptTokens)} label="in" />
-        <Num ph={ph} value={compact(t.completionTokens)} label="out" />
-        <Num ph={ph} value={compact(t.replies)} label="replies" />
-        <Num ph={ph} value={duration(t.wallMs)} label="waiting" />
+        <Num ph={ph} value={figure(compact(t.promptTokens))} label="in" />
+        <Num ph={ph} value={figure(compact(t.completionTokens))} label="out" />
+        <Num ph={ph} value={figure(compact(t.replies))} label="replies" />
+        <Num ph={ph} value={figure(duration(t.wallMs))} label="waiting" />
       </div>
       <div
         className="us-chart"
@@ -173,13 +169,18 @@ export function Usage() {
         onBlur={() => setAt(null)}
       >
         <div className="us-plot" style={{ height: PLOT_H }} onPointerMove={onPlotMove} onPointerLeave={() => setAt(null)}>
-          {step === 0 ? null : Array.from({ length: Math.round(top / step) }, (_, k) => (
-            <span key={k} className="us-gl" style={{ bottom: pct(((k + 1) * step) / top) }} aria-hidden="true"><i>{compact((k + 1) * step)}</i></span>
+          {GRID_LINES.map((k) => (
+            <span key={k} className="us-gl" style={{ bottom: pct(k / GRID_LINES.length) }} aria-hidden="true">{step === 0 ? null : <i>{compact(k * step)}</i>}</span>
           ))}
           <div className="us-bars" style={{ "--n": n } as CSSProperties}>
             {view.periods.map((p, i) => <Column key={p.start} lines={view.lines} i={i} top={top} on={at === i} />)}
           </div>
-          {data.failed ? <p className="us-fail" role="alert">Couldn't read usage.</p> : null}
+          {data.failed ? (
+            <p className="us-fail" role="alert">
+              Couldn't read usage.
+              <button type="button" className="btn outline" data-testid="usage.chart.retry" onClick={retry}>Retry</button>
+            </p>
+          ) : null}
           {at === null ? null : (
             <div className="us-read" style={side ?? undefined} aria-hidden="true">
               <b>{periodName(view, at)}</b>
@@ -194,7 +195,7 @@ export function Usage() {
           )}
         </div>
         <div className="us-xs" aria-hidden="true">
-          {ticksOf(n).map(({ i, kind }) => (
+          {data.read === null && prefs.range === "all" ? null : ticksOf(n).map(({ i, kind }) => (
             <span key={i} className={`us-x us-x-${kind}`} style={kind === "first" ? { left: 0 } : kind === "last" ? { right: 0 } : { left: pct((i + 0.5) / n) }}>
               {(view.hourly ? tickHourFmt : tickDayFmt).format(view.periods[i]!.start)}
             </span>
@@ -203,7 +204,7 @@ export function Usage() {
         <span className="vh" id="us-read" aria-live="polite">{live}</span>
       </div>
       <table className="us-rows">
-        {view.lines.length > 0 && <thead>
+        {(ph || view.lines.length > 0) && <thead>
           <tr>
             <th scope="col"><span className="vh">Model</span></th>
             <th scope="col">In</th>
@@ -213,6 +214,15 @@ export function Usage() {
           </tr>
         </thead>}
         <tbody>
+          {ph ? ROW_PLACES.map((k) => (
+            <tr key={k} aria-hidden="true">
+              <th scope="row"><span className="us-name"><span className="us-ph" /></span></th>
+              <td><span className="us-ph" /></td>
+              <td><span className="us-ph" /></td>
+              <td className="us-sp"><span className="us-ph" /></td>
+              <td><span className="us-ph" /></td>
+            </tr>
+          )) : null}
           {view.lines.map((l) => {
             const name = nameOf(l);
             return (

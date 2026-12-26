@@ -51,7 +51,6 @@ export interface UsageStoreOptions {
 const HOUR = 3_600_000;
 const VERSION = 1;
 const FILLED = "filled";
-const FILL_BEFORE = "fill_before";
 
 const startOfUtcHourMs = (ms: number) => Math.floor(ms / HOUR) * HOUR;
 const valid = (n: number | undefined): n is number => n !== undefined && Number.isFinite(n) && n >= 0;
@@ -68,17 +67,25 @@ function renameIfThere(from: string, to: string): void {
   }
 }
 
+// external: SQLite's primary codes: 1 a table lacks a column, 11 corrupt, 26 not a database
+const DAMAGED = new Set([1, 11, 26]);
+const isDamaged = (err: unknown) => {
+  const code = err instanceof Error && "errcode" in err ? err.errcode : undefined;
+  return typeof code === "number" && DAMAGED.has(code & 0xff);
+};
+
 function openDb(file: string, busyTimeoutMs: number): DatabaseSync {
   const db = new DatabaseSync(file, { timeout: busyTimeoutMs });
   try {
     db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(busyTimeoutMs))}`);
+    // why: read before anything is written, so a newer version's file keeps every byte
+    const version = Number(db.prepare("PRAGMA user_version").get()?.["user_version"] ?? 0);
+    if (version > VERSION) throw new Error(`written by a newer version (${version})`);
     if (file !== ":memory:") {
       const mode = db.prepare("PRAGMA journal_mode = WAL").get()?.["journal_mode"];
       if (mode !== "wal") throw new Error(`could not enable WAL (journal_mode=${String(mode)})`);
     }
     db.exec("PRAGMA synchronous = FULL");
-    const version = Number(db.prepare("PRAGMA user_version").get()?.["user_version"] ?? 0);
-    if (version > VERSION) throw new Error(`written by a newer version (${version})`);
     db.exec(`CREATE TABLE IF NOT EXISTS usage_hours (
       hour INTEGER NOT NULL, model TEXT NOT NULL,
       prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0, replies INTEGER NOT NULL DEFAULT 0,
@@ -104,6 +111,10 @@ function openOrStartEmpty(file: string, busyTimeoutMs: number, now: () => number
   try {
     return openDb(file, busyTimeoutMs);
   } catch (err) {
+    if (!isDamaged(err)) {
+      log(`usage: ${file} could not be used (${(err as Error).message}); left as it is, counting in memory until the next start`);
+      return openDb(":memory:", busyTimeoutMs);
+    }
     const aside = `${file}.bad-${filenameSafeUtcStamp(now())}`;
     const reason = (err as Error).message;
     try {
@@ -131,10 +142,9 @@ export function openUsageStore(file: string, options: UsageStoreOptions = {}): U
     models: db.prepare("SELECT model FROM usage_models ORDER BY seq"),
     meta: db.prepare("SELECT value FROM usage_meta WHERE key = ?"),
     setMeta: db.prepare("INSERT INTO usage_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"),
-    delMeta: db.prepare("DELETE FROM usage_meta WHERE key = ?"),
+    counted: db.prepare("SELECT coalesce(sum(replies), 0) AS n FROM usage_hours WHERE model = ?"),
+    clear: db.prepare("DELETE FROM usage_hours WHERE model = ?"),
   };
-  // why: the fill's cutoff is fixed at the first open; replies recorded live from then are counted.
-  if (stmt.meta.get(FILLED) === undefined && stmt.meta.get(FILL_BEFORE) === undefined) stmt.setMeta.run(FILL_BEFORE, String(now()));
 
   const transaction = <T>(fn: () => T): T => {
     db.exec("BEGIN IMMEDIATE");
@@ -185,10 +195,14 @@ export function openUsageStore(file: string, options: UsageStoreOptions = {}): U
     fillOnce(replies) {
       return transaction(() => {
         if (stmt.meta.get(FILLED) !== undefined) return false;
-        const countedLiveFrom = Number(stmt.meta.get(FILL_BEFORE)?.["value"] ?? Infinity);
-        for (const r of [...replies].filter((stored) => stored.at < countedLiveFrom).toSorted((a, b) => a.at - b.at)) add(r.model, r.at, r, 1);
+        const stored = [...replies].toSorted((a, b) => a.at - b.at);
+        const storedCount = new Map<string, number>();
+        for (const r of stored) storedCount.set(canonicalTag(r.model), (storedCount.get(canonicalTag(r.model)) ?? 0) + 1);
+        // why: the clock may have moved, so one source is kept per model, the one with more replies
+        const taken = new Set([...storedCount].filter(([model, n]) => n > Number(stmt.counted.get(model)?.["n"])).map(([model]) => model));
+        for (const model of taken) stmt.clear.run(model);
+        for (const r of stored) if (taken.has(canonicalTag(r.model))) add(r.model, r.at, r, 1);
         stmt.setMeta.run(FILLED, String(now()));
-        stmt.delMeta.run(FILL_BEFORE);
         return true;
       });
     },

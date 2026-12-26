@@ -21,16 +21,24 @@ export function databaseRows(samples: readonly SampleDatabase[], sources: readon
 }
 
 export interface AskNeeds {
-  readonly downloaded: boolean;
+  readonly state: Source["state"] | undefined;
   readonly chat: boolean;
   readonly tools: boolean;
   readonly tool: boolean;
 }
 
-export function askWhy({ downloaded, chat, tools, tool }: AskNeeds): string | null {
-  if (!downloaded) return "Download it to ask these.";
+export function askWhy({ state, chat, tools, tool }: AskNeeds): string | null {
+  if (state === undefined) return "Download it to ask these.";
+  if (state === "error") return "Refresh it to ask these.";
+  if (state === "refreshing") return "Wait for the refresh to ask these.";
   if (!chat) return "Needs a model that can chat.";
   if (!tools) return "Needs tools turned on, in Tools.";
-  if (!tool) return "Needs the database tool, in Tools.";
+  if (!tool) return "Needs Run commands, in Tools.";
   return null;
+}
+
+export function copiedOn(at: number, now = Date.now()): string {
+  const day = new Date(at);
+  const year = day.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" } as const;
+  return day.toLocaleDateString(undefined, { month: "short", day: "numeric", ...year });
 }
