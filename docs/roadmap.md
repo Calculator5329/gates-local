@@ -656,9 +656,9 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [x] <!-- workspace:id=work:edbcd7e6-9a5a-5027-909a-117b503a0db1 --> Other windows retain deleted or retry-replaced messages until history reload; `threadsChanged` refreshes the index and invalidates previews only.
       *Accept:* delete or retry in one window and observe exact current history in another without reconnecting.
       *Already done, checked 2026-12-25:* `threads.changed` carries the chat's own number and an open chat that is behind reads itself again (78fae008; `ordering-threads.test.ts`, `ordering-replay.test.ts`).
-- [x] <!-- workspace:id=work:4df8720c-58e9-55c3-b9e4-2aa9ac841c98 --> Retry removes the earlier partial when the new question is admitted, even if the new reply fails before its first word (`app.ts`, `session/chat.ts`).
+- [ ] <!-- workspace:id=work:4df8720c-58e9-55c3-b9e4-2aa9ac841c98 --> Retry removes the earlier partial when the new question is admitted, even if the new reply fails before its first word (`app.ts`, `session/chat.ts`).
       *Accept:* a pre-word retry failure leaves the earlier partial recoverable without duplicating the question.
-      *Done 2026-12-25:* the earlier words, thinking and steps are written back with the new question and stay until the new reply writes its own (`app.test.ts`).
+      *In progress 2026-12-25:* `app.test.ts` covers a failed connection. Review found separate writes for the question and partial, and a second try that only thinks can still replace the earlier text. The admission and second-failure cases in `run-turn-events.test.ts` await verification.
 - [ ] <!-- workspace:id=work:27b69c41-ef51-5019-96ec-c65adf933f1a --> Retry after an image card asks again instead of replacing the unfinished turn because `retriedRows` requires every following row to be interrupted.
       *Accept:* retry with an intervening image card preserves the image and produces the intended single question/reply pair.
 - [x] <!-- workspace:id=work:02577bfa-238b-583c-94bd-82567ef200ff --> A tool reply stopped on its last token is saved interrupted, while a plain reply's completion wins the same race in `app.ts`.
@@ -974,9 +974,9 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [x] <!-- workspace:id=work:cf50e6fa-95e5-5a0d-bce7-6fcbc8d96df4 --> A turn ended by another load that needed the GPU marks its running call stopped through the same path as a runtime switch, but no test drives that case itself.
       *Accept:* one server test preempts a turn with a running call and reads the saved step.
       *Done 2026-12-25:* `turn-ends.test.ts`; it already behaved.
-- [x] <!-- workspace:id=work:5ed487ed-ecf9-5321-9712-dc662fd276c8 --> A tool that fails on its own in the same instant a turn is halted is saved as stopped, since the halt drops the failure event (by reading, not reproduced; the same before this batch).
+- [ ] <!-- workspace:id=work:5ed487ed-ecf9-5321-9712-dc662fd276c8 --> A tool that fails on its own in the same instant a turn is halted is saved as stopped, since the halt drops the failure event (by reading, not reproduced; the same before this batch).
       *Accept:* reproduced in a test, then the failure wins; or shown unreachable.
-      *Done 2026-12-25:* the failure is saved as a failure (`turn-ends.test.ts`).
+      *In progress 2026-12-25:* `run-turn-events.test.ts` covers a failure reported to the server. The earlier rejection in the tool loop has its own case in `harness.test.ts`, pending verification.
 - [ ] <!-- workspace:id=work:21127a45-c8f2-5850-a920-8d9072a2cdb1 --> After a Stop the server's saved reply can hold words that were dropped on screen, so a reload shows a few more words than the person saw (older than this batch).
       *Accept:* the saved reply ends where the screen did, or the difference is measured and accepted.
 - [ ] <!-- workspace:id=work:63010974-f6f0-5a94-8bd5-c84eed47a226 --> A saved stopped step keeps its summary in the "-ing" form ("Searching your library · stopped").
