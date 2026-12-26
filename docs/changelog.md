@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-25: tests that failed by chance on a busy machine
+
+- Install: a good Ollama download could fail with "Unpacking Ollama failed (write EPIPE)" when tar had everything it needed before the app had finished writing. tar's own result now decides.
+- Tests: the fit table, the chat server, the command runner and dictation failed by chance whenever the machine was busy, because they waited a fixed time or put a short limit on more than the thing it was about. Each fault was forced to happen every time, then the test was made to wait for what it checks. On a loaded machine the fit table went from 6 of 20 to 20 of 20 runs, and the chat server from 3 of 10 to 10 of 10.
+- Tests: the check that a runtime switch ends every reply ended the reply itself, so it passed with that rule removed. It now sees the switch do it. The check that cancelling a release stops its child could pass without knowing the child; it needs its process id now.
+- Release check: a red browser test in the whole check left no bug packet, because that run named its reporters and forgot the one that writes them.
+- Release check: listing three tests loaded all 130 browser specs and ran past the test's own 15 s. It loads only the files that hold them, and the ordinary 30 s limit against hangs applies.
+
 ## 2026-12-25: Usage is checked at phone width
 
 - Tests: Usage was only ever tested on a wide window. A browser check at 320 and 390 px now sees every box inside the screen, the four totals two by two, and each speed as a whole figure. It was watched failing with the rule that hides the speed track removed.

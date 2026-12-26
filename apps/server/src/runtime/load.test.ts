@@ -26,7 +26,7 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 async function until(pred: () => boolean, ms = 20_000): Promise<void> {
   const end = Date.now() + ms;
   while (!pred()) {
-    if (Date.now() > end) throw new Error("condition not reached");
+    if (Date.now() > end) throw new Error(`condition not reached within ${ms} ms: ${String(pred)}`);
     await tick();
   }
 }
@@ -476,8 +476,15 @@ describe("what the next thing may ask to leave: every resident model no running 
     const loader = loaderFor(s, []);
     const turn = loader.reserve("qwen3.5:9b");
     await turn.admit(16384);
+    expect(turn.signal.aborted).toBe(false);
     loader.runtimeChanged();
+    expect(turn.signal.aborted, "the switch ends the reply, not the reply itself").toBe(true);
+    let ended = false;
+    const allEnded = loader.turnsEnded().then(() => { ended = true; });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(ended, "the switch waits for the reply to let go").toBe(false);
     turn.end();
+    await allEnded;
     loader.runtimeSettled();
     expect(loader.replying()).toEqual([]);
   });

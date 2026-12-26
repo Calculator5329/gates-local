@@ -29,7 +29,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until(pred: () => boolean, ms = 20_000): Promise<void> {
   const end = Date.now() + ms;
   while (!pred()) {
-    if (Date.now() > end) throw new Error("condition not reached");
+    if (Date.now() > end) throw new Error(`condition not reached within ${ms} ms: ${String(pred)}`);
     await sleep(10);
   }
 }

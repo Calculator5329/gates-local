@@ -9,6 +9,15 @@ import { groupAlive, processAlive } from "@gates-local/update/process-state";
 import { ISOLATE, canIsolate, defaultShards, durationsFrom, fileFilter, listSpecs, planShards, readDurations, shardEnv } from "./e2e-shards.ts";
 
 export interface Totals { passed: number; failed: number; skipped: number }
+
+/**
+ * The reporters of a blocking browser run. `--reporter` replaces the config's own, so the one that
+ * writes a bug packet per red test is named here too; a commit from before it has none.
+ */
+export function browserReporters(checkout: string): string {
+  const packet = path.join(checkout, "test/e2e/packet/reporter.ts");
+  return ["list", "json", ...(existsSync(packet) ? [packet] : [])].join(",");
+}
 export interface Step { name: string; blocking: boolean; status: "passed" | "failed"; exitCode: number; durationMs: number }
 export interface Failure { step: string; test: string; message: string }
 export interface PerformanceComparison {
@@ -464,7 +473,7 @@ export async function runReleaseCheck(options: CheckOptions): Promise<ReleaseRep
           const name = plan.length === 1 ? "e2e" : `e2e-${i + 1}`;
           const shardReport = path.join(artifacts, `${name}.json`);
           const shardEnvironment = shardEnv(env, path.join(scratch ?? "", "e2e"), i + 1, shardReport);
-          const argv = [...playwright, "test", ...config, "--forbid-only", "--reporter=list,json", ...files.map((f) => fileFilter(testDir, f))];
+          const argv = [...playwright, "test", ...config, "--forbid-only", `--reporter=${browserReporters(clone)}`, ...files.map((f) => fileFilter(testDir, f))];
           const r = await execute(isolated ? [...ISOLATE, ...argv] : argv, clone, path.join(artifacts, `${name}.log`), undefined, shardEnvironment);
           return { name, r, shardReport, results: shardEnvironment["GL_E2E_RESULTS"] ?? "" };
         }));

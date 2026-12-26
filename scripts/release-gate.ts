@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { GATE_STEPS, parseReport, playwrightCommand, readBlockingPlaywright, runReleaseCommand, type Failure, type ReleaseReport, type Step } from "./release.ts";
+import { GATE_STEPS, browserReporters, parseReport, playwrightCommand, readBlockingPlaywright, runReleaseCommand, type Failure, type ReleaseReport, type Step } from "./release.ts";
 
 export type GatePart = "gate" | "checks" | "journeys";
 export interface Shard { current: number; total: number }
@@ -29,8 +29,6 @@ export type GateReport = ReleaseReport & { part: GatePart; journeys?: JourneyRec
 export const DEFAULT_LIST = "test/e2e/journeys.txt";
 const CONFIG = ["-c", "test/e2e/playwright.config.ts", "--project=e2e"];
 const PART_STEPS: Record<GatePart, readonly string[]> = { gate: GATE_STEPS, checks: ["typecheck", "lint", "build"], journeys: ["build", "journeys-list", "e2e"] };
-/** Lane packet's reporter writes a bug packet per red test; the gate's --reporter keeps it when it exists. */
-const PACKET_REPORTER = "test/e2e/packet/reporter.ts";
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -166,9 +164,7 @@ export async function runGate(options: GateOptions): Promise<GateReport> {
       if (!built || !listed) fail("e2e", "command", built ? "The journey list did not check out; the journeys did not run." : "The build failed; the journeys did not run.");
       else {
         const json = path.join(artifacts, "e2e.json");
-        const packet = path.join(options.cwd, PACKET_REPORTER);
-        const reporters = ["list", "json", ...(existsSync(packet) ? [packet] : [])].join(",");
-        const ran = await step("e2e", [...playwright, "test", ...CONFIG, "--test-list", path.resolve(options.list), "--forbid-only", `--reporter=${reporters}`, ...(options.specs ?? []),
+        const ran = await step("e2e", [...playwright, "test", ...CONFIG, "--test-list", path.resolve(options.list), "--forbid-only", `--reporter=${browserReporters(options.cwd)}`, ...(options.specs ?? []),
           ...(options.shard ? [`--shard=${options.shard.current}/${options.shard.total}`] : [])],
         { ...env, GL_E2E_PREBUILT: "1", PLAYWRIGHT_JSON_OUTPUT_FILE: json });
         try { report.tests.e2e = readBlockingPlaywright(json, report); }

@@ -20,6 +20,7 @@ import type { AppHandlers } from "../src/app/types.ts";
 import { replySend, type Sending } from "../src/chat/send-started.ts";
 import * as imageFiles from "../src/chat/image-lifecycle.ts";
 import { saveAttachments } from "../src/chat/attachments.ts";
+import { OMITTED_IMAGE } from "../src/chat/window.ts";
 import { createGpuLease, type GpuLease } from "../src/gpu/lease.ts";
 import { createImageModule, type ImageModule } from "../src/image/module.ts";
 import { comfyInfo, ZIMAGE_FILES } from "./comfy/info.ts";
@@ -38,6 +39,8 @@ import { openThreadStore, type ThreadStore } from "../src/threads/store.ts";
 import { type WsServer, startWsServer } from "../src/ws/server.ts";
 
 const TOKEN = "app-test-token";
+/** How long a look for Ollama may go unanswered. No test here is about that time, and half a second was too short for an Ollama that was there, on a busy machine. */
+const PROBE_MS = 20_000;
 const MODEL = "qwen3.5:9b";
 const SHOW = JSON.parse(readFileSync(new URL("../src/fit/fixtures/show-qwen3-5-9b.json", import.meta.url), "utf8")) as unknown;
 const TAGS = { models: [{ name: MODEL, model: MODEL, size: 6594474711, digest: "sha256:a", modified_at: "2026-11-01T10:00:00Z" }] };
@@ -117,6 +120,8 @@ interface Rig {
   runtime: OllamaRuntime;
   ollama: FakeServer;
   gpu: Gpu;
+  /** How often this computer's memory was read. */
+  memoryReads(): number;
   /** The app's GPU lease; present only when the rig was built with an image module. */
   lease: GpuLease | undefined;
   setChat(route: ChatRoute): void;
@@ -141,6 +146,11 @@ interface Rig {
   turnOf(id: string): string | undefined;
   /** The end of that start's turn. */
   endOf(id: string): Promise<void>;
+  /**
+   * A turn says its last event, then puts down what it held, and only then does its chat take the
+   * next message at once. The ends to wait for: of each turn in the chat that has said its last event.
+   */
+  over(threadId: string): Promise<void>[];
 }
 
 /**
@@ -207,13 +217,14 @@ async function rig(opts: { ollamaUp?: boolean; image?: (lease: GpuLease, store: 
     // %LOCALAPPDATA%\Programs would read as "stopped" instead of missing.
     home: path.join(dir, "home"),
     systemModelsDirs: [],
-    probeTimeoutMs: 500,
+    probeTimeoutMs: PROBE_MS,
   });
   const catalog = createModelCatalog(() => runtime.baseUrl());
   cleanups.push(() => catalog.stop()); // no discovery retry outlives the test (MP2-04)
   const gpu: Gpu = { freeMib: 15000, memAvailableKb: 30_000_000, ...opts.gpu };
   const storedAtDonePush: number[] = [];
   const listedAtDone: ReplyListed[] = [];
+  let memoryReads = 0;
   const fitReads = {
     runNvidiaSmi: async (args: readonly string[]) => {
       if (!args[0]?.startsWith("--query-gpu")) return gpu.apps ?? "";
@@ -222,7 +233,10 @@ async function rig(opts: { ollamaUp?: boolean; image?: (lease: GpuLease, store: 
     },
     // A send judges system memory by what the computer has, so a test that wants a refusal for
     // memory needs a small computer, not a busy one: under 2 GB free here is a 3 GB machine.
-    readMeminfo: async () => `MemTotal: ${gpu.memAvailableKb < 2_000_000 ? 3_000_000 : 32541464} kB\nMemAvailable: ${gpu.memAvailableKb} kB\n`,
+    readMeminfo: async () => {
+      memoryReads++;
+      return `MemTotal: ${gpu.memAvailableKb < 2_000_000 ? 3_000_000 : 32541464} kB\nMemAvailable: ${gpu.memAvailableKb} kB\n`;
+    },
   };
 
   let server: WsServer | undefined;
@@ -289,18 +303,18 @@ async function rig(opts: { ollamaUp?: boolean; image?: (lease: GpuLease, store: 
   });
   cleanups.push(() => app.shutdown());
   // Every kind ordered, as the app runs: a writer that pushes without its number fails here.
-  const taken = new Map<string, { turnId: string; ended: Promise<void> }>();
+  const taken = new Map<string, { threadId: string; turnId: string; ended: Promise<void> }>();
   const send = app.handlers["reply.send"];
   const handlers: AppHandlers = {
     ...app.handlers,
     "reply.send": async (params, ctx) => {
       const answer = await send(params, ctx);
       const started = app.started(params.id);
-      if (started !== undefined) taken.set(params.id, started);
+      if (started !== undefined) taken.set(params.id, { threadId: params.threadId, turnId: started.turnId, ended: started.ended });
       return answer;
     },
   };
-  server = await startWsServer({ port: 0, token: TOKEN, allowedOrigins: [], handlers, log: () => undefined });
+  server = await within(25_000, startWsServer({ port: 0, token: TOKEN, allowedOrigins: [], handlers, log: () => undefined }), "the socket server listening");
   const ws = server;
   cleanups.push(() => ws.close());
 
@@ -309,10 +323,10 @@ async function rig(opts: { ollamaUp?: boolean; image?: (lease: GpuLease, store: 
   const protocolErrors: WireError[] = [];
   const client = createClient(sock as unknown as SocketLike, { timeoutMs: 5000, onProtocolError: (e) => protocolErrors.push(e) });
   cleanups.push(() => expect(protocolErrors).toEqual([]));
-  await new Promise<void>((resolve, reject) => {
+  await within(25_000, new Promise<void>((resolve, reject) => {
     sock.once("open", () => resolve());
     sock.once("error", reject);
-  });
+  }), "the window's socket opening");
 
   for (const channel of ["reply.words", "runtime.changed", "models.changed", "threads.changed", "models.speed", "fit.changed"] as const) {
     client.subscribe(channel, (payload) => seen(channel, payload));
@@ -338,11 +352,15 @@ async function rig(opts: { ollamaUp?: boolean; image?: (lease: GpuLease, store: 
     if (started === undefined) throw new Error(`send ${id} was not taken for a start`);
     return started.ended;
   };
+  const over = (threadId: string) => {
+    const said = new Set(pushes.flatMap((p) => p.channel === "turn" && ["done", "error"].includes((p.payload as TurnSaid).event.type) ? [(p.payload as TurnSaid).turnId] : []));
+    return [...taken.values()].filter((t) => t.threadId === threadId && said.has(t.turnId)).map((t) => t.ended);
+  };
 
   // The pushes below come from this discover(): runtime.changed, then the
   // catalog refresh it triggers, then models.changed.
-  await runtime.discover();
-  return { app, server, client, store, runtime, ollama, gpu, lease, setChat: (r) => (chat = r), setShow: (r) => (show = r), pushes, storedAtDonePush, listedAtDone, catalog, setTags: (t) => (tags = t), waitFor, ps, memory, loader, turnOf: (id) => taken.get(id)?.turnId, endOf };
+  await within(25_000, runtime.discover(), "the first look for Ollama");
+  return { app, server, client, store, runtime, ollama, gpu, memoryReads: () => memoryReads, lease, setChat: (r) => (chat = r), setShow: (r) => (show = r), pushes, storedAtDonePush, listedAtDone, catalog, setTags: (t) => (tags = t), waitFor, ps, memory, loader, turnOf: (id) => taken.get(id)?.turnId, endOf, over };
 }
 
 const turnEvents = (r: Rig, turnId: string) =>
@@ -359,6 +377,9 @@ const stages = (r: Rig, turnId: string) => turnEvents(r, turnId).flatMap((e) => 
  */
 async function sendTurn(r: Rig, params: Sending): Promise<{ id: string; turnId: string; question?: Message }> {
   const send = replySend(params);
+  // With nothing to wait for, the send leaves in this same step: a test may follow it with another call.
+  const ends = r.over(params.threadId);
+  if (ends.length > 0) await Promise.all(ends);
   const answer = await r.client.call("reply.send", send);
   if (answer.answer === "gone") {
     if (answer.question !== undefined) return { id: send.id, turnId: `saved-${answer.question.id}`, question: answer.question };
@@ -373,10 +394,10 @@ async function sendTurn(r: Rig, params: Sending): Promise<{ id: string; turnId: 
   throw new WireError("turn-active", `thread ${params.threadId} already has a reply on its way${behind(reply)}`);
 }
 
-/** The reply a waiting message waits behind, for the error that names it. */
+/** What a waiting message waits behind, for the error that names it: a reply by its id, or the stage and the cause. */
 function behind(reply: Reply): string {
   const w = reply.stage === "queued" ? reply.waitFor : undefined;
-  return w?.what === "reply" || w?.what === "retry" ? `: ${w.reply}` : "";
+  return w?.what === "reply" || w?.what === "retry" ? `: ${w.reply}` : ` (${reply.stage}, waits for ${w?.what ?? "nothing named"})`;
 }
 
 /** sendTurn, then the start: its saved question, or its refusal (the turn's error event) as a WireError. */
@@ -452,10 +473,11 @@ it("tells the model, and only the model, when a text-only follow-up omits earlie
   await r.waitFor("turn", p => p.turnId === next.turnId && p.event.type === "delta" && p.event.text !== "");
   const listed = await r.client.call("reply.list", {});
   await r.waitFor("turn", p => p.turnId === next.turnId && p.event.type === "done");
-  expect(JSON.stringify(r.ollama.requests.filter(q => q.path === "/api/chat").at(-1)?.body)).toContain("image was here and is unavailable");
+  expect(JSON.stringify(r.ollama.requests.filter(q => q.path === "/api/chat").at(-1)?.body)).toContain(OMITTED_IMAGE);
   // the person sees nothing of it (owner, chat row 17): not live, not listed, not saved
-  expect(JSON.stringify([listed, events(r, next.turnId)])).not.toContain("contextNotice");
-  expect(r.store.getThread(thread.id).messages.at(-1)).not.toHaveProperty("contextNotice");
+  expect(events(r, next.turnId).map((e) => e.type)).toContain("done");
+  expect(JSON.stringify([listed, events(r, next.turnId)])).not.toContain(OMITTED_IMAGE);
+  expect(JSON.stringify(r.store.getThread(thread.id).messages)).not.toContain(OMITTED_IMAGE);
   expect(r.store.getThread(thread.id).messages[0]?.content).toBe("chart");
 });
 
@@ -649,6 +671,8 @@ describe("a send", () => {
     cleanups.push(off);
     const answer = await sendTurn(r, { threadId: thread.id, content: "hello", model: MODEL, numCtx: 16384 }).then((a) => { answered = true; return a; });
     expect(answer).toEqual({ id: expect.any(String), turnId: expect.any(String) });
+    // The turn's events are heard in process; the window hears of the question over its socket, later.
+    await vi.waitFor(() => expect(firstEvent).toHaveLength(1), { timeout: 20_000 });
     await r.waitFor("turn", (p) => p.turnId === answer.turnId && p.event.type === "done");
     expect(firstEvent).toEqual([{ type: "start", answered: true }]);
   });
@@ -767,6 +791,7 @@ describe("a send", () => {
     ]);
     expect(got.messages[1]?.id).toBe(done.event.message.id);
     await r.waitFor("threads.changed", (p) => p.threadId === t.id);
+    await r.endOf(sent.id);
     expect(r.app.activeTurns()).toBe(0);
     expect(await r.client.call("reply.list", {})).toEqual([]);
   });
@@ -860,9 +885,15 @@ async function freshRow(r: Rig, model: string, numCtx: number, verdict: string) 
   return at(await r.waitFor("fit.changed", (t) => t.reading.seq > seen && at(t)?.verdict === verdict))!;
 }
 
-/** One turn against a fake whose /api/show is `show`; returns the chat request body. */
+/**
+ * One turn whose own /api/show answers `show`; returns the chat request body. The model list is read
+ * first, from an Ollama that says the model chats: with no chat model in a list it has read, the
+ * server keeps a message until one is downloaded, and whether it had read one yet was chance.
+ */
 const sendWith = async (show: unknown, think: boolean) => {
-  const r = await rig({ show });
+  const r = await rig();
+  await r.waitFor("models.changed", (m) => m.some((x) => x.name === MODEL));
+  r.setShow((res) => json(res, 200, show));
   const bodies: Array<Record<string, unknown>> = [];
   r.setChat((res, body) => {
     bodies.push(body as Record<string, unknown>);
@@ -901,8 +932,11 @@ describe("the fit table", () => {
     const t = await r.client.call("threads.create", {});
     const sent = await sendStarted(r, { threadId: t.id, content: "x", model: MODEL, numCtx: 16384 });
     await r.waitFor("turn", (p) => p.turnId === sent.turnId && p.event.type === "done");
+    await r.endOf(sent.id);
+    await vi.waitFor(async () => expect((await r.client.call("fit.table", {})).reading.seq).toBeGreaterThanOrEqual(before + 2), { timeout: 20_000 });
+    // the turn's two, and the one that proves nothing else was running
     await fitSettled(r);
-    expect((await r.client.call("fit.table", {})).reading.seq).toBe(before + 2);
+    expect((await r.client.call("fit.table", {})).reading.seq).toBe(before + 3);
   });
 
   it("a finished download gives the new model its rows, with no restart", async () => {
@@ -1008,6 +1042,7 @@ describe("a send and the think flag", () => {
     expect(await r.client.call("reply.stop", { id: sent.turnId })).toMatchObject({ answer: "done" });
     const end = await r.waitFor("turn", (p) => p.turnId === sent.turnId && p.event.type === "error", 1000);
     expect(end.event).toMatchObject({ type: "error", code: "cancelled" });
+    await r.endOf(sent.id);
     expect(r.app.activeTurns()).toBe(0);
     expect(r.lease?.status().holders).toBe(0);
     expect(r.ollama.requests.filter((q) => q.path === "/api/chat")).toEqual([]);
@@ -1018,6 +1053,7 @@ describe("a send and the think flag", () => {
     expect(await r.client.call("reply.stop", { id: sent.turnId })).toMatchObject({ answer: "done" });
     const end = await r.waitFor("turn", (p) => p.turnId === sent.turnId && p.event.type === "error", 1000);
     expect(end.event).toMatchObject({ type: "error", code: "cancelled" });
+    await r.endOf(sent.id);
     expect(r.app.activeTurns()).toBe(0);
     expect(r.ollama.requests.filter((q) => q.path === "/api/chat")).toEqual([]);
   });
@@ -1037,7 +1073,7 @@ describe("a send and the think flag", () => {
 async function until(ok: () => boolean, timeoutMs = 2000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!ok()) {
-    if (Date.now() > deadline) throw new Error(`condition not met within ${timeoutMs} ms`);
+    if (Date.now() > deadline) throw new Error(`condition not met within ${timeoutMs} ms: ${String(ok)}`);
     await sleep(10);
   }
 }
@@ -1050,28 +1086,36 @@ function within<T>(ms: number, p: Promise<T>, what: string): Promise<T> {
 }
 
 /**
- * A started turn whose think probe never answers: the fit check's /api/show
- * answers, every later one hangs. The rig has a lease, so the turn holds a claim.
+ * No fit table build is running or waiting, so the next /api/show is not one of the table's. The
+ * runtime and the model list each ask for a build as they change, so both come first. A trigger
+ * starts a build in the same step only when none runs, and a build's first step reads the memory:
+ * this triggers until one does, and waits for that build to end. It costs one build.
  */
-/** The fit table reads /api/show too, after the runtime, the catalog or a job changes: let its builds finish. */
 async function fitSettled(r: Rig): Promise<void> {
-  await r.client.call("fit.table", {});
-  for (let seen = -1; seen !== r.ollama.requests.length; ) {
-    seen = r.ollama.requests.length;
-    await sleep(60);
+  await r.waitFor("models.changed", (m) => m.length > 0, 20_000);
+  const newest = async () => (await r.app.handlers["fit.table"]({}, { clientId: 1 })).reading.seq;
+  for (let idle = false; !idle; ) {
+    await new Promise((resolve) => setImmediate(resolve));
+    const seq = await newest();
+    const reads = r.memoryReads();
+    r.app.fitTable.changed();
+    idle = r.memoryReads() > reads;
+    // the build just started, or the one that was running and the one now waiting behind it
+    const builds = idle ? 1 : 2;
+    await vi.waitFor(async () => expect(await newest()).toBeGreaterThanOrEqual(seq + builds), { timeout: 20_000, interval: 5 });
   }
 }
 
+/**
+ * A started turn whose think probe never answers: the fit check's /api/show
+ * answers, every later one hangs. The rig has a lease, so the turn holds a claim.
+ */
 /** With `settings` and no think asked, the stalled show is the one that reads the installed system prompt. */
 async function stalledThinkTurn(more: Pick<Parameters<typeof rig>[0] & object, "settings"> = {}, think: boolean | undefined = true) {
   const r = await rig({ image: idleComfy("external", () => undefined).build, ...more });
   // The catalog reads each model's capabilities with /api/show too (runtime/models.ts), on the
-  // runtime's ready event. Wait until it lists the model: its capabilities are then cached by
-  // digest, so the stall below meets only the turn's own calls (fit check, then think probe).
-  for (let i = 0; !(await r.client.call("models.list", {})).models.some((m) => m.name === MODEL); i += 1) {
-    if (i > 100) throw new Error("the catalog never listed the model");
-    await sleep(20);
-  }
+  // runtime's ready event, and keeps them by digest once it has listed the model. After that and the
+  // table's builds, the stall below meets only the turn's own calls (fit check, then think probe).
   await fitSettled(r);
   let shows = 0;
   r.setShow((res) => {
@@ -2120,7 +2164,7 @@ async function stoppedOllama() {
   const ran = path.join(dir, "ran");
   writeFakeBinary(path.join(dir, "bin", "ollama"), `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(ran)}, "ran");\n`);
   const port = await freePort();
-  const ollama = createOllamaRuntime({ appDataDir: path.join(dir, "data"), home: path.join(dir, "home"), appPort: await freePort(), externalBaseUrl: `http://127.0.0.1:${port}`, env: { PATH: path.join(dir, "bin"), HOME: path.join(dir, "home") }, systemModelsDirs: [], probeTimeoutMs: 500 });
+  const ollama = createOllamaRuntime({ appDataDir: path.join(dir, "data"), home: path.join(dir, "home"), appPort: await freePort(), externalBaseUrl: `http://127.0.0.1:${port}`, env: { PATH: path.join(dir, "bin"), HOME: path.join(dir, "home") }, systemModelsDirs: [], probeTimeoutMs: PROBE_MS });
   cleanups.push(() => ollama.stop());
   const runtime = createRuntimeSwitch({ initialMode: "system", make: () => ollama });
   const store = openThreadStore(path.join(dir, "threads.sqlite"));
@@ -2156,7 +2200,8 @@ describe("runtime.discover, the phone's Retry (BD-02)", () => {
   it("a ready status is left alone, so a busy Ollama that misses a probe cannot look stopped", async () => {
     const { app, runtime, answering } = await stoppedOllama();
     const fake = await answering();
-    await look(app);
+    // This test is about the second look, so the first has to have found it.
+    expect(await look(app)).toMatchObject({ state: "ready" });
     await fake.close();
     expect(await look(app)).toMatchObject({ state: "ready" });
     expect(runtime.status().state).toBe("ready");
@@ -2166,7 +2211,7 @@ describe("runtime.discover, the phone's Retry (BD-02)", () => {
     const dir = cacheTmp();
     const release = await startReleaseServer(Buffer.from("never fetched"));
     cleanups.push(() => release.close());
-    const ollama = createOllamaRuntime({ appDataDir: path.join(dir, "data"), home: path.join(dir, "home"), appPort: await freePort(), externalBaseUrl: `http://127.0.0.1:${await freePort()}`, env: { PATH: path.join(dir, "empty"), HOME: path.join(dir, "home") }, systemModelsDirs: [], probeTimeoutMs: 500, allowInstall: true, manifest: { version: "9.9.9", url: release.url, sha256: "0".repeat(64), sizeBytes: 13, format: FAKE_RELEASE_FORMAT, verified: true, source: "test" } });
+    const ollama = createOllamaRuntime({ appDataDir: path.join(dir, "data"), home: path.join(dir, "home"), appPort: await freePort(), externalBaseUrl: `http://127.0.0.1:${await freePort()}`, env: { PATH: path.join(dir, "empty"), HOME: path.join(dir, "home") }, systemModelsDirs: [], probeTimeoutMs: PROBE_MS, allowInstall: true, manifest: { version: "9.9.9", url: release.url, sha256: "0".repeat(64), sizeBytes: 13, format: FAKE_RELEASE_FORMAT, verified: true, source: "test" } });
     cleanups.push(() => ollama.stop());
     const runtime = createRuntimeSwitch({ initialMode: "system", make: () => ollama });
     const store = openThreadStore(path.join(dir, "threads.sqlite"));
@@ -2191,6 +2236,7 @@ describe("turn failures", () => {
     expect(end.event).toMatchObject({ type: "error", code: "stream-error", message: "model runner crashed", partial: { content: "half ", interrupted: true } });
     expect(events(r, sent.turnId).filter((e) => e.type === "error")).toHaveLength(1);
     expect(r.store.getThread(t.id).messages.at(-1)).toMatchObject({ role: "assistant", content: "half ", interrupted: true });
+    await r.endOf(sent.id);
     expect(r.app.activeTurns()).toBe(0);
   });
 
@@ -2207,10 +2253,21 @@ describe("turn failures", () => {
   it("chat row 32: the saved reply keeps its times, and a question whose turn saved nothing keeps how it ended", async () => {
     const r = await rig();
     const think = (text: string) => line({ model: MODEL, message: { role: "assistant", content: "", thinking: text }, done: false });
-    r.setChat((res) => stream(res, [think("let me see"), piece("hi"), doneLine], 150));
+    // The 150 ms start once the server has taken the thinking in: from the write they would be shorter
+    // on its clock by however long the first chunk was on its way.
+    const thinking = gate();
+    r.setChat(async (res) => {
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      res.write(think("let me see"));
+      await thinking.shut;
+      await sleep(150);
+      res.end(piece("hi") + doneLine);
+    });
     const t = await r.client.call("threads.create", {});
     const before = Date.now();
     const sent = await sendStarted(r, { threadId: t.id, content: "q", model: MODEL, numCtx: 16384 });
+    await r.waitFor("turn", (p) => p.turnId === sent.turnId && p.event.type === "thinking");
+    thinking.open();
     const fin = await r.waitFor("turn", (p) => p.turnId === sent.turnId && p.event.type === "done");
     const times = fin.event.type === "done" ? fin.event.message.times : undefined;
     expect(times).toMatchObject({ ended: { reason: "done" }, spans: [{ from: 0 }], callsAt: {} });

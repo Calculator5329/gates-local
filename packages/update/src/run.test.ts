@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import type { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type TreeStop, commandEnv, createRunner, endTree, groupExists, realRunner } from "./run.ts";
@@ -24,6 +25,39 @@ afterEach(() => {
 });
 
 const pidIn = (file: string) => Number(readFileSync(file, "utf8").trim());
+/** How long a wait may take before it counts as a hang; each is for a state, never for a length of time. */
+const HANG = { timeout: 20_000, interval: 10 };
+const pidWritten = (file: string) => vi.waitFor(() => expect(existsSync(file) && readFileSync(file, "utf8")).toMatch(/^\d+\n/), HANG);
+
+/** The first match in what a process prints, or a failure once it has closed its output without one. */
+async function printed(out: Readable, pattern: RegExp): Promise<RegExpExecArray> {
+  let text = "";
+  for await (const chunk of out) {
+    text += String(chunk);
+    const found = pattern.exec(text);
+    if (found !== null) return found;
+  }
+  throw new Error(`the process ended without printing ${pattern}: ${text}`);
+}
+
+/** A command time limit that passes when the test says so, not when a clock does. */
+function commandDeadline() {
+  const budget = 60_000;
+  let pass: (() => void) | undefined;
+  const realTimeout = globalThis.setTimeout;
+  const timer = vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, ms, ...args) => {
+    const handle = realTimeout(callback, ms, ...args);
+    if (ms === budget) pass = () => {
+      clearTimeout(handle);
+      callback(...args);
+    };
+    return handle;
+  });
+  return { budget, expire: () => {
+    if (!pass) throw new Error("The command did not schedule its deadline");
+    pass();
+  }, restore: () => timer.mockRestore() };
+}
 
 describe("the environment a command gets", () => {
   const elsewhere = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_ALTERNATE_OBJECT_DIRECTORIES"];
@@ -42,30 +76,31 @@ describe("the environment a command gets", () => {
 
 it.skipIf(process.platform !== "linux").each(["orderly", "hard-exit", "early-exit", "exit-only", "updater"])("SN-CO-07 command groups end with their process (%s)", async mode => {
   const marker = path.join(r.base, "signal-cleanup");
-  const ready = path.join(r.base, "signal-ready");
   const groupFile = path.join(r.base, "signal-group");
   const leaf = `process.on('SIGTERM', () => { require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'cleaned'); ${mode === "orderly" ? "process.exit(0);" : ""} }); console.log('ready'); setInterval(() => {}, 1000);`;
   const command = `const child = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(leaf)}], { stdio: ['ignore', 'pipe', 'inherit'] }); process.on('SIGTERM', () => {}); child.stdout.pipe(process.stdout); child.on('exit', () => process.exit(0));`;
   const source = pathToFileURL(path.join(import.meta.dirname, "run.ts")).href;
-  const script = `import { realRunner } from ${JSON.stringify(source)};
+  // Only "orderly" is about a handler that gets to finish, so only there is the abort's grace out of the way.
+  const script = `import { createRunner, realRunner } from ${JSON.stringify(source)};
     import { writeFileSync } from 'node:fs';
     const controller = new AbortController();
-    const running = realRunner(process.execPath, ['-e', ${JSON.stringify(command)}], {
+    const runner = ${mode === "orderly" ? "createRunner({ abortGraceMs: 20_000 })" : "realRunner"};
+    const running = runner(process.execPath, ['-e', ${JSON.stringify(command)}], {
       cwd: ${JSON.stringify(r.clone)}, signal: controller.signal,
       onStart: pid => writeFileSync(${JSON.stringify(groupFile)}, String(pid)),
-      onOutput: chunk => { if (chunk.includes('ready')) { writeFileSync(${JSON.stringify(ready)}, 'ready'); ${mode === "exit-only" ? "process.exit(0);" : ""} } }
+      onOutput: chunk => { if (chunk.includes('ready')) { process.stdout.write('ready'); ${mode === "exit-only" ? "process.exit(0);" : ""} } }
     });
     ${mode === "updater" || mode === "exit-only" ? "" : `process.on('SIGTERM', () => { controller.abort(); ${mode === "orderly" ? "void running.then(() => process.exit(0));" : mode === "hard-exit" ? "setTimeout(() => process.exit(1), 25);" : "process.exit(0);"} });`}
     await running;`;
-  const parent = spawn(process.execPath, ["--input-type=module", "--no-warnings", "-e", script], { stdio: "ignore" });
+  const parent = spawn(process.execPath, ["--input-type=module", "--no-warnings", "-e", script], { stdio: ["ignore", "pipe", "ignore"] });
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(resolve => parent.once("exit", (code, signal) => resolve({ code, signal })));
   let group: number | undefined;
   try {
-    await vi.waitFor(() => expect(existsSync(ready)).toBe(true), { timeout: 5000 });
+    await printed(parent.stdout, /ready/);
     group = pidIn(groupFile);
     if (mode !== "exit-only") parent.kill("SIGTERM");
     expect(await exited).toEqual(mode === "updater" ? { code: null, signal: "SIGTERM" } : { code: mode === "hard-exit" ? 1 : 0, signal: null });
-    await vi.waitFor(() => expect(groupExists(group ?? 0)).toBe(false), { timeout: 1000 });
+    await vi.waitFor(() => expect(groupExists(group ?? 0)).toBe(false), HANG);
     if (mode !== "hard-exit" && mode !== "early-exit") expect(existsSync(marker)).toBe(mode === "orderly");
   } finally {
     if (parent.exitCode === null && parent.signalCode === null) { parent.kill("SIGKILL"); await exited; }
@@ -78,7 +113,7 @@ it.skipIf(process.platform === "win32")("SN-CO-02 abort lets a SIGTERM handler c
   const marker = path.join(r.base, "cleaned-up");
   const controller = new AbortController();
   const signals: NodeJS.Signals[] = [];
-  const runner = createRunner({ signal: (pid, signal) => {
+  const runner = createRunner({ abortGraceMs: 20_000, signal: (pid, signal) => {
     signals.push(signal);
     try { process.kill(-pid, signal); } catch { /* Already exited. */ }
   } });
@@ -87,6 +122,25 @@ it.skipIf(process.platform === "win32")("SN-CO-02 abort lets a SIGTERM handler c
   expect(result).toMatchObject({ failure: "aborted" });
   expect(signals).toEqual(["SIGTERM"]);
   expect(existsSync(marker)).toBe(true);
+});
+
+it.skipIf(process.platform === "win32")("SN-CO-02 an aborted command gets 300 ms to end on SIGTERM unless the runner is told otherwise", async () => {
+  const controller = new AbortController();
+  const signals: NodeJS.Signals[] = [];
+  const runner = createRunner({ exists: () => !signals.includes("SIGKILL"), signal: (pid, signal) => {
+    signals.push(signal);
+    if (signal === "SIGKILL") process.kill(-pid, signal);
+  } });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    const running = runner("sh", ["-c", "exec sleep 30"], { cwd: r.clone, signal: controller.signal });
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(299);
+    expect(signals).toEqual(["SIGTERM"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(await running).toMatchObject({ failure: "aborted" });
+  } finally { vi.useRealTimers(); }
 });
 
 it("aborting a command stops its process group and prevents another command starting", async () => {
@@ -118,13 +172,10 @@ it.runIf(process.platform === "linux" && existsSync("/usr/bin/python3")).each([f
   // its own zombie. No orphan is left for the host's init process to collect.
   const parent = spawn("/usr/bin/python3", ["-u", "-c", `import os,sys\n${liveParent ? "os.setsid()\n" : ""}pid=os.fork()\nif pid == 0:\n ${liveParent ? "pass" : "os.setsid()"}\n os._exit(0)\nprint(pid, os.getpid(), flush=True)\nsys.stdin.readline()\nos.waitpid(pid, 0)\n`], { stdio: ["pipe", "pipe", "pipe"] });
   const exited = once(parent, "exit");
-  let output = "";
-  parent.stdout.on("data", chunk => { output += String(chunk); });
   try {
-    await vi.waitFor(() => expect(output.trim()).toMatch(/^\d+ \d+$/));
-    const [pid, parentPid] = output.trim().split(" ").map(Number);
+    const [, pid, parentPid] = (await printed(parent.stdout, /^(\d+) (\d+)\n/)).map(Number);
     if (pid === undefined || parentPid === undefined) throw new Error("Missing fixture process IDs");
-    await vi.waitFor(() => expect(readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)?.[0]).toBe("Z"));
+    await vi.waitFor(() => expect(readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)?.[0]).toBe("Z"), HANG);
     const group = liveParent ? parentPid : pid;
     expect(() => process.kill(-group, 0)).not.toThrow();
     expect(groupExists(group)).toBe(liveParent);
@@ -139,13 +190,11 @@ it.runIf(process.platform === "linux" && existsSync("/usr/bin/python3"))("AV-04 
   const program = "import ctypes,os,sys\nassert ctypes.CDLL(None).prctl(36,1,0,0,0) == 0\nr,w=os.pipe()\nleader=os.fork()\nif leader == 0:\n os.setsid()\n os.close(w)\n worker=os.fork()\n if worker == 0:\n  os.write(1,b'worker %d\\n' % os.getpid())\n  os.read(r,1)\n  os._exit(0)\n os._exit(0)\nos.close(r)\nos.write(1,b'leader %d\\n' % leader)\nsys.stdin.readline()\nos.close(w)\nos.waitpid(leader,0)\nos.waitpid(-1,0)\n";
   const collector = spawn("/usr/bin/python3", ["-u", "-c", program], { stdio: ["pipe", "pipe", "pipe"] });
   const exited = once(collector, "exit");
-  let output = "";
-  collector.stdout.on("data", chunk => { output += String(chunk); });
   try {
-    await vi.waitFor(() => expect(output).toMatch(/worker \d+/));
-    await vi.waitFor(() => expect(output).toMatch(/leader \d+/));
-    const leader = Number(/leader (\d+)/.exec(output)?.[1]);
-    await vi.waitFor(() => expect(readFileSync(`/proc/${leader}/stat`, "utf8").split(") ").at(-1)?.[0]).toBe("Z"));
+    // The two lines come in either order, and both have to be there.
+    const { input } = await printed(collector.stdout, /worker \d+\n[^]*leader \d+\n|leader \d+\n[^]*worker \d+\n/);
+    const leader = Number(/leader (\d+)/.exec(input)?.[1]);
+    await vi.waitFor(() => expect(readFileSync(`/proc/${leader}/stat`, "utf8").split(") ").at(-1)?.[0]).toBe("Z"), HANG);
     expect(groupExists(leader)).toBe(true);
   } finally { collector.stdin.end("\n"); await exited; }
 });
@@ -154,33 +203,50 @@ describe.skipIf(process.platform === "win32")("a command that runs past its time
   it("AW-02 Windows timeout never taskkills an exited root whose descendant holds its pipe", async () => {
     const taskkill = vi.fn(async () => 128);
     const runner = createRunner({ platform: "win32", exists: () => false, taskkill });
+    const clock = commandDeadline();
     let group: number | undefined;
     try {
-      const result = await runner("sh", ["-c", "sleep 5 &"], { cwd: r.clone, timeoutMs: 200, onStart: pid => { group = pid; } });
+      const running = runner("sh", ["-c", "sleep 30 &"], { cwd: r.clone, timeoutMs: clock.budget, onStart: pid => { group = pid; } });
+      // Node drops the id in the same step in which it learns of the exit; until then kill finds at least a zombie.
+      await vi.waitFor(() => expect(() => process.kill(group ?? 0, 0)).toThrow("ESRCH"), HANG);
+      clock.expire();
+      const result = await running;
       expect.soft(taskkill).not.toHaveBeenCalled();
       expect(result).toMatchObject({ code: null, failure: "timeout", treeStillRunning: true });
-    } finally { if (group !== undefined) await endTree(group); }
+    } finally { clock.restore(); if (group !== undefined) await endTree(group); }
   });
 
   it("ends the grandchild holding the pipes too, and answers within a bound", async () => {
     const file = path.join(r.base, "grandchild.pid");
-    const started = performance.now();
-    const result = await realRunner("sh", ["-c", `sleep 30 & echo $! > "${file}"; wait`], { cwd: r.clone, timeoutMs: 300 });
-    expect(result).toMatchObject({ code: null, failure: "timeout" });
-    expect(result.treeStillRunning).toBeUndefined();
-    expect(performance.now() - started).toBeLessThan(12_000);
-    expect(isAlive(pidIn(file))).toBe(false);
+    const clock = commandDeadline();
+    try {
+      const running = realRunner("sh", ["-c", `sleep 30 & echo $! > "${file}"; wait`], { cwd: r.clone, timeoutMs: clock.budget });
+      await pidWritten(file);
+      const expired = performance.now();
+      clock.expire();
+      const result = await running;
+      expect(result).toMatchObject({ code: null, failure: "timeout" });
+      expect(result.treeStillRunning).toBeUndefined();
+      expect(performance.now() - expired).toBeLessThan(12_000);
+      expect(isAlive(pidIn(file))).toBe(false);
+    } finally { clock.restore(); }
   });
 
   it("escalates to SIGKILL for a tree that ignores SIGTERM", async () => {
     const file = path.join(r.base, "stubborn.pid");
-    const started = performance.now();
     const runner = createRunner({ graceMs: 150 });
-    const result = await runner("sh", ["-c", `trap "" TERM; sleep 30 & echo $! > "${file}"; wait`], { cwd: r.clone, timeoutMs: 300 });
-    expect(result).toMatchObject({ failure: "timeout" });
-    expect(result.treeStillRunning).toBeUndefined();
-    expect(performance.now() - started).toBeLessThan(12_000);
-    expect(isAlive(pidIn(file))).toBe(false);
+    const clock = commandDeadline();
+    try {
+      const running = runner("sh", ["-c", `trap "" TERM; sleep 30 & echo $! > "${file}"; wait`], { cwd: r.clone, timeoutMs: clock.budget });
+      await pidWritten(file);
+      const expired = performance.now();
+      clock.expire();
+      const result = await running;
+      expect(result).toMatchObject({ failure: "timeout" });
+      expect(result.treeStillRunning).toBeUndefined();
+      expect(performance.now() - expired).toBeLessThan(12_000);
+      expect(isAlive(pidIn(file))).toBe(false);
+    } finally { clock.restore(); }
   });
 
   it("says so and answers within the bound when the tree cannot be confirmed ended", async () => {

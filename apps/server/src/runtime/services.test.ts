@@ -159,7 +159,7 @@ it("S-02: a preload's fit reads the URL the load captured, not whatever the runt
 });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = (ready: () => boolean) => vi.waitFor(() => expect(ready()).toBe(true), { timeout: 20_000 });
+const until = (ready: () => boolean) => vi.waitFor(() => expect(ready(), `condition not reached within 20000 ms: ${String(ready)}`).toBe(true), { timeout: 20_000 });
 /** A promise and the function that resolves it. */
 function signalled(): { promise: Promise<void>; resolve: () => void } {
   let release: (() => void) | undefined;

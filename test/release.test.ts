@@ -429,12 +429,14 @@ test("the check splits in two: the correctness half runs the tests and can tag, 
 function shardedFixture(extraCli: readonly string[] = []) {
   const f = protocolFixture(extraCli);
   writeFileSync(path.join(f.cwd, "specs.json"), JSON.stringify(["a.spec.ts", "b.spec.ts", "c.spec.ts", "d.spec.ts", "e.spec.ts"]));
-  f.git("add", "specs.json"); f.git("commit", "-m", "five spec files"); f.git("push", "origin", "main");
+  mkdirSync(path.join(f.cwd, "test/e2e/packet"), { recursive: true });
+  writeFileSync(path.join(f.cwd, "test/e2e/packet/reporter.ts"), "");
+  f.git("add", "specs.json", "test/e2e/packet/reporter.ts"); f.git("commit", "-m", "five spec files"); f.git("push", "origin", "main");
   return { ...f, sha: f.git("rev-parse", "HEAD") };
 }
 
 test("the browser step runs as shards at once, each on its own network and folders, and together they run every listed test", async () => {
-  const f = shardedFixture(['if (name === "e2e") fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE + ".seen", JSON.stringify({ home: process.env.HOME, data: process.env.GL_E2E_DATA_ROOT, prebuilt: process.env.GL_E2E_PREBUILT, net: fs.readlinkSync("/proc/self/ns/net") }));']);
+  const f = shardedFixture(['if (name === "e2e") fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE + ".seen", JSON.stringify({ home: process.env.HOME, data: process.env.GL_E2E_DATA_ROOT, prebuilt: process.env.GL_E2E_PREBUILT, net: fs.readlinkSync("/proc/self/ns/net"), reporters: process.argv.find(a => a.startsWith("--reporter=")) }));']);
   const durations = path.join(f.dir, "durations.json");
   writeFileSync(durations, JSON.stringify({ "a.spec.ts": 100, "b.spec.ts": 10, "c.spec.ts": 10, "d.spec.ts": 10, "e.spec.ts": 10 }));
   const report = await runReleaseCheck({ cwd: f.cwd, remote: f.remote, commit: f.sha, reportPath: path.join(f.dir, "sharded.json"), part: "correctness", shards: 3, durations });
@@ -452,6 +454,7 @@ test("the browser step runs as shards at once, each on its own network and folde
   const seen = [1, 2, 3].map((i) => JSON.parse(readFileSync(path.join(f.dir, "sharded.json.artifacts", `e2e-${i}.json.seen`), "utf8")) as Record<string, string>);
   for (const key of ["home", "data", "net"]) expect(new Set(seen.map((s) => s[key])).size, key).toBe(3);
   expect(seen.map((s) => s["prebuilt"])).toEqual(["1", "1", "1"]);
+  for (const s of seen) expect(s["reporters"], "a red leaves a bug packet, as in the gate").toMatch(/^--reporter=list,json,\/.+\/test\/e2e\/packet\/reporter\.ts$/);
 }, 30_000);
 
 test("a shard that runs fewer tests than it was given fails the check by name", async () => {
@@ -771,17 +774,21 @@ test("interrupting a running check stops its child and preserves a failed report
   f.git("add", "unit.cjs"); f.git("commit", "-m", "interrupt fixture"); f.git("push", "origin", "main");
   const abort = new AbortController();
   const watcher = watch(f.dir);
-  const started = new Promise<void>((resolve) => watcher.on("change", () => { if (existsSync(marker)) resolve(); }));
+  // The file is there a moment before the id is in it, and Number("") is 0, which no process has.
+  const started = new Promise<void>((resolve) => watcher.on("change", () => { if (existsSync(marker) && readFileSync(marker, "utf8")) resolve(); }));
   const reportPath = path.join(f.dir, "interrupted.json");
   const checked = runReleaseCheck({ cwd: f.cwd, remote: f.remote, commit: f.git("rev-parse", "HEAD"), reportPath, signal: abort.signal });
   try {
     await started;
     abort.abort();
     const result = await checked;
-    expect(result.status).toBe("failed");
-    expect(result.scratchRemoved, JSON.stringify(result.failures)).toBe(true);
-    expect(result.steps.find((s) => s.name === "verify")?.exitCode).toBe(130);
-    expect(existsSync(reportPath)).toBe(true);
-    expect(processAlive(Number(readFileSync(marker, "utf8")))).toBe(false);
+    const whole = JSON.stringify(result, null, 2);
+    expect(result.status, whole).toBe("failed");
+    expect(result.scratchRemoved, whole).toBe(true);
+    expect(result.steps.find((s) => s.name === "verify")?.exitCode, whole).toBe(130);
+    expect(existsSync(reportPath), whole).toBe(true);
+    const child = Number(readFileSync(marker, "utf8"));
+    expect(child).toBeGreaterThan(0);
+    expect(processAlive(child), whole).toBe(false);
   } finally { watcher.close(); abort.abort(); await checked; }
 }, 30_000);

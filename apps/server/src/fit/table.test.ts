@@ -23,6 +23,7 @@ const INSTALLED: TableModel[] = [{ name: GEMMA, downloadBytes: WEIGHTS, installe
 
 let server: FakeServer | undefined;
 afterEach(async () => {
+  vi.restoreAllMocks();
   await server?.close();
   server = undefined;
 });
@@ -55,11 +56,19 @@ function card(runnerMib = Math.round(11.0e9 / MIB)): NvidiaSmiRunner & { totals:
   return run;
 }
 
+/** How long a wait may take before it counts as a hang; every wait here is on a state, never on time. */
+const HANG = { timeout: 20_000, interval: 5 };
+
 function table(s: FakeServer, smi: NvidiaSmiRunner, deps: Partial<FitTableDeps> = {}) {
   const pushed: FitTable[] = [];
   let clock = 1_000;
+  // A build asks for the address once, before it waits on anything: this counts the builds begun.
+  let begun = 0;
   const t = createFitTable({
-    baseUrl: () => s.baseUrl,
+    baseUrl: () => {
+      begun++;
+      return s.baseUrl;
+    },
     fit: { runNvidiaSmi: smi, readMeminfo: MEMINFO, now: () => clock++ },
     models: async () => INSTALLED,
     busy: () => [],
@@ -68,17 +77,36 @@ function table(s: FakeServer, smi: NvidiaSmiRunner, deps: Partial<FitTableDeps> 
     boot: "boot-1",
     ...deps,
   });
-  return { t, pushed };
+  /** The newest table once no build is running or waiting: every build begun has finished. Needs one pushed table, since asking before that builds. */
+  const idle = async (): Promise<FitTable> => {
+    await vi.waitFor(() => expect(pushed.length).toBeGreaterThan(0), HANG);
+    return vi.waitFor(async () => {
+      // A build that follows another begins in the same turn of the loop that ended the first.
+      await new Promise((resolve) => setImmediate(resolve));
+      const x = await t.get();
+      expect(x.reading.seq).toBe(begun);
+      return x;
+    }, HANG);
+  };
+  return { t, pushed, idle, begun: () => begun };
 }
 
+/** Holds each /api/ps answer until `open`, which may come before the request does. */
+function held() {
+  let open!: () => void;
+  const shut = new Promise<void>((resolve) => (open = resolve));
+  return { hold: () => shut, open };
+}
+/** A build is under way and waits on /api/ps. */
+const reading = (s: FakeServer) => vi.waitFor(() => expect(s.requests.filter((q) => q.path === "/api/ps")).toHaveLength(1), HANG);
+
 const needs = (t: FitTable, model = GEMMA) => t.rows.filter((r) => r.model === model).map((r) => r.needVramBytes);
-const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 /** The table once a build newer than `seq` has finished: a busy machine can take longer than any fixed wait. */
 const newer = (t: ReturnType<typeof table>["t"], seq: number) => vi.waitFor(async () => {
   const x = await t.get();
   expect(x.reading.seq).toBeGreaterThan(seq);
   return x;
-});
+}, HANG);
 
 it("every context of one model is stated on one basis: a larger context never needs less", async () => {
   const s = await ollama({ models: [SPILLED] });
@@ -124,78 +152,77 @@ it("a copy wholly on the GPU replaces the estimate with its measurement; a parti
 });
 
 it("builds never overlap: triggers during a build make one more, and pushed tables rise in seq", async () => {
-  let release!: () => void;
-  let gate: Promise<void> | undefined = new Promise((resolve) => (release = resolve));
-  const s = await ollama({ models: [SPILLED] }, () => gate ?? Promise.resolve());
+  const ps = held();
+  const s = await ollama({ models: [SPILLED] }, ps.hold);
   let runnerMib = Math.round(11.0e9 / MIB);
   // Each reading differs, so every build is pushed.
   const changing: NvidiaSmiRunner = async (args) => {
     runnerMib += 100;
     return card(runnerMib)(args);
   };
-  const { t, pushed } = table(s, changing);
+  const { t, pushed, idle, begun } = table(s, changing);
   t.changed();
   t.changed();
   t.changed();
-  await settled();
-  gate = undefined;
-  release();
-  await settled();
-  await settled();
+  await reading(s);
+  expect(begun()).toBe(1);
+  ps.open();
+  expect((await idle()).reading.seq).toBe(2);
   expect(pushed.map((x) => x.reading.seq)).toEqual([1, 2]);
 });
 
 it("each trigger builds once; a trigger during a load waits for the load to end", async () => {
   const s = await ollama({ models: [SPILLED] });
   const smi = card();
-  const { t } = table(s, smi);
+  const { t, idle, begun } = table(s, smi);
   t.changed();
-  await settled();
+  expect((await idle()).reading.seq).toBe(1);
   expect(smi.totals).toBe(1);
   t.load({ model: GEMMA, numCtx: 32768, state: "loading" });
   t.changed();
   t.changed();
-  await settled();
-  expect(smi.totals, "no table while a load is half counted").toBe(1);
+  expect(begun(), "no table while a load is half counted").toBe(1);
   t.load({ model: GEMMA, numCtx: 32768, state: "ready" });
-  await settled();
-  expect(smi.totals, "the load's end builds once").toBe(2);
+  expect((await idle()).reading.seq, "the load's end builds once").toBe(2);
+  expect(smi.totals).toBe(2);
   // An unload the app did not start (no open load) builds once too.
   t.load({ model: GEMMA, numCtx: 32768, state: "unloaded" });
-  await settled();
+  expect((await idle()).reading.seq).toBe(3);
   expect(smi.totals).toBe(3);
 });
 
 it("a build a send asks for right after its plan takes the plan's GPU reading; any other trigger reads again (chat row 33)", async () => {
   const s = await ollama({ models: [SPILLED] });
   const smi = card();
-  const { t } = table(s, smi);
+  const { t, idle } = table(s, smi);
+  // "Right after" is half a second of this clock, which a busy machine can spend on the plan alone.
+  vi.spyOn(performance, "now").mockReturnValue(performance.now());
   // the send's plan
   await planLoad({ baseUrl: s.baseUrl, model: GEMMA, numCtx: 16384, runNvidiaSmi: smi, readMeminfo: MEMINFO, busy: [] });
   expect(smi.totals).toBe(1);
   t.changed({ afterPlan: true });
-  await settled();
+  expect((await idle()).reading.seq).toBe(1);
   expect(smi.totals, "the table took the plan's reading").toBe(1);
   t.changed();
-  await settled();
+  expect((await idle()).reading.seq).toBe(2);
   expect(smi.totals, "a plain trigger reads again").toBe(2);
 });
 
 it("triggers during a build: one plain trigger among a send's makes the next build read again (chat row 33)", async () => {
-  let release: (() => void) | undefined;
-  const s = await ollama({ models: [SPILLED] }, () => new Promise<void>((resolve) => { release = resolve; }));
+  const ps = held();
+  const s = await ollama({ models: [SPILLED] }, ps.hold);
   const smi = card();
-  const { t } = table(s, smi);
+  const { t, idle } = table(s, smi);
+  // The first build's reading stays young enough to reuse, so only the plain trigger asks for a new one.
+  vi.spyOn(performance, "now").mockReturnValue(performance.now());
   t.changed();
-  await settled();
-  expect(smi.totals).toBe(1);
+  await reading(s);
+  await vi.waitFor(() => expect(smi.totals).toBe(1), HANG);
   // the build waits on /api/ps; a plain trigger, then a send's, arrive meanwhile
   t.changed();
   t.changed({ afterPlan: true });
-  release?.();
-  await settled();
-  release?.();
-  await settled();
+  ps.open();
+  expect((await idle()).reading.seq).toBe(2);
   expect(smi.totals).toBe(2);
 });
 
@@ -203,7 +230,7 @@ it("a table equal to the last one pushed is not pushed again, but fit.table answ
   const s = await ollama({ models: [SPILLED] });
   const { t, pushed } = table(s, card());
   t.changed();
-  await vi.waitFor(() => expect(pushed).toHaveLength(1));
+  await vi.waitFor(() => expect(pushed).toHaveLength(1), HANG);
   t.changed();
   expect((await newer(t, 1)).reading.seq).toBe(2);
   expect(pushed.map((x) => x.reading.seq)).toEqual([1]);
@@ -214,32 +241,31 @@ it("a table whose rows match the last but whose memory line moved is pushed", as
   const s = await ollama({ models: [] });
   let runnerMib = 0;
   const moving: NvidiaSmiRunner = async (args) => card(runnerMib)(args);
-  const { t, pushed } = table(s, moving, { models: async () => [] });
+  const { t, pushed, idle } = table(s, moving, { models: async () => [] });
   t.changed();
-  await settled();
+  await idle();
   runnerMib = 2000;
   t.changed();
-  await settled();
+  expect((await idle()).reading.seq).toBe(2);
   expect(pushed.map((x) => x.memory)).toHaveLength(2);
 });
 
 it("a build that started before a load opened is not pushed; the load's end pushes one table", async () => {
-  let release!: () => void;
-  let gate: Promise<void> | undefined = new Promise((resolve) => (release = resolve));
-  const s = await ollama({ models: [SPILLED] }, () => gate ?? Promise.resolve());
-  const { t, pushed } = table(s, card());
+  const ps = held();
+  const s = await ollama({ models: [SPILLED] }, ps.hold);
+  const { t, pushed, idle, begun } = table(s, card());
   t.changed();
-  await settled();
+  await reading(s);
   // The build is waiting on /api/ps when the load opens: GPU memory is filling under it.
   t.load({ model: GEMMA, numCtx: 32768, state: "loading" });
-  gate = undefined;
-  release();
-  await settled();
-  await settled();
+  // Asked while that build runs, this answers when it ends; the build it asks for waits for the load.
+  const first = t.get();
+  ps.open();
+  expect((await first).reading.seq).toBe(1);
   expect(pushed, "a table read while a load fills GPU memory").toEqual([]);
+  expect(begun()).toBe(1);
   t.load({ model: GEMMA, numCtx: 32768, state: "ready" });
-  await settled();
-  await settled();
+  expect((await idle()).reading.seq).toBe(2);
   expect(pushed.map((x) => x.reading.seq)).toEqual([2]);
 });
 

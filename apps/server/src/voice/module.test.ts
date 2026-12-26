@@ -6,11 +6,12 @@ import { createServer } from "node:http";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { await Promise.all(cleanups.splice(0).map((f) => f())); });
-async function setup(text = "spoken words", timeoutMs = 500) {
+/** A call has the product's own 20 s: only a test about the deadline makes a module with a shorter one. */
+async function setup(text = "spoken words") {
   const fake = await fakeWhisper(text);
   cleanups.push(fake.close);
   const settings = { whisperUrl: fake.url };
-  const voice = createVoiceModule({ settings: () => settings, timeoutMs });
+  const voice = createVoiceModule({ settings: () => settings });
   return { fake, settings, voice };
 }
 /** A clip with one header field set to `value`, to stand for a WAV of another format. */
@@ -38,7 +39,7 @@ describe("local dictation", () => {
     cleanups.push(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("No test listener");
-    const voice = createVoiceModule({ settings: () => ({ whisperUrl: `http://127.0.0.1:${address.port}` }), timeoutMs: 1000 });
+    const voice = createVoiceModule({ settings: () => ({ whisperUrl: `http://127.0.0.1:${address.port}` }) });
     const transcribe = () => voice.handlers["voice.transcribe"]({ id: "bounded", audio: wav() }, { clientId: 1 });
     expect(await transcribe()).toEqual({ text });
     oversized = true;
@@ -103,14 +104,15 @@ describe("local dictation", () => {
     await ended;
   });
   it("names silence, malformed replies, service failure and timeout", async () => {
-    const { voice, fake } = await setup("", 50);
+    const { voice, fake, settings } = await setup("");
     await expect(voice.transcribe(wav())).rejects.toThrow(/Nothing heard/);
     fake.mode = "invalid";
     await expect(voice.transcribe(wav())).rejects.toThrow(/answer/);
     fake.mode = "error";
     await expect(voice.transcribe(wav())).rejects.toThrow(/answer/);
+    // Its own module, so the deadline that must pass is not the one the four answers have to beat.
     fake.mode = "slow";
-    await expect(voice.transcribe(wav())).rejects.toThrow(/timed out/);
+    await expect(createVoiceModule({ settings: () => settings, timeoutMs: 50 }).transcribe(wav())).rejects.toThrow(/timed out/);
     await fake.close();
     await expect(voice.transcribe(wav())).rejects.toThrow(/not answer/);
   });

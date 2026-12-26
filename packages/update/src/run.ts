@@ -159,9 +159,14 @@ function stopListening(): void {
   process.removeListener("exit", killTrackedGroups);
 }
 
+/** `abortGraceMs`: how long an aborted command's tree gets to end on SIGTERM, where a timed-out one gets `graceMs`. */
+export interface RunnerStop extends TreeStop {
+  readonly abortGraceMs: number;
+}
+
 /** The runner, with the tree-stopping steps replaceable for a test of the escalation. */
-export function createRunner(stop: Partial<TreeStop> = {}): Runner {
-  const s = { ...treeStop(), ...stop };
+export function createRunner(stop: Partial<RunnerStop> = {}): Runner {
+  const s: RunnerStop = { ...treeStop(), abortGraceMs: ABORT_GRACE_MS, ...stop };
   return (command, args, options) => {
     guardTarget(options.cwd);
     const env = commandEnv(options.env ?? process.env);
@@ -216,7 +221,7 @@ export function createRunner(stop: Partial<TreeStop> = {}): Runner {
           finish(null);
           return;
         }
-        void endTree(pid, why === "aborted" ? { ...s, graceMs: ABORT_GRACE_MS } : s).then((ended) => {
+        void endTree(pid, why === "aborted" ? { ...s, graceMs: s.abortGraceMs } : s).then((ended) => {
           // why: something outside the tree can still hold a pipe open, so `close` is not waited for.
           child.stdout.destroy();
           child.stderr.destroy();

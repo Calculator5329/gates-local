@@ -438,7 +438,8 @@ async function until(check: () => boolean, ms: number): Promise<boolean> {
     if (check()) return true;
     await new Promise((r) => setTimeout(r, 100));
   }
-  return check();
+  if (check()) return true;
+  throw new Error(`condition not reached within ${ms} ms: ${String(check)}`);
 }
 
 /** The fake serve starts a runner child and writes its pid; with listen false it never answers.
