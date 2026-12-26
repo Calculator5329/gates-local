@@ -307,16 +307,22 @@ function withWaiting(turn: LiveTurn, w: Waiting, now: number): LiveTurn {
   return reduceTurn(thought, { type: "delta", text: w.text }, now) ?? thought;
 }
 
-function backInBox(entry: Pick<Params<"reply.send">, "threadId" | "messageId" | "text" | "images" | "files">): void {
-  const draft = getDraft(entry.threadId);
+function backInBox(entry: Pick<Params<"reply.send">, "threadId" | "messageId" | "text" | "images" | "files">, key: DraftKey = entry.threadId): void {
+  const draft = getDraft(key);
   const empty = draft.text === "" && draft.images.length === 0 && !draft.files?.length;
   const files = [...(entry.files ?? []), ...(empty ? [] : draft.files ?? [])];
-  replaceDraft(entry.threadId, {
+  replaceDraft(key, {
     text: empty ? entry.text : `${entry.text}\n${draft.text}`,
     images: empty ? entry.images ?? [] : [...(entry.images ?? []), ...draft.images],
     ...(files.length ? { files } : {}),
-    sendId: empty ? entry.messageId : null,
+    sendId: empty && key !== null ? entry.messageId : null,
   });
+}
+
+function afterDeletion(entry: Params<"reply.send">): void {
+  if (entry.retryOf !== undefined) return setState({ notice: "That chat was deleted." });
+  backInBox(entry, null);
+  setState({ notice: "That chat was deleted. Your message is in the New thread box.", noticeAct: null });
 }
 
 // why: a message too long for the context can only fail again as it is, so it comes back to be cut
@@ -799,6 +805,8 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
   async function sendOne(threadId: string, out: Outgoing, consent: StopConsent | undefined): Promise<void> {
     const s = getState();
     const { draw } = out;
+    const listed = s.threads.some(t => t.id === threadId);
+    const deleted = () => listed && !getState().threads.some(t => t.id === threadId);
     const retryOf = out.regenerate === true ? retriedRows(s.messages[threadId] ?? [])[0]?.id : undefined;
     const fresh = out.threadId === null;
     const drawCount = draw === undefined ? undefined : fresh ? s.imageCountNew : s.threads.find((t) => t.id === threadId)?.imageCount ?? 1;
@@ -822,6 +830,7 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     } catch (e) {
       firstDraws.delete(params.id);
       unpressed(params.id);
+      if (deleted() || codeOf(e) === "thread-not-found") return afterDeletion(params);
       return notSent(e, params, out);
     }
     switch (a.answer) {
@@ -832,6 +841,7 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
       case "gone":
         firstDraws.delete(params.id);
         unpressed(params.id);
+        if (a.why === "chat-deleted") return afterDeletion(params);
         if (a.why !== "sent") return setState({ notice: tooLate(a) });
         setState({ notice: "Your message was already sent. It was not sent again." });
         return void loadThread(threadId, true);
@@ -840,6 +850,7 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
         if ((getState().replies.get(params.id)?.rev ?? 0) > 0) return;
         firstDraws.delete(params.id);
         unpressed(params.id);
+        if (deleted()) return afterDeletion(params);
         if (retryOf !== undefined) return setState({ notice: refusal("closed", out.model, null) });
         backInBox(params);
         if (!inView(threadId)) return setState({ notice: draftElsewhere(threadId) });

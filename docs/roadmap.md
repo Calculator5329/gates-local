@@ -611,6 +611,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *In progress 2026-12-25:* The next edit keeps both unsent copies when the first editor has already closed. Switching directly between active editors still keeps the first backup.
       *Accept:* late-confirm an edited row, change its words, then edit a second row and recover both unsent copies.
 - [ ] <!-- workspace:id=work:11662a8b-85ac-5fcb-9c6a-80c177a213f1 --> A refused send after its chat is deleted can recreate an orphan draft and a notice pointing to that deleted chat in `session/chat.ts`.
+      *In progress 2026-12-25:* Added recovery in New thread for a refusal, a lost connection and an explicit chat-deleted answer.
       *Accept:* delete during a held send, refuse it, and offer a reachable recovery location without an orphan slot.
 - [ ] <!-- workspace:id=work:555f410f-d8e8-5be6-ad19-9ccc07f5d8d1 --> Changing chats makes `sameAttachments` rewrite the entire attachment payload even when image strings are unchanged.
       *In progress 2026-12-25:* Format 3 stores the chat key with each picture list. The test switches six times, measures submitted bytes and checks the pictures after reopening.
