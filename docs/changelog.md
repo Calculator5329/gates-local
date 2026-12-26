@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Keep neighboring replies distinct in a changed history
+
+- When a question disappeared from the middle of a chat, both answers could claim the same row. The first answer keeps the question’s place and later answers use their own IDs. Picture cards can still arrive between a question and answer.
+
 ## 2026-12-25: Give long chats a frame before loading more history
 
 - A long idle period could put all 200 visible messages on the page before the first frame. The first callback now adds just 40 to the initial 40. Later callbacks can use the remaining time.
