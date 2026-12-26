@@ -222,7 +222,7 @@ function Header({ isNew }: { isNew: boolean }) {
 function exportThread(threadId: string, messages: readonly Message[]): void {
   const s = getState();
   const title = s.threads.find((t) => t.id === threadId)?.title ?? "thread";
-  downloadBlob(new Blob([threadMarkdown(threadId, messages)], { type: "text/markdown" }), `${title.replace(/[^\w\- ]+/g, "").trim() || "thread"}.md`);
+  downloadBlob(new Blob([threadMarkdown(threadId, messages)], { type: "text/markdown" }), `${title.replace(/[^\w\- ]+/g, "").slice(0, 200).trim() || "thread"}.md`);
 }
 
 const act = (fn: (threadId: string) => void) => () => {

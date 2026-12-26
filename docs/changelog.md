@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: keep the full question behind the sidebar title
+
+- New chats used to lose most of a long first question from the title and its tooltip. They now keep up to the store’s 500-character limit. The export uses a shorter download name for long titles.
+
 ## 2026-12-25: keep attachment names in chat titles and exports
 
 - A file sent without a question started a chat called “Attached images” and left a blank question in Markdown. The first file now supplies the title and the export lists file names without local storage paths.
