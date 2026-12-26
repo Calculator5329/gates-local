@@ -861,7 +861,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* the server sends an explicit field for the release page link, the web reads it, and the row shows the sentence alone.
 - [x] <!-- workspace:id=work:400a8bcc-3704-5d8e-a185-f1ff65146b15 --> Reading the transaction at start throws on any error other than a missing file (a permission error, for one), which crashes the launch before any window.
       *Accept:* a routing test with an unreadable-by-permission transaction file that expects a page naming the file, not a crash.
-- [ ] <!-- workspace:id=work:0400c398-7c7a-5784-90bd-08bcbaadb8bc --> A version that was just gone back from is downloaded and offered again at the next check.
+- [x] <!-- workspace:id=work:0400c398-7c7a-5784-90bd-08bcbaadb8bc --> A version that was just gone back from is downloaded and offered again at the next check.
       *Accept:* the owner picks A (hold that version until a newer one), B (offer it again with a note) or C (offer it again as now); A is the default if no pick comes, with a unit test for the hold.
 - [ ] <!-- workspace:id=work:46e430a7-ea5f-53f5-8fea-76f62253efa9 --> `apps/server/src/update/run.test.ts:187`, the Ctrl+C test, failed once on timing and passed on rerun.
       *Accept:* the cause named from a red run, or 50 runs under load green.

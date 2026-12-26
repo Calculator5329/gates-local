@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: waiting for a newer release after a rollback
+
+- After an installed update went back to the old version, the next check could download the same failed version again. The notice now explains that the app waits for a newer version. Dismissal and restarts keep that choice.
+
 ## 2026-12-25: one notice after an interrupted update
 
 - A watcher interrupted after accepting a version or going back could show a dismissed result again. The fix in `5cb55d9e` keeps the launch token. A recovery test now exercises both interruption points through the watcher and server, and fails when dismissal discards the token.

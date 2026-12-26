@@ -1,5 +1,13 @@
 # Decisions
 
+## 2026-12-25 · After an installed update goes back
+
+**Default A, open to the owner.** If the installed app goes back to its old version, wait for a
+release newer than the one that failed. This applies to automatic checks and manual downloads.
+The notice says so once. Dismissing it leaves the failed version in the existing result record.
+A new update writes its own result. This rule applies only to the copy running the restored
+version and leaves an unsuccessful rollback's recovery instructions intact.
+
 ## 2026-12-25 · Package sizes
 
 **Default, open to the owner.** Settings counts file bytes, including the Python bytecode the

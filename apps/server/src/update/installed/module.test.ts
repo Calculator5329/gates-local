@@ -15,7 +15,8 @@ import { readRecord, RECORD_FILE, writeRecord } from "@gates-local/update/record
 import { LIST_FILE, SIGNATURE_FILE, verifyKept } from "@gates-local/update/installed/download";
 import { type Stream, streamGet } from "@gates-local/update/installed/feed";
 import { INSTALL_REFUSAL, type InstalledFeed } from "@gates-local/update/installed/copy";
-import { INSTALLED_APPROVAL_MS } from "@gates-local/update/installed/transaction";
+import { approve, INSTALLED_APPROVAL_MS, transactionFile, writeIntent } from "@gates-local/update/installed/transaction";
+import { rule } from "@gates-local/update/rules-testing";
 import { chooseUpdateModule, createInstalledUpdateModule, type InstalledModuleDeps } from "./module.ts";
 import { artifactFile, BASE, LIST_URL, listFor, memoryFeed, releaseKey, releasePage, type ReleasePage, sha512, SIG_URL, signedList } from "@gates-local/update/installed/testing";
 
@@ -313,6 +314,63 @@ describe("downloading a newer version", () => {
     res.writeHead(200, { "Content-Length": BYTES.length });
     res.write(BYTES.subarray(0, 1000));
     return true;
+  });
+
+  rule("an update that went back stays off the download list after dismissal and restart until a newer release", {
+    without: "offer-the-failed-version", fails: /offered the version that did not start/,
+  }, async () => {
+    serveGood();
+    const rollback = { id: "back", from: "1.2.3", to: VERSION, text: "Went back.", token: "t2" };
+    writeRecord(dataDir, { at: 1, outcome: "rolled-back", installed: rollback });
+    const first = installed(true, { startupToken: rollback.token, restart: "yes" }).module;
+    try {
+      expect((await first.check(true)).state, "offered the version that did not start").toBe("up-to-date");
+      expect(first.status().result?.line).toContain("wait for a newer version");
+      expect(first.dismissResult()).toEqual({ dismissed: true });
+    } finally { await first.close(); }
+    const next = installed(true, { restart: "yes" }).module;
+    try {
+      expect(next.status().result).toBeNull();
+      expect((await next.check()).state).toBe("up-to-date");
+      expect(await next.download?.()).toMatchObject({ state: "up-to-date" });
+      expect(next.status().approval).toBeUndefined();
+      expect(artifactRequests()).toBe(0);
+    } finally { await next.close(); }
+
+    const again = installed(true, { restart: "yes" }).module;
+    try {
+      expect((await again.check()).state).toBe("up-to-date");
+      expect(artifactRequests()).toBe(0);
+      const older = "1.2.9";
+      page.serve(listFor(older, BYTES, key.privateKey), { file: artifactFile(older), bytes: BYTES });
+      expect((await again.check()).state).toBe("up-to-date");
+      const newer = "1.3.1";
+      page.serve(listFor(newer, BYTES, key.privateKey), { file: artifactFile(newer), bytes: BYTES });
+      await again.check(true);
+      await settled(again);
+      expect(shown(again)).toMatchObject({ target: newer, restart: true });
+      expect(again.status().approval).toBeDefined();
+    } finally { await again.close(); }
+  });
+
+  it("the old copy skips the failed version even before its watcher has posted the result", async () => {
+    serveGood();
+    const record = { pid: 9, start: "s", uptime: 1 };
+    const tx = approve({
+      copy: { program: "/apps/Gates-Local.AppImage", dataDir }, from: "1.2.3", to: VERSION, listDigest: "b".repeat(128),
+      artifact: { platform: "linux", arch: "x64", kind: "appimage", file: FILE, size: BYTES.length, sha512: sha512(BYTES) },
+      uptime: 1, boot: "boot", main: record, server: record,
+    });
+    fs.mkdirSync(path.dirname(transactionFile(dataDir)), { recursive: true });
+    writeIntent(transactionFile(dataDir), {
+      ...tx, intent: "launch-old", storeBefore: 4, old: { size: 1, sha512: "a".repeat(128) }, new: { size: BYTES.length, sha512: sha512(BYTES) },
+      t1: { token: "t1", boot: "boot" }, t2: { token: "t2", boot: "boot" },
+    });
+    const { module } = installed(true, { startupToken: "t2", restart: "yes" });
+    try {
+      expect((await module.check(true)).state).toBe("up-to-date");
+      expect(artifactRequests()).toBe(0);
+    } finally { await module.close(); }
   });
 
   it("with the switch on, a check that finds a newer version downloads it without asking", async () => {
@@ -1033,7 +1091,7 @@ describe("downloading a newer version", () => {
       expect(installed(false).module.status().result).toBeNull();
       expect(readRecord(dataDir)).toBeUndefined();
       writeRecord(dataDir, { at: 5, outcome: "rolled-back", installed: { id: "tx-4", from: "1.2.3", to: "1.2.4", text: "Version 1.2.4 did not start, so Gates Local went back to 1.2.3.", token: "t2" } });
-      expect(installed(false).module.status().result).toMatchObject({ outcome: "rolled-back", line: "Version 1.2.4 did not start, so Gates Local went back to 1.2.3." });
+      expect(installed(false).module.status().result).toMatchObject({ outcome: "rolled-back", line: "Version 1.2.4 did not start, so Gates Local went back to 1.2.3. Gates Local will wait for a newer version." });
       expect(installed(false).module.status().result).toBeNull();
     });
 

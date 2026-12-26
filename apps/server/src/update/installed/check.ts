@@ -14,6 +14,7 @@ export type InstalledOutcome =
 
 export interface InstalledCheckOptions {
   readonly version: string;
+  readonly holdThrough?: string;
   readonly platform: string;
   readonly arch: string;
   readonly keys: readonly string[];
@@ -58,7 +59,8 @@ async function readAndCompare(o: InstalledCheckOptions, own: NonNullable<ReturnT
   catch (error) { return { kind: "bad-signature", detail: error instanceof Error ? error.message : String(error) }; }
   const listed = parseRelease(`v${manifest.version}`);
   // why: verifyManifest admits only versions parseRelease reads, so null never comes here
-  if (listed === null || compare(listed, own) <= 0) return { kind: "none-found", listed: manifest.version };
+  const held = o.holdThrough === undefined ? null : parseRelease(`v${o.holdThrough}`);
+  if (listed === null || compare(listed, own) <= 0 || (held !== null && compare(listed, held) <= 0)) return { kind: "none-found", listed: manifest.version };
   const artifact = manifest.artifacts.find((a) => a.platform === o.platform && a.arch === o.arch);
   return artifact === undefined ? { kind: "newer", target: manifest.version } : { kind: "newer", target: manifest.version, artifact, signed: { list: list.bytes, signature: signature.bytes } };
 }

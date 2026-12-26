@@ -1,9 +1,9 @@
 {
-  "commit": "8eb409b1 with changes not yet committed",
+  "commit": "ad550c0a with changes not yet committed",
   "files": {
     "apps/desktop/src/checkout-start.ts": "f152456240e96c42b38cb63bda8e6d0bcef46f717a610d74ed78f77b1a3e0b7c",
     "apps/desktop/src/update-launch.ts": "c6f1c5219aa5995ecd2c86af5d9ab963f36dae7c4783bbe84d5763cada530d56",
-    "apps/server/src/update/installed/module.ts": "c53e6cf2db4707f844c61cfd783d46bb44b7c85bc5e81740638a2ea00c89ab31",
+    "apps/server/src/update/installed/module.ts": "c367f88ead6efbaf147e5ec105ba72ae61e6e89293957adad54c4dd569d70be1",
     "apps/server/src/update/module.ts": "3ef365d09bc7ef99f3f1bdd10b190d1ea3d27008fe36653acaf795ca36eccde9",
     "packages/update/src/apply.ts": "bc812c980328687d3001ca53078a193a16e111af49b46bc34e5feee8a4aa02df",
     "packages/update/src/cli.ts": "5eb136eed9f8e92d1e8fafcf9344a809d93fb2ecdda6ce66e87295f7b73ae55c",

@@ -11,7 +11,7 @@ import { checkInstalled, type InstalledOutcome } from "./check.ts";
 import { canRestart, downloadLines, type Fetch, type GoBack, INSTALL_REFUSAL, INSTALLED_VERSION_ENV, type InstalledFeed, installedTarget, type Restart, runningAppImage } from "@gates-local/update/installed/copy";
 import { type DownloadOutcome, downloadRelease, inUpdatesFolder, listHash, noteStartedFrom, preparedRelease, removeVersions, type Space, type Verified, verifyKept, versionFolder } from "@gates-local/update/installed/download";
 import { boundedGet, type Get, type Stream, streamGet } from "@gates-local/update/installed/feed";
-import { INSTALLED_APPROVAL_MS } from "@gates-local/update/installed/transaction";
+import { INSTALLED_APPROVAL_MS, readTransaction, transactionFile } from "@gates-local/update/installed/transaction";
 import type { ModelLists } from "./models-list.ts";
 
 export function chooseUpdateModule(env: NodeJS.ProcessEnv, build: { readonly installed: (version: string) => UpdateModule; readonly clone: () => UpdateModule }): UpdateModule {
@@ -129,34 +129,48 @@ export function createInstalledUpdateModule(deps: InstalledModuleDeps): UpdateMo
     catch (error) { log(`could not note that this copy was started from its download folder: ${error instanceof Error ? error.message : String(error)}`); }
   }
   let goBack: GoBack | undefined;
-  const admission =deps.admission ?? createUpdateAdmission({ finishing: deps.startupToken !== undefined });
+  const admission = deps.admission ?? createUpdateAdmission({ finishing: deps.startupToken !== undefined });
 
+  let held: string | undefined;
   const toResult = (r: UpdateRecord): UpdateResult | null => {
     const own = r.installed;
     if (own === undefined) return null;
-    return { at: r.at, outcome: r.outcome, line: own.detail === undefined ? own.text : `${own.text} ${own.detail}`, ...(own.link === true ? { page: deps.feed.page } : {}) };
+    const line = [own.text, own.detail, r.outcome === "rolled-back" && own.from === deps.version ? "Gates Local will wait for a newer version." : undefined].filter(Boolean).join(" ");
+    return { at: r.at, outcome: r.outcome, line, ...(own.link === true ? { page: deps.feed.page } : {}) };
   };
   let result: UpdateResult | null = null;
   let failed: UpdateRecord | undefined;
   let looking: ReturnType<typeof setInterval> | undefined;
+  const remember = (r: UpdateRecord) => {
+    const own = r.installed;
+    if (own === undefined) return;
+    if (r.outcome === "rolled-back" && own.from === deps.version) held = own.to;
+    if (own.shown === true) return;
+    result = toResult(r);
+    if (r.outcome === "rollback-failed") failed = r;
+    else {
+      try { writeRecord(deps.dataDir, { ...r, installed: { ...own, shown: true } }); } catch (error) { log(`could not mark the update result shown: ${(error as Error).message}`); }
+    }
+  };
   const lookForOwn = (token: string) => {
     let r: UpdateRecord | undefined;
     try { r = readRecord(deps.dataDir); } catch (error) { log(`could not read the update result: ${(error as Error).message}`); }
     if (r?.installed?.token !== token) return;
     clearInterval(looking);
     looking = undefined;
-    result = toResult(r);
-    if (r.outcome === "rollback-failed") failed = r;
-    else if (r.installed.shown !== true) {
-      try { writeRecord(deps.dataDir, { ...r, installed: { ...r.installed, shown: true } }); } catch (error) { log(`could not mark the update result shown: ${(error as Error).message}`); }
-    }
+    remember(r);
     // why: opening notifies, and that pushes the status with the result
     admission.open();
   };
   try {
-    if (deps.startupToken === undefined) {
+    if (deps.startupToken !== undefined) {
+      // why: an automatic check can beat the watcher to the old copy's result
+      const tx = readTransaction(transactionFile(deps.dataDir));
+      if (tx?.t2?.token === deps.startupToken && tx.from === deps.version) held = tx.to;
+    } else {
       const left = readRecord(deps.dataDir);
-      if (left?.outcome === "rollback-failed" && left.installed !== undefined) { failed = left; result = toResult(left); }
+      if (left?.outcome === "rolled-back" && left.installed?.from === deps.version) remember(left);
+      else if (left?.outcome === "rollback-failed" && left.installed !== undefined) { failed = left; result = toResult(left); }
       else {
         const taken = takeRecord(deps.dataDir);
         const otherVersion = taken?.outcome === "updated" && taken.installed !== undefined && taken.installed.to !== deps.version;
@@ -171,7 +185,7 @@ export function createInstalledUpdateModule(deps: InstalledModuleDeps): UpdateMo
   // why: a watcher that died before it finished writes its result again when none is there.
   const hideRecord = () => {
     const own = readRecord(deps.dataDir);
-    if (own?.installed?.token === undefined || brokenForTest("dismiss-forgets-the-token")) return removeRecord(deps.dataDir);
+    if (own?.installed === undefined || (own.installed.token === undefined && own.outcome !== "rolled-back") || brokenForTest("dismiss-forgets-the-token")) return removeRecord(deps.dataDir);
     writeRecord(deps.dataDir, { ...own, installed: { ...own.installed, shown: true } });
   };
 
@@ -307,7 +321,10 @@ export function createInstalledUpdateModule(deps: InstalledModuleDeps): UpdateMo
 
   const runCheck = async (): Promise<UpdateCheck> => {
     const checkedAt = now();
-    const outcome = await checkInstalled({ version: deps.version, platform: deps.platform, arch: deps.arch, keys: deps.feed.keys, base: deps.feed.base, get, signal: controller.signal })
+    const outcome = await checkInstalled({
+      version: deps.version, platform: deps.platform, arch: deps.arch, keys: deps.feed.keys, base: deps.feed.base, get, signal: controller.signal,
+      ...(held === undefined || brokenForTest("offer-the-failed-version") ? {} : { holdThrough: held }),
+    })
       .catch((error: unknown): InstalledOutcome => ({ kind: "unreachable", detail: error instanceof Error ? error.message : String(error) }));
     if ("detail" in outcome) log(`update check: ${outcome.kind}: ${outcome.detail}`);
     await settle(outcome);
