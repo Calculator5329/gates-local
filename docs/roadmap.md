@@ -71,6 +71,7 @@ never shows a whisper stop, start or restart.
 - [ ] <!-- workspace:id=work:63496687-b781-5b42-a4ca-ba8cdc3f504f --> The attach-files journey holds on one core. Seen once on 2026-12-07 (2 of 6 red in one run, 6 of 6 in the rerun): the tool-call fold label step and the deleted-file refusal step. Neither reads a file; not looked into.
       *Accept:* the cause is named, and the journey passes 6 of 6 held to one core.
 - [ ] <!-- workspace:id=work:7a129976-2068-5ded-a20b-1707d73e9fa3 --> A drawn page whose script or stylesheet was blocked says so instead of showing a blank box (seen: a chart page that loads its library from the web).
+      *In progress 2026-12-25:* Listen for the browser’s policy violation inside the frame. Show one notice there with the resource kind and host. The lockdown and local-only page cases await verification.
       *Accept:* a drawn page that asks for an outside script shows one line naming what was blocked.
 - [ ] <!-- workspace:id=work:235b7c58-c5cf-5ab0-a023-da819a7092cf --> The model is told which files are already in the chat's folder, and the thread shows the folder when it holds something. Seen: with a script and its failing test in the folder, one model asked for the code 3 of 3 times.
       *In progress 2026-12-25:* Added a bounded file list to the prompt. The folder button and browser check remain open.

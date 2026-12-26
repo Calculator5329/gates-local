@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Explain missing scripts and styles in generated pages
+
+- A chart that depended on an outside script could appear as an empty box. The page now names the first outside script or stylesheet host the browser blocked and explains that pages run offline. The frame keeps its existing restrictions.
+
 ## 2026-12-25: Find chats from a phrase in a saved reply or question
 
 - A word outside the title could leave Search empty. Title matches still appear first. After typing pauses, the sidebar adds up to 50 chats with a saved message containing the phrase, with a short excerpt from each.
