@@ -36,8 +36,11 @@ describe("the chat workspace folder", () => {
   it("lives at <data>/workspaces/<chat id>, is made on first use, and refuses an id that could leave it", async () => {
     const t = await setup();
     expect(t.ws).toBe(path.join(t.dataDir, "workspaces", "t1"));
-    expect(statSync(t.ws).mode & 0o777).toBe(0o700);
     for (const id of ["..", "a/b", "", ".hidden", "a\\b"]) expect(() => workspaceDir(t.dataDir, id), id).toThrow(/cannot name a workspace/);
+  });
+  it.skipIf(process.platform === "win32")("is open to its owner only (POSIX: on Windows the profile folder's own permissions do this)", async () => {
+    const t = await setup();
+    expect(statSync(t.ws).mode & 0o777).toBe(0o700);
   });
   it.skipIf(process.platform === "win32")("is refused when a link stands in its place", async () => {
     const t = await setup();
@@ -79,7 +82,8 @@ describe("Apply", () => {
   it("takes a folder typed with ~ as the folder under home", async () => {
     const t = await setup();
     t.put("a.txt", "a\n");
-    vi.stubEnv("HOME", t.base);
+    // Windows takes home from USERPROFILE, everywhere else from HOME.
+    vi.stubEnv("HOME", t.base); vi.stubEnv("USERPROFILE", t.base);
     try {
       const places = { ...t.places, target: "~/site" };
       const plan = await planApply(places);

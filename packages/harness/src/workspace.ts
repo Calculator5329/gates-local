@@ -116,9 +116,17 @@ export function fileKind(relative: string): FileRef["kind"] {
 /** The shell sees the workspace here; write and edit also take paths written this way. */
 export const WORKSPACE_MOUNT = "/workspace";
 
+// external: a path that ends in one of these names opens a device on Windows, never the file
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])$/i;
+// external: Windows cuts a final dot or space from a name, and reads a colon as a hidden stream
+// eslint-disable-next-line no-control-regex -- control characters are what it must refuse
+const WINDOWS_REFUSES = /[<>:"|?*\u0001-\u001f]|[. ]$/;
+const WINDOWS_NAME_LIMIT = 255;
+
 /**
  * A model-written workspace path as its parts. Refused by its text alone: empty, a NUL,
- * absolute (other than under WORKSPACE_MOUNT), a drive, or a parent part.
+ * absolute (other than under WORKSPACE_MOUNT), a drive, a parent part, or on Windows a name
+ * Windows cannot keep.
  */
 export function workspaceParts(requested: unknown, platform: NodeJS.Platform): string[] {
   if (typeof requested !== "string" || requested.trim() === "") throw new TypeError("path must be a non-empty string");
@@ -128,6 +136,12 @@ export function workspaceParts(requested: unknown, platform: NodeJS.Platform): s
   if (leavesByText(relative, platform)) throw new Error(`${requested}: outside the workspace; use a path relative to it, like notes/plan.md`);
   const parts = relative.split(EITHER_SEPARATOR).filter(part => part !== "" && part !== ".");
   if (parts.length === 0) throw new Error(`${requested}: names the workspace itself; give a file path inside it`);
+  if (platform === "win32") {
+    const long = parts.find(part => part.length > WINDOWS_NAME_LIMIT);
+    if (long !== undefined) throw new Error(`${parts.join("/")}: the name is too long`);
+    const bad = parts.find(part => WINDOWS_REFUSES.test(part) || WINDOWS_DEVICE.test(part));
+    if (bad !== undefined) throw new Error(`${parts.join("/")}: Windows cannot keep the name "${bad}"; pick one without < > : " | ? *, with no dot or space at its end, that is not a device such as NUL or COM1`);
+  }
   return parts;
 }
 

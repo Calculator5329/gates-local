@@ -235,6 +235,8 @@ export async function startReleaseServer(asset: Buffer): Promise<ReleaseServer> 
     }
     res.end(asset);
   });
+  // external: Node drops a connection 5 s after the last byte left, which a busy client has not read yet
+  server.keepAliveTimeout = 0;
   const port = await listen(server);
   rs.url = `http://127.0.0.1:${port}/asset`;
   return rs;

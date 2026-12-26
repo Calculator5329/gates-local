@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -179,6 +179,33 @@ describe("Library tools", () => {
     symlinkSync(path.join(root, "private.txt"), path.join(docs, "escape"));
     const tools = createTools({ sources: [{ id: "f", label: "Docs", path: docs, kind: "folder" }] });
     await expect(tools.execute({ name: "read", input: { path: "/library/f/escape" } }, new AbortController().signal)).rejects.toThrow(new Error("Symlink leaves your Library source"));
+  });
+  it.skipIf(process.platform !== "win32")("on Windows no spelling reads past a source: devices, streams, drives, shares, a junction, a short name", async () => {
+    const base = realpathSync.native(mkdtempSync(path.join(tmpdir(), "gl-win-read-")));
+    const docs = path.join(base, "Library Source"); mkdirSync(docs);
+    writeFileSync(path.join(docs, "a.txt"), "inside");
+    const secret = path.join(base, "outside secret.txt"); writeFileSync(secret, "SECRET"); writeFileSync(`${secret}:stream`, "SECRET");
+    mkdirSync(path.join(base, "Library Source2")); writeFileSync(path.join(base, "Library Source2", "s.txt"), "SECRET");
+    const single = path.join(base, "single.txt"); writeFileSync(single, "single"); writeFileSync(`${single}:stream`, "SECRET");
+    symlinkSync(base, path.join(docs, "junction"), "junction");
+    const short = spawnSync("cmd.exe", ["/d", "/c", `for %I in ("${secret}") do @echo %~sI`], { encoding: "utf8", windowsVerbatimArguments: true }).stdout.trim();
+    const name = path.basename(secret);
+    const shared = `localhost\\${base[0]}$${secret.slice(2)}`;
+    const under = [
+      "NUL", "CON", "COM1", "a.txt/NUL", "\\\\.\\NUL", "\\\\.\\PhysicalDrive0", `\\\\?\\${secret}`, `\\\\${shared}`, `//${shared.replaceAll("\\", "/")}`, `${base.slice(0, 2)}${name}`, secret, short,
+      `../${name}`, `.. /${name}`, `..  \\${name}:stream`, `${name}:stream`, `junction/${name}`, `junction/${name}:stream`, `junction/${path.basename(short)}`, "junction",
+    ];
+    const whole = ["NUL", "CON", "\\\\.\\NUL", `\\\\?\\${secret}`, `\\\\${shared}`, secret, short, `${secret}:stream`, `${docs}\\..\\${name}`, `${docs}\\.. \\${name}`, `${docs}2\\s.txt`, `${docs}\\junction\\${name}`, "/library/one/NUL", "/library/one:stream", `${single}:stream`];
+    const tools = createTools({ sources: [{ id: "docs", label: "Docs", path: docs, kind: "folder" }, { id: "one", label: "single.txt", path: single, kind: "file" }] });
+    const read = (at: string) => tools.execute({ name: "read", input: { path: at } }, new AbortController().signal).then(r => `read: ${r.output}`, (e: Error) => e.message);
+    expect(await read("/library/docs/a.txt")).toBe("read: inside");
+    expect(await read("/library/one")).toBe("read: single");
+    for (const at of [...under.map(n => `/library/docs/${n}`), ...whole]) {
+      const said = await read(at);
+      expect(said, at).not.toMatch(/^read: /);
+      expect(said, at).not.toContain("SECRET");
+    }
+    rmSync(base, { recursive: true, force: true });
   });
   it("a read that stops at the cap says so: the row names the part read and the total, the model learns the size and where to go on", async () => {
     const docs = mkdtempSync(path.join(tmpdir(), "gl-capped-"));

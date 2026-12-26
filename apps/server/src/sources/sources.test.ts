@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
-import { createSources, SQLITE_FILE_REFUSED } from "./index.ts";
+import { createSources, SNAPSHOT_IN_USE, SQLITE_FILE_REFUSED, type SourcesDeps } from "./index.ts";
 import { createTools, runLoop, type ModelMessage } from "@gates-local/harness";
 const isSqliteFile = (file: string) => statSync(file).isFile() && readFileSync(file).subarray(0, 16).equals(Buffer.from("SQLite format 3\0", "latin1"));
 const children: ChildProcess[] = [];
@@ -38,10 +38,10 @@ const tree = (dir: string) => [statSync(dir).mode, ...(readdirSync(dir, { recurs
   const info = lstatSync(file);
   return [name, info.mode, info.isFile() ? readFileSync(file, "utf8") : null];
 })];
-const setup = () => {
+const setup = (deps: Partial<SourcesDeps> = {}) => {
   const root = scratch();
   const dataDir = path.join(root, "app");
-  return { root, dataDir, sources: createSources({ dataDir }) };
+  return { root, dataDir, sources: createSources({ dataDir, ...deps }) };
 };
 describe("Library registry", () => {
   it("starts empty, persists explicit additions, refreshes and removes with pushes", async () => {
@@ -71,7 +71,8 @@ describe("Library registry", () => {
   it("adds a folder typed with ~ as the folder under home, the way the box's example shows it", async () => {
     const { root, sources } = setup();
     mkdirSync(path.join(root, "docs"));
-    vi.stubEnv("HOME", root);
+    // Windows takes home from USERPROFILE, everywhere else from HOME.
+    vi.stubEnv("HOME", root); vi.stubEnv("USERPROFILE", root);
     try {
       expect(await sources.add({ kind: "folder", path: "~/docs" })).toMatchObject({ state: "ready", path: path.join(root, "docs"), label: "docs" });
     } finally { vi.unstubAllEnvs(); }
@@ -379,15 +380,67 @@ describe("Library registry", () => {
   });
 });
 
-// `beforeStep` is a test-only seam: main.ts never passes it, and nothing from sources.json, the
-// wire or the model can reach it. Each test below swaps a real entry for a link at one step.
-const withDatabase = async () => {
-  const { root, dataDir, sources } = setup();
+const withDatabase = async (deps: Partial<SourcesDeps> = {}) => {
+  const { root, dataDir, sources } = setup(deps);
   const file = path.join(root, "live.db");
   const live = new DatabaseSync(file); live.exec("CREATE TABLE t(n); INSERT INTO t VALUES(1)"); live.close();
   const { id } = await sources.add({ kind: "sqlite", path: file });
   return { root, dataDir, sources, id, snapshots: path.join(dataDir, "snapshots") };
 };
+/** The database with its copy held open, as a reply's query holds it. */
+const held = async (deps: Partial<SourcesDeps> = {}) => {
+  const made = await withDatabase(deps);
+  const reader = new DatabaseSync(path.join(made.snapshots, `${made.id}.db`), { readOnly: true });
+  reader.prepare("SELECT n FROM t").get();
+  return { ...made, reader };
+};
+// Only Windows refuses to delete or replace a file that is open; an open database stands for a
+// reply's query, which holds the copy the same way.
+describe.skipIf(!windows)("a database's copy held open on Windows", () => {
+  it("removing it takes it off the list at once, and the next start deletes the copy", async () => {
+    const { dataDir, sources, id, snapshots, reader } = await held();
+    try {
+      expect(() => sources.remove(id)).not.toThrow();
+      expect(sources.list()).toEqual([]);
+      expect(createSources({ dataDir }).list()).toEqual([]);
+      expect(readdirSync(snapshots)).toEqual([`${id}.db`]);
+    } finally { reader.close(); }
+    createSources({ dataDir });
+    expect(readdirSync(snapshots)).toEqual([]);
+  });
+  it("a sample the app downloaded is off the list at once, and the next start deletes its copy and its download", async () => {
+    const { dataDir, sources, snapshots } = await withDatabase();
+    const slot = sources.allocateOwned();
+    const db = new DatabaseSync(slot.path); db.exec("CREATE TABLE t(n)"); db.close();
+    const { id } = await sources.addOwned(slot, { kind: "sqlite", label: "Sample", managed: { kind: "sample", key: "chinook" } });
+    const reader = new DatabaseSync(path.join(snapshots, `${id}.db`), { readOnly: true });
+    try {
+      reader.prepare("SELECT count(*) FROM t").get();
+      expect(() => sources.remove(id)).not.toThrow();
+      expect(sources.list().map(s => s.id)).not.toContain(id);
+    } finally { reader.close(); }
+    createSources({ dataDir });
+    expect(readdirSync(snapshots)).not.toContain(`${id}.db`);
+    expect(existsSync(slot.work)).toBe(false);
+  });
+  it("refreshing it waits for the reader and then replaces the copy", async () => {
+    const readers: DatabaseSync[] = [];
+    let refused = 0;
+    const { sources, id, reader } = await held({ beforeStep: step => { if (step === "copy-held") { refused++; readers.pop()?.close(); } } });
+    readers.push(reader);
+    try { expect(await sources.refresh(id)).toMatchObject({ state: "ready" }); } finally { readers.pop()?.close(); }
+    expect(refused).toBe(1);
+  });
+  it("refreshing it while the reader stays says in plain words that the copy is in use, and leaves no second copy", async () => {
+    const { sources, id, snapshots, reader } = await held();
+    try { expect(await sources.refresh(id)).toMatchObject({ state: "error", detail: SNAPSHOT_IN_USE }); } finally { reader.close(); }
+    expect(readdirSync(snapshots)).toEqual([`${id}.db`]);
+    expect(await sources.refresh(id)).toMatchObject({ state: "ready" });
+  }, 15_000);
+});
+
+// `beforeStep` is a test-only seam: main.ts never passes it, and nothing from sources.json, the
+// wire or the model can reach it. Each test below swaps a real entry for a link at one step.
 /** A folder outside the data dir (0755) holding 0644 files with these names. */
 const outside = (root: string, names: string[]) => {
   const dir = path.join(root, "external"); mkdirSync(dir); chmodSync(dir, 0o755);

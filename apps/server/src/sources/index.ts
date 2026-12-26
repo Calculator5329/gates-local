@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmdirSync, statSync, writeFileSync, type Stats } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
 import * as S from "effect/Schema";
 import { Source, type SyncChange } from "@gates-local/contracts";
@@ -82,12 +83,18 @@ function startsWithSqliteHeader(file: string): boolean {
 const what = (stat: Stats | undefined) => stat?.isSymbolicLink() ? "a link" : "not a folder";
 const ownFile = (stat: Stats | undefined) => stat?.isFile() === true && stat.nlink === 1;
 const snapshotName = (id: string) => `${id}.db`;
+const HELD_WAIT_MS = 3_000;
+const HELD_STEP_MS = 100;
+const HELD_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
+export const SNAPSHOT_IN_USE = "The app's copy of this database is in use, so it could not be replaced. Refresh it again in a moment.";
+// external: Windows refuses to delete or replace a file while any program has it open
+const heldOpen = (error: unknown, platform: NodeJS.Platform) => platform === "win32" && HELD_CODES.has((error as NodeJS.ErrnoException).code ?? "");
 const archivedCopies = (archive: Dir, id: string) => archive.names().flatMap(name => {
   const stat = archive.lstat(name);
   return name.startsWith(`${id}.`) && ownFile(stat) ? [{ name, mtimeMs: stat!.mtimeMs }] : [];
 }).toSorted((a, b) => b.mtimeMs - a.mtimeMs);
 
-export type SwapStep = "copy-chosen" | "copy-promoting" | "dir-chmod" | "dir-listed" | "archive-listed";
+export type SwapStep = "copy-chosen" | "copy-promoting" | "copy-held" | "dir-chmod" | "dir-listed" | "archive-listed";
 export interface SourcesDeps {
   dataDir: string;
   now?: () => number;
@@ -231,17 +238,44 @@ export function createSources(deps: SourcesDeps): Sources {
     if (input.kind === "file" && startsWithSqliteHeader(canonical)) throw new Error(SQLITE_FILE_REFUSED);
     return canonical;
   };
-  const removeSnapshots = (id: string) => {
-    if (!snapshots.placed()) { log(moved().message); return; }
-    for (const name of snapshots.names()) if (name === snapshotName(id) || (name.startsWith(`${id}.`) && name.endsWith(".pending.db"))) unlinkIfAny(snapshots, name);
+  const unlinkUnlessHeld = (dir: Dir, name: string): boolean => {
+    try { unlinkIfAny(dir, name); return true; }
+    catch (e) {
+      if (!heldOpen(e, platform)) throw e;
+      log(`${name} is open in another program; it was left in place`);
+      return false;
+    }
+  };
+  const removeSnapshots = (id: string): boolean => {
+    if (!snapshots.placed()) { log(moved().message); return true; }
+    let gone = true;
+    for (const name of snapshots.names()) if (name === snapshotName(id) || (name.startsWith(`${id}.`) && name.endsWith(".pending.db"))) gone = unlinkUnlessHeld(snapshots, name) && gone;
     // why: the old layout's copies outlive a start whose cleanup could not finish
     const archive = openArchive();
-    if (!archive) return;
+    if (!archive) return gone;
     try {
       const copies = archivedCopies(archive, id);
       step("archive-listed", id);
-      for (const { name } of copies) if (archive.placed()) unlinkIfAny(archive, name);
+      for (const { name } of copies) if (archive.placed()) gone = unlinkUnlessHeld(archive, name) && gone;
     } finally { archive.close(); }
+    return gone;
+  };
+  const eraseOwned = (id: string) => {
+    const pending = "A requested Library removal is still pending and will be retried at the next start.";
+    try { if (removeSnapshots(id)) owned.finishRemoval(id); else log(pending); }
+    catch (e) { if (!heldOpen(e, platform)) throw e; log(pending); }
+  };
+  const putSnapshot = async (pending: string, id: string, signal?: AbortSignal) => {
+    for (let waited = 0; ; waited += HELD_STEP_MS) {
+      try { renameSync(snapshots.at(pending), snapshots.at(snapshotName(id))); return; }
+      catch (e) {
+        if (!heldOpen(e, platform) || !ownFile(snapshots.lstat(snapshotName(id)))) throw e;
+        if (waited >= HELD_WAIT_MS) throw new Error(SNAPSHOT_IN_USE, { cause: e });
+      }
+      step("copy-held", pending);
+      await delay(HELD_STEP_MS, undefined, { signal });
+      if (!snapshots.placed()) throw moved();
+    }
   };
   const materialize = async (source: Source, signal?: AbortSignal): Promise<Source> => {
     signal?.throwIfAborted();
@@ -258,9 +292,9 @@ export function createSources(deps: SourcesDeps): Sources {
       try {
         if (!copy || !ownFile(copy.stat)) throw new Error("The snapshot was replaced while it was being made; refresh this source again.");
         copy.chmod(0o600);
-        renameSync(snapshots.at(pending), snapshots.at(snapshotName(source.id)));
+        await putSnapshot(pending, source.id, signal);
       } finally { copy?.close(); }
-    } finally { if (snapshots.placed()) unlinkIfAny(snapshots, pending); }
+    } finally { if (snapshots.placed()) unlinkUnlessHeld(snapshots, pending); }
     const { tables: _older, tableCount: _olderCount, ...rest } = withoutDetail(source);
     const tables = listed === undefined ? {} : { tables: listed.tables, ...(listed.count > listed.tables.length ? { tableCount: listed.count } : {}) };
     // why: a sample keeps the size its catalog row showed, not the smaller compacted copy's
@@ -285,7 +319,7 @@ export function createSources(deps: SourcesDeps): Sources {
   if (removals.length > 0) {
     if (loaded.registry === "decoded") save();
     for (const id of removals) {
-      try { removeSnapshots(id); owned.finishRemoval(id); }
+      try { eraseOwned(id); }
       catch { log("A requested Library removal is still pending and will be retried at the next start."); }
     }
   }
@@ -316,8 +350,10 @@ export function createSources(deps: SourcesDeps): Sources {
       const source = find(id);
       const appOwned = owned.owns(source);
       if (appOwned) owned.requestRemoval(id);
-      sources = sources.filter(s => s.id !== id); save(); removeSnapshots(id);
-      if (appOwned) owned.finishRemoval(id);
+      sources = sources.filter(s => s.id !== id); save();
+      if (appOwned) eraseOwned(id);
+      // why: a copy still open is on no list any more, so the next start needs a record of it
+      else if (!removeSnapshots(id)) owned.requestRemoval(id);
     },
     async refresh(id, signal) {
       signal?.throwIfAborted();

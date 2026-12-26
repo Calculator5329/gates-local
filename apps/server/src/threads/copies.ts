@@ -12,15 +12,23 @@ function syncFolder(folder: string): void {
   try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
 
+const refusedOnWindows = (error: unknown): boolean =>
+  process.platform === "win32" && error instanceof Error && "code" in error && (error.code === "EPERM" || error.code === "EACCES" || error.code === "EBUSY");
+
+// external: Windows answers EBUSY for a held file, but EPERM when the held one is being replaced
+function heldByAnother(error: unknown, target: string): boolean {
+  if (!refusedOnWindows(error)) return false;
+  if ((error as NodeJS.ErrnoException).code === "EBUSY") return true;
+  try { fs.accessSync(target, fs.constants.W_OK); return true; } catch { return false; }
+}
+
 // external: on Windows a scanner or a second app holding either file open refuses a rename briefly
 function renameIntoPlace(from: string, to: string): void {
   const pause = new Int32Array(new SharedArrayBuffer(4));
   for (let waited = 0, step = 10; ; waited += step, step = Math.min(step * 2, 200)) {
     try { fs.renameSync(from, to); return; }
     catch (error) {
-      const code = error instanceof Error && "code" in error ? error.code : undefined;
-      const passing = process.platform === "win32" && (code === "EPERM" || code === "EACCES" || code === "EBUSY");
-      if (!passing || waited >= 2_000) throw error;
+      if (!refusedOnWindows(error) || waited >= 2_000) throw error;
       // why: opening a store is synchronous, so the wait is too
       Atomics.wait(pause, 0, 0, step);
     }
@@ -30,6 +38,7 @@ function renameIntoPlace(from: string, to: string): void {
 export function copyBeforeMigration(db: DatabaseSync, dbPath: string, latest: number): void {
   let temporary: string | undefined;
   let action = "the chat database could not be checked";
+  let heldFile: string | undefined;
   try {
     const location = db.location();
     if (!location) return;
@@ -74,7 +83,9 @@ export function copyBeforeMigration(db: DatabaseSync, dbPath: string, latest: nu
     const copyFd = fs.openSync(temporary, "r+");
     try { fs.fsyncSync(copyFd); } finally { fs.closeSync(copyFd); }
     action = "the saved copy could not be put in its final place";
-    renameIntoPlace(temporary, join(folder, `threads.v${version}.sqlite`));
+    const target = join(folder, `threads.v${version}.sqlite`);
+    try { renameIntoPlace(temporary, target); }
+    catch (error) { if (heldByAnother(error, target)) heldFile = target; throw error; }
     temporary = undefined;
     action = "the folder holding the copy could not be saved to disk";
     syncFolder(folder);
@@ -82,6 +93,6 @@ export function copyBeforeMigration(db: DatabaseSync, dbPath: string, latest: nu
     if (temporary !== undefined) {
       try { fs.unlinkSync(temporary); } catch {}
     }
-    throw new StoreCopyError(dbPath, cause, action);
+    throw new StoreCopyError(dbPath, cause, action, heldFile);
   }
 }

@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -56,7 +57,28 @@ describe("write and edit in the chat workspace", () => {
     expect(await t.refused("edit", { path: "a.py", old: "z", new: "q" })).toBe("a.py: old text not found; copy it exactly from the file");
     expect(await t.refused("edit", { path: "b.py", old: "z", new: "q" })).toBe("b.py: no such file; use write to make it");
   });
-  it("keeps a replaced file's mode, so a script stays runnable", async () => {
+  it("refuses by its text a name Windows cannot keep, and only on Windows", () => {
+    const refused = ["plan:v2.md", "what?.md", "a|b.txt", "a*b", "<x>", 'say "hi".md', "a\u0001b", "notes.", "notes ", "trail/x. ", "end./a.md", "NUL", "con", "sub/COM1", "lpt9/a.md", "AUX", "PRN", "CONIN$", "COM²"];
+    for (const name of refused) {
+      const part = name.split("/").find(p => !["trail", "sub", "a.md"].includes(p))!;
+      expect(() => workspaceParts(name, "win32"), name).toThrow(`${name}: Windows cannot keep the name "${part}"; pick one without`);
+      expect(workspaceParts(name, "linux").join("/")).toBe(name);
+    }
+    expect(() => workspaceParts("n".repeat(256), "win32")).toThrow(/: the name is too long$/);
+    for (const name of ["aux.md", "nul.txt", "com1.log", "console.md", "COM10", ".env", "a b/c d.md", "é.md", "n".repeat(255)]) expect(workspaceParts(name, "win32").join("/")).toBe(name);
+  });
+  it.skipIf(process.platform !== "win32")("on Windows every name write takes is on disk under that name and another program can open it", async () => {
+    const t = setup();
+    const opens = (name: string) => execFileSync("cmd.exe", ["/d", "/c", "type", path.join(t.ws, name)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    for (const name of ["plan:v2.md", "notes.", "notes ", "NUL", "what?.md"]) expect(await t.refused("write", { path: name, content: "x" }), name).toMatch(/Windows cannot keep the name/);
+    expect(readdirSync(t.ws)).toEqual([]);
+    for (const name of ["aux.md", "nul.txt", "plan-v2.md"]) {
+      await t.run("write", { path: name, content: name });
+      expect(readdirSync(t.ws)).toContain(name);
+      expect(opens(name)).toBe(name);
+    }
+  });
+  it.skipIf(process.platform === "win32")("keeps a replaced file's mode, so a script stays runnable (POSIX: Windows has no run permission)", async () => {
     const t = setup();
     writeFileSync(path.join(t.ws, "run.sh"), "echo a\n", { mode: 0o755 });
     await t.run("write", { path: "run.sh", content: "echo b\n" });
@@ -97,6 +119,26 @@ describe("write and edit never reach outside the workspace", () => {
     expect(await t.refused("write", { path: "hard.txt", content: "pwned" })).toBe("hard.txt: has another hard link; copy it with the shell first");
     expect(await t.refused("edit", { path: "hard.txt", old: "keep", new: "pwned" })).toBe("hard.txt: has another hard link; copy it with the shell first");
     t.outsideUntouched();
+  });
+  it.skipIf(process.platform !== "win32")("on Windows no spelling of a path outside reaches it: devices, streams, drives, shares, a junction", async () => {
+    const t = setup();
+    symlinkSync(t.outside, path.join(t.ws, "junction"), "junction");
+    writeFileSync(path.join(t.ws, "own.txt"), "keep");
+    const drive = path.parse(t.secret).root.slice(0, 2);
+    const requested = [
+      "NUL", "CON", "COM1", "own.txt/NUL", "\\\\.\\NUL", "\\\\.\\PhysicalDrive0", `\\\\?\\${t.secret}`, `//?/${t.secret}`, `\\\\localhost\\${drive[0]}$${t.secret.slice(2)}`,
+      `${drive}secret.txt`, t.secret, `${t.secret}:stream`, "../outside/secret.txt", "..\\outside\\secret.txt", ".. /outside/secret.txt", "..  \\outside\\secret.txt:stream",
+      "junction/secret.txt", "junction/secret.txt:stream", "junction/new.txt", "own.txt:hidden",
+    ];
+    for (const at of requested) {
+      expect(await t.refused("write", { path: at, content: "pwned" }), at).not.toBe("ran");
+      expect(await t.refused("edit", { path: at, old: "keep", new: "pwned" }), at).not.toBe("ran");
+    }
+    t.outsideUntouched();
+    expect(readdirSync(t.ws).toSorted()).toEqual(["junction", "own.txt"]);
+    expect(readFileSync(path.join(t.ws, "own.txt"), "utf8")).toBe("keep");
+    const streams = execFileSync("cmd.exe", ["/d", "/c", "dir", "/r", t.outside], { encoding: "utf8" });
+    expect(streams).not.toContain(":$DATA");
   });
   it("refuse a write that would pass the size cap, counting what the write replaces", async () => {
     const t = setup({ bytes: 64 * 1024, entries: 5 });

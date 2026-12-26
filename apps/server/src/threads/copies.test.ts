@@ -209,6 +209,35 @@ describe("copies before schema upgrades", () => {
     expect(files()).toEqual([]);
   });
 
+  it.skipIf(!windows)("on Windows, an older copy another program holds open is named as open there, and nothing is changed", () => {
+    const { db, path } = fixture(3);
+    const target = join(dir, "store-copies", "threads.v3.sqlite");
+    fs.mkdirSync(join(dir, "store-copies"));
+    // SQLite holds the file against a replacement for as long as it is open, as a backup program does.
+    const holder = new DatabaseSync(target);
+    holder.exec("CREATE TABLE older (n INTEGER)");
+    const before = fs.readFileSync(target);
+    let thrown: unknown;
+    try { migrate(db, path); } catch (error) { thrown = error; } finally { holder.close(); }
+    expect(thrown).toHaveProperty("message", `Gates Local could not save a copy of your chats before upgrading them, because another program has ${target} open. Close it and start Gates Local again. Nothing was changed.`);
+    expect(version(db)).toBe(3);
+    expect(files()).toEqual(["threads.v3.sqlite"]);
+    expect(fs.readFileSync(target)).toEqual(before);
+    expect(migrate(db, path)).toBe(LATEST_VERSION);
+  }, 15_000);
+
+  it.skipIf(!windows)("on Windows, an older copy marked read-only is still a permission problem, not a program holding it", () => {
+    const { db, path } = fixture(3);
+    const target = join(dir, "store-copies", "threads.v3.sqlite");
+    fs.mkdirSync(join(dir, "store-copies"));
+    fs.writeFileSync(target, "older copy");
+    fs.chmodSync(target, 0o444);
+    vi.spyOn(fs, "renameSync").mockImplementation(() => { throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" }); });
+    vi.spyOn(Atomics, "wait").mockReturnValue("timed-out");
+    try { expect(() => migrate(db, path)).toThrow("because permission to save the copy was denied."); }
+    finally { fs.chmodSync(target, 0o666); }
+  });
+
   it("on Windows, does not wait on a failure that waiting cannot fix", () => {
     const { db, path } = fixture(3);
     Object.defineProperty(process, "platform", { value: "win32" });

@@ -48,6 +48,8 @@ export async function startFakeServer(routes: Record<string, Route>): Promise<Fa
       });
     });
   });
+  // external: Node drops a connection 5 s after the last byte left, which a busy client has not read yet
+  server.keepAliveTimeout = 0;
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   return {

@@ -8,12 +8,13 @@ import type { RuntimeStatus } from "@gates-local/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { json, startFakeServer } from "../fit/fake-http.ts";
 import { httpGet } from "./http.ts";
-import { clearRecord, readLinuxListenerPid, readProc, readRecord, readWindowsProc, stopOwned, windowsProcQuery, writeRecord, type SyncRunner } from "@gates-local/runtime-files/ownership";
+import { clearRecord, readProc, readRecord, readWindowsProc, stopOwned, windowsProcQuery, writeRecord, type SyncRunner } from "@gates-local/runtime-files/ownership";
 import { appModelsDir, defaultAppDataDir, findOnPath, findSystemOllama, installDir, installedBinary, ownedStateFile, serveLogFile } from "@gates-local/runtime-files/paths";
 import { ADOPTED_WINDOWS_DETAIL, WINDOWS_APP_MODE_DETAIL, childHome, createOllamaRuntime, windowsAutomaticDetail, type OllamaRuntime, type RuntimeOptions } from "./runtime.ts";
 import { PINNED_OLLAMA_WINDOWS, pinnedOllamaFor } from "./manifest.ts";
 import { createRuntimeSwitch } from "./switch.ts";
 import { createServerShutdown } from "../shutdown.ts";
+import { cimFake } from "./test-cim.ts";
 import {
   type FakeOllama,
   FAKE_RELEASE_FORMAT,
@@ -31,6 +32,8 @@ import {
 } from "./test-fakes.ts";
 
 const VERSION = "9.9.9-test";
+const onWindows = process.platform === "win32";
+const noRelease = { version: VERSION, url: "http://127.0.0.1:1/never", sha256: "0".repeat(64), sizeBytes: 1, format: "tar.zst", verified: true, source: "test" } as const;
 const noop = () => undefined;
 let work: string;
 let appDataDir: string;
@@ -51,17 +54,21 @@ afterEach(async () => {
   removeDir(work);
 });
 
-async function runtime(over: Partial<RuntimeOptions>): Promise<OllamaRuntime> {
+/** Windows answers who a process is without PowerShell, whose seconds a question pass a test's limit on a busy machine. */
+const quickLook: Partial<RuntimeOptions> = onWindows ? { procRun: cimFake([]) } : {};
+
+async function runtime(over: Partial<RuntimeOptions>, look = quickLook): Promise<OllamaRuntime> {
   const rt = createOllamaRuntime({
     appDataDir,
     home,
     appPort: await freePort(),
-    env: { PATH: path.join(work, "empty"), HOME: home },
+    env: { PATH: path.join(work, "empty"), HOME: home, USERPROFILE: home },
     systemModelsDirs: [],
     allowInstall: false,
     probeTimeoutMs: 500,
     startTimeoutMs: 10_000,
-    manifest: { version: VERSION, url: "http://127.0.0.1:1/never", sha256: "0".repeat(64), sizeBytes: 1, format: "tar.zst", verified: true, source: "test" },
+    manifest: noRelease,
+    ...look,
     ...over,
   });
   runtimes.push(rt);
@@ -70,29 +77,6 @@ async function runtime(over: Partial<RuntimeOptions>): Promise<OllamaRuntime> {
 
 const nothingAt = async () => `http://127.0.0.1:${await freePort()}`;
 const isUp = async (baseUrl: string) => (await httpGet(`${baseUrl}/api/version`, 500)).kind === "response";
-
-/**
- * PowerShell answers from this machine's process table and /proc/net: CIM
- * identity for whatever PID is asked, Get-NetTCPConnection's OwningProcess
- * for a listening port. Every call is logged.
- */
-function cimFake(calls: string[]): SyncRunner {
-  return (file_, args) => {
-    calls.push(file_);
-    const listen = /-LocalPort (\d+)/.exec(args.at(-1) ?? "")?.[1];
-    if (listen !== undefined) {
-      const owner = readLinuxListenerPid(Number(listen));
-      return owner === undefined ? "" : JSON.stringify({ OwningProcess: owner });
-    }
-    const pid = Number(/ProcessId=(\d+)/.exec(args.at(-1) ?? "")?.[1]);
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return "";
-    }
-    return JSON.stringify({ ProcessId: pid, CreationDate: "/Date(1)/", CommandLine: "ollama.exe serve" });
-  };
-}
 
 describe("runtimeMode system", () => {
   it("uses the system Ollama and, when none answers, reports missing without starting the installed copy", async () => {
@@ -112,7 +96,8 @@ describe("runtimeMode system", () => {
 describe("runtimeMode app", () => {
   it("ignores a system Ollama and runs its own copy on its own port with its own models folder", async () => {
     system = await startFakeOllama();
-    writeFakeBinary(installedBinary(appDataDir, VERSION));
+    // the home a child was given is USERPROFILE on Windows; the fake answers it under the one name
+    writeFakeBinary(installedBinary(appDataDir, VERSION), onWindows ? fakeOllamaScript().replace("process.env.HOME", "process.env.USERPROFILE") : fakeOllamaScript());
     const rt = await runtime({ mode: "app", externalBaseUrl: system.baseUrl });
     const s = await rt.ensure();
     expect(s).toMatchObject({ state: "ready", owner: "app" });
@@ -127,7 +112,7 @@ describe("runtimeMode app", () => {
     expect(rt.startedByThisProcess()).toBe(true);
   });
 
-  it("the person's installed Ollama run on the app's folder keeps the person's home", async () => {
+  it.skipIf(onWindows)("the person's installed Ollama run on the app's folder keeps the person's home (Windows never runs theirs: S-07 below)", async () => {
     const binDir = path.join(work, "bin");
     writeFakeBinary(path.join(binDir, "ollama"));
     const rt = await runtime({ mode: "app", externalBaseUrl: await nothingAt(), env: { PATH: binDir, HOME: home } });
@@ -142,7 +127,8 @@ describe("runtimeMode app", () => {
     const other = await startFakeOllama({ port: base });
     try {
       writeFakeBinary(installedBinary(appDataDir, VERSION));
-      const rt = await runtime({ mode: "app", appPort: base, externalBaseUrl: await nothingAt() });
+      // both runs ask the machine itself, on Windows through PowerShell
+      const rt = await runtime({ mode: "app", appPort: base, externalBaseUrl: await nothingAt() }, {});
       const s = await rt.ensure();
       expect(s).toMatchObject({ state: "ready", owner: "app", baseUrl: `http://127.0.0.1:${base + 1}` });
       expect(s.detail).toContain(`Another Ollama, not started by this app, is on port ${base}; the app uses port ${base + 1}.`);
@@ -153,7 +139,7 @@ describe("runtimeMode app", () => {
 
       // A server restart: the record is ours and names the port to adopt.
       const pid = readRecord(ownedStateFile(appDataDir))?.pid;
-      const again = await runtime({ mode: "app", appPort: base, externalBaseUrl: await nothingAt() });
+      const again = await runtime({ mode: "app", appPort: base, externalBaseUrl: await nothingAt() }, {});
       // and it still knows the folder that copy was started with
       expect(await again.ensure()).toMatchObject({ state: "ready", owner: "app", baseUrl: `http://127.0.0.1:${base + 1}`, modelsDir: appModelsDir(appDataDir) });
       expect(again.startedByThisProcess()).toBe(false);
@@ -187,8 +173,8 @@ describe("runtimeMode app", () => {
     const { child: recorded, ready } = spawnSleeper();
     try {
       await ready;
-      const p = readProc(recorded.pid ?? 0);
-      if (!p) throw new Error("no /proc entry for the recorded process");
+      const p = readProc(recorded.pid ?? 0, { run: quickLook.procRun });
+      if (!p) throw new Error("this machine does not show the recorded process");
       writeRecord(ownedStateFile(appDataDir), { pid: p.pid, startTime: p.startTime, command: p.command, baseUrl: foreign.baseUrl, binary: "/fake/ollama", startedAt: 1 });
       const app = await runtime({ mode: "app", appPort: base, externalBaseUrl: await nothingAt() });
       expect(await app.discover()).toMatchObject({ owner: "none", baseUrl: `http://127.0.0.1:${base + 1}` });
@@ -266,7 +252,7 @@ describe("runtime switch", () => {
     const sw = createRuntimeSwitch({
       initialMode: "app",
       make: (mode) => {
-        const rt = createOllamaRuntime({ appDataDir, home, appPort, externalBaseUrl, mode, env: { PATH: "" }, systemModelsDirs: [], allowInstall: false, probeTimeoutMs: 500 });
+        const rt = createOllamaRuntime({ ...quickLook, appDataDir, home, appPort, externalBaseUrl, mode, manifest: noRelease, env: { PATH: "" }, systemModelsDirs: [], allowInstall: false, probeTimeoutMs: 500 });
         runtimes.push(rt);
         return rt;
       },
@@ -346,12 +332,16 @@ describe("runtime switch", () => {
     writeFakeBinary(installedBinary(appDataDir, VERSION));
     const appPort = await freePort();
     const externalBaseUrl = await nothingAt();
-    const opts = { appDataDir, home, appPort, externalBaseUrl, env: { PATH: "" }, systemModelsDirs: [], allowInstall: false, probeTimeoutMs: 500 } as const;
+    const opts = { ...quickLook, appDataDir, home, appPort, externalBaseUrl, manifest: noRelease, env: { PATH: "" }, systemModelsDirs: [], allowInstall: false, probeTimeoutMs: 500 } as const;
     const earlier = createOllamaRuntime({ ...opts, mode: "app" });
     runtimes.push(earlier);
     const started = await earlier.ensure();
 
-    const sw = createRuntimeSwitch({ initialMode: "app", make: (mode) => createOllamaRuntime({ ...opts, mode }) });
+    const sw = createRuntimeSwitch({ initialMode: "app", make: (mode) => {
+      const rt = createOllamaRuntime({ ...opts, mode });
+      runtimes.push(rt);
+      return rt;
+    } });
     expect((await sw.ensure()).owner).toBe("app");
     expect(sw.startedByThisProcess()).toBe(false);
     await sw.setMode("system");
@@ -516,7 +506,7 @@ describe("Windows (platform injected)", () => {
       const manifest = { version: VERSION, url: release.url, sha256, sizeBytes: asset.length, format: FAKE_RELEASE_FORMAT, verified: true, source: "test" };
       const rt = await runtime({ platform: "win32", arch: "x64", manifest, allowInstall: true, procRun: cimFake([]), externalBaseUrl: await nothingAt() });
       const s = await rt.ensure();
-      expect(s).toMatchObject({ state: "ready", owner: "app" });
+      expect(s, s.detail).toMatchObject({ state: "ready", owner: "app" });
       expect(release.hits).toBe(1);
       expect(rt.startedByThisProcess()).toBe(true);
       expect(readRecord(ownedStateFile(appDataDir))?.binary).toBe(installedBinary(appDataDir, VERSION));
@@ -645,6 +635,36 @@ const started = async (platform: NodeJS.Platform, procRun?: SyncRunner) => {
   return { rt, pid };
 };
 
+const reachesAStart = async (platform: "linux" | "win32") => {
+  const pidFile = path.join(work, "started-pid");
+  const neverAnswers = `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => undefined, 1000);\n`;
+  writeFakeBinary(installedBinary(appDataDir, VERSION), neverAnswers);
+  const rt = await runtime({ mode: "app", platform, ...(platform === "win32" ? { procRun: cimFake([]) } : {}), externalBaseUrl: await nothingAt(), startTimeoutMs: 30_000 });
+  const starting = rt.ensure();
+  await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 20_000 });
+  rt.killNow();
+  const end = await starting;
+  expect(end.state).toBe("error");
+  expect(end.detail).toContain("before it answered");
+  expect(alive(Number(readFileSync(pidFile, "utf8")))).toBe(false);
+};
+const endsWithoutRecord = async ({ platform, stop }: { platform: "linux" | "win32"; stop: boolean }) => {
+  const calls: string[] = [];
+  const { rt, pid } = await started(platform, platform === "win32" ? cimFake(calls) : undefined);
+  const file = ownedStateFile(appDataDir);
+  const record = readRecord(file);
+  if (!record) throw new Error("Missing fake ownership record");
+  try {
+    clearRecord(file);
+    const queries = calls.length;
+    expect(rt.startedByThisProcess()).toBe(true);
+    if (stop) expect(await rt.stop()).toMatchObject({ stopped: true });
+    else rt.killNow();
+    expect(calls).toHaveLength(queries);
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 1000 });
+  } finally { writeRecord(file, record); }
+};
+
 describe("killNow, for a shutdown that ran out of time (W1-01)", () => {
   it("kills the copy this process started on Windows, where nothing could stop it after this process exits", async () => {
     const { rt, pid } = await started("win32", cimFake([]));
@@ -652,19 +672,8 @@ describe("killNow, for a shutdown that ran out of time (W1-01)", () => {
     await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5000 });
   });
 
-  it.each(["linux", "win32"] as const)("reaches a %s copy still starting, before it has answered (R-04)", async platform => {
-    const pidFile = path.join(work, "started-pid");
-    const neverAnswers = `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => undefined, 1000);\n`;
-    writeFakeBinary(installedBinary(appDataDir, VERSION), neverAnswers);
-    const rt = await runtime({ mode: "app", platform, ...(platform === "win32" ? { procRun: cimFake([]) } : {}), externalBaseUrl: await nothingAt(), startTimeoutMs: 30_000 });
-    const starting = rt.ensure();
-    await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 20_000 });
-    rt.killNow();
-    const end = await starting;
-    expect(end.state).toBe("error");
-    expect(end.detail).toContain("before it answered");
-    expect(alive(Number(readFileSync(pidFile, "utf8")))).toBe(false);
-  });
+  it.skipIf(onWindows)("reaches a linux copy still starting, before it has answered (R-04; needs Linux's process groups)", () => reachesAStart("linux"));
+  it("reaches a win32 copy still starting, before it has answered (R-04)", () => reachesAStart("win32"));
 
   it.runIf(process.platform === "linux").each(["deadline", "orderly"])("stops the owned Linux group on %s quit and leaves a foreign runtime alone", async mode => {
     system = await startFakeOllama();
@@ -697,22 +706,6 @@ describe("killNow, for a shutdown that ran out of time (W1-01)", () => {
     }
   });
 
-  it.each([
-    { platform: "linux", stop: false }, { platform: "win32", stop: false }, { platform: "win32", stop: true },
-  ] as const)("SN-CO-01 retained $platform child, stop=$stop, needs no record or process query", async ({ platform, stop }) => {
-    const calls: string[] = [];
-    const { rt, pid } = await started(platform, platform === "win32" ? cimFake(calls) : undefined);
-    const file = ownedStateFile(appDataDir);
-    const record = readRecord(file);
-    if (!record) throw new Error("Missing fake ownership record");
-    try {
-      clearRecord(file);
-      const queries = calls.length;
-      expect(rt.startedByThisProcess()).toBe(true);
-      if (stop) expect(await rt.stop()).toMatchObject({ stopped: true });
-      else rt.killNow();
-      expect(calls).toHaveLength(queries);
-      await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 1000 });
-    } finally { writeRecord(file, record); }
-  });
+  it.skipIf(onWindows)("SN-CO-01 retained linux child, stop=false, needs no record or process query (needs Linux's /proc)", () => endsWithoutRecord({ platform: "linux", stop: false }));
+  it.each([{ platform: "win32", stop: false }, { platform: "win32", stop: true }] as const)("SN-CO-01 retained $platform child, stop=$stop, needs no record or process query", endsWithoutRecord);
 });

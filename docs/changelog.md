@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-25: nine faults that existed only on Windows
+
+- Library: removing a database while a reply was reading it left the app's copy on disk for good. The copy now goes at the next start. Refreshing one in use showed a raw system error; it waits up to 3 s, then says the copy is in use.
+- Library: a public repository with a path over 260 characters, or a file name Windows does not allow, was called "private, missing or unavailable". Long paths work now, and a forbidden name is named.
+- Chat: a model could write a file such as `notes.` that nothing on Windows can open, and got "no such file" for `plan:v2.md`. It is now told which name to change and why.
+- Start: a chat copy held open by another program was reported as a permission problem. It names the file another program has open.
+- Ollama: after a restart the app could fail to recognise its own Ollama and start a second one. In a script 1 restart in 6 did so; the likely cause, not caught in the act, is a kept connection the server had already closed. Each question to it now uses its own connection.
+- Tests: `runtime.test.ts` (8 of 36 red), `mode.test.ts` (15 of 39), and three more files failed on native Windows and pass there now. The reading tools were tried with 48 hostile names on a real Windows computer and none got outside its folder; a test keeps that.
+- Pushing: the pre-push checks could not start `pnpm` on Windows, so none ever ran. They run now.
+
 ## 2026-12-25: five browser checks that could pass for the wrong reason
 
 - Tests: the Usage journey made its data by the server's clock and counted days by the page's, so it could fail across midnight. Both use one fixed moment now.

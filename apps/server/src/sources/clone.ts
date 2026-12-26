@@ -8,6 +8,7 @@ import { childOutput } from "../child-output.ts";
 export const REPO_BYTES = 64 * 1024 * 1024;
 export const REPO_FILES = 10_000;
 export const IMPORT_MS = 60_000;
+export const invalidName = (name: string) => `The repository holds a file named "${name}", a name this computer does not allow, so it was not added.`;
 export const TOO_LARGE = "This repository is too large. Choose one under 64 MiB and 10,000 files.";
 
 export function githubRepo(input: string): string {
@@ -64,9 +65,11 @@ export const runGit: GitTransport = ({ args, cwd, env, signal, onWorkerStart, on
     if (stopTimer) clearTimeout(stopTimer);
     signal.removeEventListener("abort", cancel);
     worker.stdin.destroy(); worker.stdout.destroy(); worker.stderr.destroy();
+    const invalid = /^error: invalid path '(.{1,300})'\r?$/m.exec(error())?.[1];
     if (signal.aborted) reject(signal.reason);
     else if (failure) reject(failure);
     else if (code === 0) resolve(output());
+    else if (invalid !== undefined) reject(new Error(invalidName(invalid)));
     else reject(new Error(error().includes("git-not-found") ? "Git is not installed. Install Git and try again."
       : /could not resolve|unable to access|failed to connect|network is unreachable/i.test(error()) ? "GitHub could not be reached. Check your connection and retry."
       : "This repository is private, missing or unavailable. Choose a public GitHub repository and retry."));
@@ -133,7 +136,8 @@ export async function cloneRepository(options: { url: string; work: string; dest
     ELECTRON_RUN_AS_NODE: "1",
     GIT_ALLOW_PROTOCOL: "https", GIT_PROTOCOL_FROM_USER: "0",
   });
-  const settings = ["core.hooksPath=" + empty, "core.symlinks=false", "credential.helper=", "core.askPass=", "protocol.allow=never", "protocol.https.allow=always", "submodule.recurse=false", "filter.lfs.required=false", "filter.lfs.smudge=", "filter.lfs.process=", "http.followRedirects=false", "http.extraHeader=", "http.cookieFile=", "http.saveCookies=false", "http.lowSpeedLimit=1", "http.lowSpeedTime=15"];
+  // external: Git for Windows stops at 260 characters without core.longpaths; other gits ignore it
+  const settings = ["core.longpaths=true", "core.hooksPath=" + empty, "core.symlinks=false", "credential.helper=", "core.askPass=", "protocol.allow=never", "protocol.https.allow=always", "submodule.recurse=false", "filter.lfs.required=false", "filter.lfs.smudge=", "filter.lfs.process=", "http.followRedirects=false", "http.extraHeader=", "http.cookieFile=", "http.saveCookies=false", "http.lowSpeedLimit=1", "http.lowSpeedTime=15"];
   const prefix = settings.flatMap(s => ["-c", s]);
   const git = (args: readonly string[], cwd = work) => (options.git ?? runGit)({ args: [...prefix, ...args], cwd, env, signal, onStopUnconfirmed: options.onStopUnconfirmed });
   await git(["clone", "--depth=1", "--single-branch", "--no-tags", "--no-checkout", "--no-recurse-submodules", `--template=${empty}`, "--", options.url, destination]);

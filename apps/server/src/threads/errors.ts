@@ -49,13 +49,14 @@ export class StoreCopyError extends Error {
   override readonly name = "StoreCopyError";
   readonly code = "store-copy-failed";
   readonly dbPath: string;
-  constructor(dbPath: string, cause: unknown, action: string) {
+  constructor(dbPath: string, cause: unknown, action: string, heldFile?: string) {
     const code = cause instanceof Error && "code" in cause ? cause.code : undefined;
     const sqliteCode = cause instanceof Error && "errcode" in cause && typeof cause.errcode === "number" ? cause.errcode & 0xff : undefined;
     const full = code === "ENOSPC" || code === "EDQUOT" || sqliteCode === 13;
     // external: SQLite's result code 5 is SQLITE_BUSY, a lock held past the busy timeout
     const busy = sqliteCode === 5;
     const reason = full ? "the disk is full"
+      : heldFile !== undefined ? `another program has ${heldFile} open`
       : busy ? "another program, most likely another copy of Gates Local, is using your chats"
       : code === "EACCES" || code === "EPERM" || sqliteCode === 3 ? "permission to save the copy was denied"
       : code === "EROFS" || sqliteCode === 8 ? "the disk is read-only"
@@ -64,7 +65,7 @@ export class StoreCopyError extends Error {
     super(
       `Gates Local could not save a copy of your chats before upgrading them, because ${reason}. ` +
       (full ? "Free some space and start it again. Nothing was changed."
-        : busy ? "Close it and start Gates Local again. Nothing was changed."
+        : busy || heldFile !== undefined ? "Close it and start Gates Local again. Nothing was changed."
         : "Check that the chat folder is writable and the disk is working, then start it again. Nothing was changed."),
       { cause },
     );

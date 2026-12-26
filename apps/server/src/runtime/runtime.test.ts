@@ -10,6 +10,7 @@ import { installedBinary, ownedStateFile } from "@gates-local/runtime-files/path
 import { InstallError } from "./install.ts";
 import { type OllamaRuntime, type RuntimeOptions, childHome, createOllamaRuntime, failureOf, ownedChildEnv } from "./runtime.ts";
 import type { InstallManifest } from "./schemas.ts";
+import { cimFake } from "./test-cim.ts";
 import {
   FAKE_RELEASE_FORMAT,
   buildFakeRelease,
@@ -25,11 +26,16 @@ import {
 import type { InstallProgress, RuntimeStatus } from "./types.ts";
 
 const VERSION = "9.9.9-test";
+const onWindows = process.platform === "win32";
+/** The mode whose look reads PATH here: on Windows only "system" does, to say that an installed Ollama is stopped. */
+const looksOnPath: Partial<RuntimeOptions> = onWindows ? { mode: "system" } : {};
 
 let work: string;
 let appDataDir: string;
 let home: string;
 let emptyPathDir: string;
+/** Windows is asked who a process is without PowerShell, whose seconds would be most of this file's time. */
+const quickLook: Partial<RuntimeOptions> = onWindows ? { procRun: cimFake([]) } : {};
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
 const runtimes: OllamaRuntime[] = [];
 
@@ -58,7 +64,7 @@ const manifest = (over: Partial<InstallManifest> = {}): InstallManifest => ({
   ...over,
 });
 
-async function makeRuntime(over: Partial<RuntimeOptions> & { externalBaseUrl: string }) {
+async function makeRuntime(over: Partial<RuntimeOptions> & { externalBaseUrl: string }, look = quickLook) {
   const rt = createOllamaRuntime({
     appDataDir,
     home,
@@ -69,6 +75,7 @@ async function makeRuntime(over: Partial<RuntimeOptions> & { externalBaseUrl: st
     allowInstall: false,
     probeTimeoutMs: 500,
     startTimeoutMs: 10_000,
+    ...look,
     ...over,
   });
   runtimes.push(rt);
@@ -102,7 +109,7 @@ describe("existing Ollama", () => {
     cleanups.push(() => fake.close());
     const { rt } = await makeRuntime({ externalBaseUrl: await nothingAt(), appPort: fake.port });
     const s = await rt.ensure();
-    expect(s.state).toBe("ready");
+    expect(s.state, s.detail).toBe("ready");
     expect(s.owner).toBe("external");
     expect(s.detail).toContain("did not start");
     expect(await rt.stop()).toEqual({ stopped: false, reason: "no-record" });
@@ -115,14 +122,15 @@ describe("stopped (installed, nothing answering)", () => {
     writeFakeBinary(installedBinary(appDataDir, VERSION));
     const modelsDir = path.join(home, ".ollama", "models");
     mkdirSync(path.join(modelsDir, "manifests"), { recursive: true });
-    const { rt, seen } = await makeRuntime({ externalBaseUrl: await nothingAt() });
+    // this one asks the machine itself, on Windows through PowerShell
+    const { rt, seen } = await makeRuntime({ externalBaseUrl: await nothingAt() }, {});
 
     const d = await rt.discover();
     expect(d.state).toBe("stopped");
     expect(d.detail).toContain(installedBinary(appDataDir, VERSION));
 
     const s = await rt.ensure();
-    expect(s.state).toBe("ready");
+    expect(s.state, s.detail).toBe("ready");
     expect(s.owner).toBe("app");
     expect(s.version).toBe("0.0.2-fake-app");
     expect(seen.map((x) => x.state)).toEqual(["stopped", "starting", "ready"]);
@@ -156,12 +164,12 @@ describe("stopped (installed, nothing answering)", () => {
     expect(rt.status().state).toBe("stopped");
   });
 
-  it("falls back to an ollama on PATH and runs it as app-owned", async () => {
+  it.skipIf(onWindows)("falls back to an ollama on PATH and runs it as app-owned (Windows never runs one from PATH: mode.test.ts, S-07)", async () => {
     const binDir = path.join(work, "bin");
     writeFakeBinary(path.join(binDir, "ollama"));
     const { rt } = await makeRuntime({ externalBaseUrl: await nothingAt(), env: { PATH: binDir, HOME: home } });
     const s = await rt.ensure();
-    expect(s.state).toBe("ready");
+    expect(s.state, s.detail).toBe("ready");
     expect(s.owner).toBe("app");
     expect(s.detail).toContain("from PATH");
     // the person's own install keeps the person's home; no models folder yet: told the default store outright
@@ -169,20 +177,18 @@ describe("stopped (installed, nothing answering)", () => {
     expect(env.kind === "response" && JSON.parse(env.body)).toMatchObject({ OLLAMA_MODELS: path.join(home, ".ollama", "models"), HOME: home });
   });
 
-  it("the person's install keeps a CUDA cache folder the person set", async () => {
-    const binDir = path.join(work, "bin");
-    writeFakeBinary(path.join(binDir, "ollama"));
+  it("an Ollama the app starts keeps a CUDA cache folder the person set", async () => {
+    writeFakeBinary(installedBinary(appDataDir, VERSION));
     const cache = path.join(work, "my-cuda-cache");
-    const { rt } = await makeRuntime({ externalBaseUrl: await nothingAt(), env: { PATH: binDir, HOME: home, CUDA_CACHE_PATH: cache } });
+    const { rt } = await makeRuntime({ externalBaseUrl: await nothingAt(), env: { PATH: emptyPathDir, HOME: home, CUDA_CACHE_PATH: cache } });
     const s = await rt.ensure();
     const env = await httpGet(`${s.baseUrl}/fake/env`, 1000);
     expect(env.kind === "response" && JSON.parse(env.body)).toMatchObject({ CUDA_CACHE_PATH: cache, OLLAMA_MAX_LOADED_MODELS: "1", HOME: home });
   });
 
   it("a look while the app's copy is starting waits for that start and answers its result (BD-02)", async () => {
-    const binDir = path.join(work, "bin");
-    writeFakeBinary(path.join(binDir, "ollama"));
-    const { rt, seen } = await makeRuntime({ externalBaseUrl: await nothingAt(), env: { PATH: binDir } });
+    writeFakeBinary(installedBinary(appDataDir, VERSION));
+    const { rt, seen } = await makeRuntime({ externalBaseUrl: await nothingAt() });
     const starting = rt.ensure();
     const looked = await rt.discover();
     expect(looked).toMatchObject({ state: "ready", owner: "app" });
@@ -190,7 +196,7 @@ describe("stopped (installed, nothing answering)", () => {
     expect(seen.map((s) => s.state), "never stopped on the way to ready").not.toContain("stopped");
   });
 
-  it("with starts off (a pinned URL), an ollama on PATH is reported, never run", async () => {
+  it.skipIf(onWindows)("with starts off (a pinned URL), an ollama on PATH is reported, never run (Windows never looks on PATH here: mode.test.ts, S-07)", async () => {
     const binDir = path.join(work, "bin");
     const ran = path.join(work, "ran");
     writeFakeBinary(path.join(binDir, "ollama"), `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(ran)}, "ran");\n`);
@@ -214,13 +220,12 @@ describe("stopped (installed, nothing answering)", () => {
   });
 
   it("a data folder that cannot be written ends in an error that names it and can be retried, never a start left on screen", async () => {
-    const binDir = path.join(work, "bin");
-    writeFakeBinary(path.join(binDir, "ollama"));
+    writeFakeBinary(installedBinary(appDataDir, VERSION));
     // a file where the data folder's parent should be: nothing can be made under it, as in a
     // read-only folder
     const taken = path.join(work, "taken");
     writeFileSync(taken, "");
-    const { rt, seen } = await makeRuntime({ appDataDir: path.join(taken, "gates-local"), externalBaseUrl: await nothingAt(), env: { PATH: binDir, HOME: home } });
+    const { rt, seen } = await makeRuntime({ stateDir: path.join(taken, "gates-local"), externalBaseUrl: await nothingAt() });
     const s = await rt.ensure();
     expect(s).toMatchObject({ state: "error", owner: "none", failure: "start" });
     expect(s.detail).toContain(taken);
@@ -233,7 +238,7 @@ describe("stopped (installed, nothing answering)", () => {
 
   it("a look that stops on an error ends in an error too, and the next look is free to run", async () => {
     let fails = true;
-    const { rt } = await makeRuntime({ externalBaseUrl: await nothingAt(), env: { get PATH(): string { if (fails) throw new Error("the look broke"); return emptyPathDir; }, HOME: home } });
+    const { rt } = await makeRuntime({ ...looksOnPath, externalBaseUrl: await nothingAt(), env: { get PATH(): string { if (fails) throw new Error("the look broke"); return emptyPathDir; }, HOME: home } });
     const s = await rt.discover();
     expect(s).toMatchObject({ state: "error", owner: "none" });
     expect(s.detail).toContain("the look broke");
@@ -289,7 +294,7 @@ describe("missing", () => {
 
     expect((await rt.discover()).state).toBe("missing");
     const s = await rt.ensure();
-    expect(s.state).toBe("ready");
+    expect(s.state, s.detail).toBe("ready");
     expect(s.owner).toBe("app");
     // installing repeats as its download moves on
     expect(seen.map((x) => x.state).filter((x, i, all) => x !== all[i - 1])).toEqual(["missing", "installing", "starting", "ready"]);
@@ -304,10 +309,10 @@ describe("missing", () => {
   }, 30_000);
 
   it("a bad hash on first launch is an error with the install message, nothing installed", async () => {
-    const tarball = buildFakeRelease(work);
-    const release = await startReleaseServer(tarball);
+    const other = Buffer.from("not the pinned release");
+    const release = await startReleaseServer(other);
     cleanups.push(() => release.close());
-    const m = manifest({ url: release.url, sizeBytes: tarball.length });
+    const m = manifest({ url: release.url, sizeBytes: other.length });
     const { rt } = await makeRuntime({ externalBaseUrl: await nothingAt(), manifest: m, allowInstall: true });
     const s = await rt.ensure();
     expect(s.state).toBe("error");
@@ -343,7 +348,7 @@ describe("missing", () => {
     expect(stalled.install?.quietMs).toBe(200);
     release.mode = "ok";
     const s = await rt.ensure();
-    expect(s.state).toBe("ready");
+    expect(s.state, s.detail).toBe("ready");
     expect(release.hits).toBe(2);
     expect((await first).state).toBe("ready");
     expect(seen.some((x) => x.state === "error")).toBe(false);
@@ -379,7 +384,7 @@ describe("wrong service on the port", () => {
     cleanups.push(() => other.close());
     const { rt } = await makeRuntime({ externalBaseUrl: other.baseUrl });
     const s = await rt.ensure();
-    expect(s.state).toBe("ready");
+    expect(s.state, s.detail).toBe("ready");
     expect(s.owner).toBe("app");
     expect(s.baseUrl).not.toBe(other.baseUrl);
     expect(s.detail).toContain(`port ${other.port}`);
@@ -394,7 +399,7 @@ describe("wrong service on the port", () => {
     cleanups.push(() => other.close());
     const { rt } = await makeRuntime({ externalBaseUrl: other.baseUrl });
     const s = await rt.ensure();
-    expect(s.state).toBe("ready");
+    expect(s.state, s.detail).toBe("ready");
     expect(s.busyPorts).toEqual([String(other.port)]);
   });
 
@@ -571,7 +576,7 @@ describe("one model at a time", () => {
     const file = ownedStateFile(appDataDir);
     const rec = readRecord(file)!;
     writeRecord(file, Object.fromEntries(Object.entries(rec).filter(([k]) => k !== "holdsOne")) as typeof rec);
-    const again = createOllamaRuntime({ appDataDir, home, appPort: Number(new URL(s.baseUrl).port), externalBaseUrl: await nothingAt(), env: { PATH: emptyPathDir }, allowInstall: false });
+    const again = createOllamaRuntime({ ...quickLook, appDataDir, home, appPort: Number(new URL(s.baseUrl).port), externalBaseUrl: await nothingAt(), env: { PATH: emptyPathDir }, allowInstall: false });
     const adopted = await again.discover();
     expect(adopted).toMatchObject({ state: "ready", owner: "app" });
     expect("holdsOne" in adopted).toBe(false);
@@ -580,7 +585,7 @@ describe("one model at a time", () => {
 
 describe("what an error is called", () => {
   it("an error that is not from installing or starting has no failure kind", async () => {
-    const { rt } = await makeRuntime({ externalBaseUrl: await nothingAt(), env: { get PATH(): string { throw new Error("the look broke"); }, HOME: home } });
+    const { rt } = await makeRuntime({ ...looksOnPath, externalBaseUrl: await nothingAt(), env: { get PATH(): string { throw new Error("the look broke"); }, HOME: home } });
     const s = await rt.discover();
     expect(s.state).toBe("error");
     expect("failure" in s).toBe(false);
@@ -612,7 +617,8 @@ describe("the install's figures in the status", () => {
         res.write(tarball.subarray(0, half));
         await statusWhere(made!.rt, made!.seen, (x) => x.install?.stalled === true);
         res.write(tarball.subarray(half, most));
-        await statusWhere(made!.rt, made!.seen, (x) => (x.install?.receivedBytes ?? 0) >= most).catch(() => undefined);
+        // the status speaks at most once a second, so it says that bytes moved again, not this exact count
+        await statusWhere(made!.rt, made!.seen, (x) => x.install !== undefined && x.install.stalled !== true && x.install.receivedBytes > half);
         res.end(tarball.subarray(most));
       },
     });
@@ -620,7 +626,7 @@ describe("the install's figures in the status", () => {
     const m = manifest({ url: `${release.baseUrl}/asset`, sha256: createHash("sha256").update(tarball).digest("hex"), sizeBytes: tarball.length });
     made = await makeRuntime({ externalBaseUrl: await nothingAt(), manifest: m, allowInstall: true, stallMs: 1000 });
     const s = await made.rt.ensure();
-    expect(s.state).toBe("ready");
+    expect(s.state, s.detail).toBe("ready");
     expect(release.requests.filter((r) => r.path === "/asset")).toHaveLength(1);
     const installing = made.seen.filter((x) => x.state === "installing");
     const stalledAt = installing.findIndex((x) => x.install?.stalled === true);

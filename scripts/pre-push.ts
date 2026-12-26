@@ -18,10 +18,19 @@ export const CHECKS: Check[] = [
 ];
 export interface Outcome { name: string; code: number; ms: number; output: string }
 
+// external: on Windows pnpm is a .cmd file, which Node starts only through cmd.exe
+function command(argv: string[]): [string, string[]] {
+  const [program = "", ...args] = argv;
+  if (process.platform !== "win32" || program !== "pnpm") return [program, args];
+  const unsafe = args.find((arg) => !/^[\w.:-]+$/.test(arg));
+  if (unsafe !== undefined) throw new Error(`pre-push: cmd.exe would not read this as one plain word: ${unsafe}`);
+  return [process.env["ComSpec"] ?? "cmd.exe", ["/d", "/s", "/c", program, ...args]];
+}
+
 function run(check: Check, cwd: string): Promise<Outcome> {
   const start = performance.now();
   return new Promise((resolve) => {
-    const child = spawn(check.argv[0]!, check.argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(...command(check.argv), { cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     child.stdout.on("data", (chunk: Buffer) => { output += chunk.toString(); });
     child.stderr.on("data", (chunk: Buffer) => { output += chunk.toString(); });

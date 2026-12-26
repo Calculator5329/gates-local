@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTools } from "@gates-local/harness";
 import { createSources } from "./index.ts";
 import { createLibraryImports } from "./imports.ts";
-import { cloneRepository, githubRepo, importSize, REPO_BYTES, runGit, TOO_LARGE, type GitTransport } from "./clone.ts";
+import { cloneRepository, githubRepo, importSize, invalidName, REPO_BYTES, runGit, TOO_LARGE, type GitTransport } from "./clone.ts";
 import { SAMPLES, type PinnedSample } from "./samples.ts";
 import { createImportActivity } from "./activity.ts";
 import { createUpdateAdmission } from "@gates-local/update/admission";
@@ -63,12 +63,30 @@ function bareRepo(root: string, huge = false) {
   git(root, "clone", "--quiet", "--bare", seed, bare);
   return bare;
 }
+/** A repository holding one file under a name Git takes whatever this machine's own rules are. */
+function named(root: string, file: string) {
+  const bare = path.join(root, "named.git"); mkdirSync(bare);
+  const loose = ["-c", "core.protectNTFS=false", "-c", "core.longpaths=true", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test"];
+  git(bare, "init", "--quiet", "--bare");
+  writeFileSync(path.join(root, "words"), "words");
+  const blob = git(bare, "hash-object", "-w", path.join(root, "words")).trim();
+  git(bare, ...loose, "update-index", "--add", "--cacheinfo", `100644,${blob},${file}`);
+  const commit = git(bare, ...loose, "commit-tree", git(bare, ...loose, "write-tree").trim(), "-m", "Fixture").trim();
+  git(bare, "update-ref", "HEAD", commit);
+  return bare;
+}
 function localTransport(bare: string, inspect?: GitTransport): GitTransport {
   return async call => {
     await inspect?.(call);
     const args = call.args.map(a => a.startsWith("https://github.com/") ? `file://${bare}` : a);
     return runGit({ ...call, args: ["-c", "protocol.file.allow=always", ...args], env: { ...call.env, GIT_ALLOW_PROTOCOL: "file" } });
   };
+}
+async function cloned(file: string) {
+  const s = setup();
+  const imports = createLibraryImports({ sources: s.sources, git: localTransport(named(s.root, file)) });
+  const { id } = imports.handlers["sources.clone"]({ url: "https://github.com/example/docs" });
+  return { ...s, job: await finished(imports, id) };
 }
 
 const pendingClone: GitTransport = call => {
@@ -546,6 +564,26 @@ describe("repository imports", () => {
     const s = setup(); const imports = createLibraryImports({ sources: s.sources, git: async () => { throw new Error(message); } });
     const job = imports.handlers["sources.clone"]({ url: "https://github.com/example/docs" });
     expect((await finished(imports, job.id)).detail).toBe(message); expect(s.sources.list()).toEqual([]); expect(readdirSync(path.join(s.dataDir, "library-imports"))).toEqual([]);
+  });
+  it("a path git calls invalid is named, not called a private repository", async () => {
+    const s = setup();
+    const said = "alias.bad=!echo \"error: invalid path 'src/aux.c'\" >&2; exit 128";
+    await expect(runGit({ args: ["-c", said, "bad"], cwd: s.root, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, signal: new AbortController().signal })).rejects.toThrow(invalidName("src/aux.c"));
+  });
+  it.skipIf(process.platform !== "win32").each(["src/aux.c", "src/a:b.txt"])("on Windows a repository with %s is refused by that name", async file => {
+    const { sources, job } = await cloned(file);
+    expect(job).toMatchObject({ state: "error", detail: invalidName(file) });
+    expect(sources.list()).toEqual([]);
+  });
+  it.skipIf(process.platform !== "win32")("on Windows a file whose whole path is over 260 characters is cloned, read and removed", async () => {
+    const file = `${"a".repeat(90)}/${"b".repeat(90)}/${"c".repeat(90)}.txt`;
+    const { sources, job } = await cloned(file);
+    expect(job).toMatchObject({ state: "ready" });
+    const source = sources.list()[0]!;
+    const read = await createTools({ sources: sources.entries() }).execute({ name: "read", input: { path: `/library/${source.id}/${file}` } }, new AbortController().signal);
+    expect(read.output).toBe("words");
+    sources.remove(source.id);
+    expect(existsSync(source.path)).toBe(false);
   });
   it("refuses manually adding the imports folder and a forged ownership path cannot delete a manual folder", async () => {
     const s = setup(); const slot = s.sources.allocateOwned(); mkdirSync(slot.path);

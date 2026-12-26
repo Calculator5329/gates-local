@@ -23,7 +23,8 @@ export function httpGet(url: string, timeoutMs: number, signal?: AbortSignal): P
       req.destroy();
       done({ kind: "error", code: "ABORT_ERR", message: `GET ${url} was aborted` });
     };
-    const req = http.get(url, { headers: { accept: "application/json" } }, (res) => {
+    // why: a kept connection the server has since dropped would read as a broken service
+    const req = http.get(url, { agent: false, headers: { accept: "application/json" } }, (res) => {
       const chunks: Buffer[] = [];
       let size = 0;
       res.on("data", (c: Buffer) => {
