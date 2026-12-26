@@ -51,6 +51,7 @@ vi.mock("../lib/store/store.ts", () => ({
   setState: (patch: Partial<typeof h.state> | ((state: typeof h.state) => Partial<typeof h.state>)) => Object.assign(h.state, typeof patch === "function" ? patch(h.state) : patch),
 }));
 vi.mock("../lib/store/drafts.ts", () => ({
+  replaceDraft: (_key: unknown, patch: { text: string }) => { h.state.draft = patch.text; },
   getDraft: () => ({ text: h.state.draft, images: [], sendId: null, version: h.state.draftVersion }),
   useDraft: (select: (draft: { text: string; images: readonly string[]; sendId: string | null; version: number }) => unknown) => select({ text: h.state.draft, images: [], sendId: null, version: h.state.draftVersion }),
 }));
@@ -273,6 +274,31 @@ it.each([["Settings", { view: "settings" }], ["Usage", { panel: "usage" }]])("di
   key?.(esc);
   expect(esc.stopImmediatePropagation).not.toHaveBeenCalled();
   expect(esc.preventDefault).not.toHaveBeenCalled();
+});
+
+it.each([["Settings", { view: "settings" }], ["Usage", { panel: "usage" }]])("%s opened while transcribing keeps the words", async (_n, cover) => {
+  const response = held<{ text: string }>();
+  h.call.mockImplementation((m: string) => m === "voice.transcribe" ? response.promise : Promise.resolve({}));
+  const textarea = { current: { value: h.state.draft, selectionStart: 0 } as HTMLTextAreaElement };
+  const view = () => render(() => Voice({ textarea }));
+  await props(view(), "Dictate").onClick(); await settle();
+  props(view(), "Stop dictation").onClick(); await settle();
+  Object.assign(h.state, cover); view();
+  response.resolve({ text: "heard words " }); await settle();
+  expect(h.state.draft).toBe("heard words original draft");
+  expect(h.insert).not.toHaveBeenCalled();
+  expect(h.call).not.toHaveBeenCalledWith("voice.cancel", expect.anything());
+});
+
+it("a reply taking the microphone square finishes the recording into the draft", async () => {
+  h.call.mockResolvedValue({ text: "heard words " });
+  let square: string | null = null;
+  const textarea = { current: { value: h.state.draft, selectionStart: 0 } as HTMLTextAreaElement };
+  const view = () => render(() => Voice({ textarea, held: square }));
+  await props(view(), "Dictate").onClick(); await settle();
+  view(); square = "held"; view(); await settle();
+  expect(h.state.draft).toBe("heard words original draft");
+  expect(h.discard).not.toHaveBeenCalled();
 });
 
 it("the dictation shortcut leaves a chat hidden under Settings or the Usage pop-up alone", async () => {
