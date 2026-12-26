@@ -5,8 +5,25 @@ export interface PageBlock {
   readonly end: number;
 }
 
-const OPEN = /^\s*```\s*([\w+#.-]*)/;
-const FENCE = /^\s*```/;
+/** The reply renderer and the page reader must agree on the extent of an example. */
+export const CODE_FENCE = /^\s*(`{3,}|~{3,})\s*([\w+#.-]*)/;
+
+/** A shorter fence or a different marker inside a code example is part of the example. */
+export function readFence(lines: readonly string[], at: number) {
+  const open = CODE_FENCE.exec(lines[at] ?? "");
+  const marker = open?.[1] ?? "```";
+  const body: string[] = [];
+  let i = at + 1;
+  for (; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (/^\s*(`+|~+)\s*$/.exec(line)?.[1]?.startsWith(marker)) {
+      return { lang: open?.[2] ?? "", text: body.join("\n"), closed: true, end: i + 1 };
+    }
+    if (line !== "" || i !== lines.length - 1) body.push(line);
+  }
+  return { lang: open?.[2] ?? "", text: body.join("\n"), closed: false, end: i };
+}
+
 const STARTS = ["<!doctype html", "<html"];
 
 /** A whole document: it starts with a doctype or an html tag. */
@@ -23,30 +40,19 @@ export function mayBePage(code: string): boolean {
 
 /** Every fenced html block in `text` that is a page, or, while open, may become one. */
 export function pageBlocks(text: string): PageBlock[] {
-  if (!text.includes("```")) return [];
+  if (!text.includes("```") && !text.includes("~~~")) return [];
   const out: PageBlock[] = [];
   const lines = text.split(/\r\n?|\n/);
   const offsets = [0];
   for (const m of text.matchAll(/\r\n?|\n/g)) offsets.push(m.index + m[0].length);
   let i = 0;
   while (i < lines.length) {
-    const open = OPEN.exec(lines[i] ?? "");
-    if (open === null) {
-      i++;
-      continue;
-    }
+    if (!CODE_FENCE.test(lines[i] ?? "")) { i++; continue; }
     const start = offsets[i] ?? 0;
-    const body: string[] = [];
-    i++;
-    while (i < lines.length && !FENCE.test(lines[i] ?? "")) {
-      if (i === lines.length - 1 && lines[i] === "") break;
-      body.push(lines[i++] ?? "");
-    }
-    const closed = i < lines.length && FENCE.test(lines[i] ?? "");
-    const end = closed ? (offsets[i] ?? 0) + (lines[i] ?? "").length : text.length;
-    i++;
-    if ((open[1] ?? "").toLowerCase() !== "html") continue;
-    const code = body.join("\n");
+    const { lang, text: code, end: next, closed } = readFence(lines, i);
+    i = next;
+    if (lang.toLowerCase() !== "html") continue;
+    const end = closed ? (offsets[i - 1] ?? 0) + (lines[i - 1] ?? "").length : text.length;
     if (closed ? isPageDoc(code) : mayBePage(code)) out.push({ code, closed, start, end });
   }
   return out;

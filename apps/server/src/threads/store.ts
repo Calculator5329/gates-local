@@ -218,7 +218,7 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
 
     fencedReplies(threadId, before) {
       guard(); loadThread(threadId);
-      const fenced = "SELECT id, content FROM messages WHERE thread_id = ? AND role = 'assistant' AND instr(content, '```') > 0";
+      const fenced = "SELECT id, content FROM messages WHERE thread_id = ? AND role = 'assistant' AND (instr(content, '```') > 0 OR instr(content, '~~~') > 0)";
       const rows = before === undefined
         ? db.prepare(`${fenced} ORDER BY created_at, seq`).all(threadId)
         : db.prepare(`${fenced} AND (created_at, seq) < (SELECT created_at, seq FROM messages WHERE id = ? AND thread_id = ?) ORDER BY created_at, seq`).all(threadId, before, threadId);
