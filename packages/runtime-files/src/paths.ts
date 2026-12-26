@@ -148,6 +148,20 @@ export function detectModelsDir(env: Env = process.env, home = os.homedir(), sys
 }
 
 /**
+ * Whether Ollama wrote to an unfinished download in this folder within the last `withinMs`. It keeps
+ * one in `blobs/` as `sha256-<digest>-partial`, with a numbered `-partial-<n>` file for each part.
+ */
+export function hasUnfinishedDownload(modelsDir: string, withinMs: number, now = Date.now()): boolean {
+  const blobs = path.join(modelsDir, "blobs");
+  try {
+    return readdirSync(blobs).some((name) => /-partial(-\d+)?$/.test(name) && now - statSync(path.join(blobs, name)).mtimeMs < withinMs);
+  } catch {
+    // why: no folder, or one that cannot be read, holds no download this Ollama could carry on
+    return false;
+  }
+}
+
+/**
  * First executable `ollama` on PATH, if any. On Windows PATH is
  * `;`-separated (and may be spelled `Path`), only `.exe` is tried (a
  * `.cmd` or `.bat` shim is not a binary the app can own and stop by

@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startFakeServer } from "../fit/fake-http.ts";
 import { httpGet } from "./http.ts";
+import { createRuntimeSwitch } from "./switch.ts";
 import { probe } from "./probe.ts";
 import { readProc, readRecord, writeRecord } from "@gates-local/runtime-files/ownership";
-import { installedBinary, ownedStateFile } from "@gates-local/runtime-files/paths";
+import { installedBinary, ownedStateFile, runtimeDir } from "@gates-local/runtime-files/paths";
 import { InstallError } from "./install.ts";
 import { type OllamaRuntime, type RuntimeOptions, childHome, createOllamaRuntime, failureOf, ownedChildEnv } from "./runtime.ts";
 import type { InstallManifest } from "./schemas.ts";
@@ -341,10 +342,16 @@ describe("missing", () => {
     expect(stalled.install?.bytesPerSecond).toBeUndefined();
     // the one reason it can know, as its own bound (council climb-025 Q15)
     expect(stalled.install?.quietMs).toBe(200);
+    const half = Math.floor(tarball.length / 2);
+    const folder = runtimeDir(appDataDir);
+    const arrived = () => readdirSync(folder).filter((e) => e.startsWith(".staging-")).map((e) => statSync(path.join(folder, e, "asset")).size);
+    await vi.waitFor(() => expect(arrived()).toEqual([half]), { timeout: 10_000 });
     release.mode = "ok";
     const s = await rt.ensure();
     expect(s.state).toBe("ready");
     expect(release.hits).toBe(2);
+    // the second attempt carries on from the half that had arrived
+    expect(release.asked[1]?.range).toBe(`bytes=${half}-`);
     expect((await first).state).toBe("ready");
     expect(seen.some((x) => x.state === "error")).toBe(false);
   }, 30_000);
@@ -482,10 +489,137 @@ describe.skipIf(process.platform === "win32")("process tree: the app-owned Ollam
     expect(await until(() => !alive(pid), 3000)).toBe(true);
   });
 
+  it("serve killed from outside ends the runner too, so the next start finds its memory free", async () => {
+    const { rt, pid } = await startTree({ listen: true });
+    process.kill(readRecord(ownedStateFile(appDataDir))!.pid, "SIGKILL");
+    await vi.waitFor(() => expect(rt.status().state).toBe("stopped"));
+    expect(await until(() => !alive(pid), 3000)).toBe(true);
+  });
+
   it("a start that never answers ends the runner too", async () => {
     const { status, pid } = await startTree({ listen: false, startTimeoutMs: 3000 });
     expect(status.state).toBe("error");
     expect(await until(() => !alive(pid), 3000)).toBe(true);
+  });
+});
+
+const watched = (rt: OllamaRuntime, mode: "app" | "system") => {
+  const sw = createRuntimeSwitch({ initialMode: mode, make: () => rt, watchMs: 50 });
+  const seen: RuntimeStatus[] = [];
+  cleanups.push(sw.onChange((s) => seen.push(s)));
+  return { sw, seen };
+};
+
+describe("Ollama ends while the app is open", () => {
+  it("the app's own copy: the status leaves ready at once, says how it ended, and Retry starts a new one", async () => {
+    writeFakeBinary(installedBinary(appDataDir, VERSION));
+    const { rt, seen } = await makeRuntime({ mode: "app", externalBaseUrl: await nothingAt() });
+    const first = await rt.ensure();
+    const { pid } = readRecord(ownedStateFile(appDataDir))!;
+    process.kill(pid, "SIGKILL");
+    await vi.waitFor(() => expect(seen.at(-1)).toMatchObject({ state: "stopped", owner: "none", baseUrl: first.baseUrl }), { timeout: 5000 });
+    expect(seen.at(-1)?.detail).toContain("SIGKILL");
+    expect(rt.baseUrl()).toBeUndefined();
+    expect(rt.startedByThisProcess()).toBe(false);
+    expect(await rt.ensure()).toMatchObject({ state: "ready", owner: "app", baseUrl: first.baseUrl });
+    expect(readRecord(ownedStateFile(appDataDir))?.pid).not.toBe(pid);
+  });
+
+  it("the app stopping its own copy is one change, not an Ollama that ended by itself", async () => {
+    writeFakeBinary(installedBinary(appDataDir, VERSION));
+    const { rt, seen } = await makeRuntime({ mode: "app", externalBaseUrl: await nothingAt() });
+    await rt.ensure();
+    const before = seen.length;
+    await rt.stop();
+    expect(seen.slice(before).map((s) => s.detail)).toEqual([expect.stringContaining("Stopped the app-owned Ollama")]);
+  });
+
+  it("the computer's own: noticed with nothing asked of it while it answers, and ready again when the person starts it", async () => {
+    let fake = await startFakeOllama();
+    const { rt } = await makeRuntime({ mode: "system", externalBaseUrl: fake.baseUrl });
+    const { sw, seen } = watched(rt, "system");
+    await sw.ensure();
+    const asked = fake.requests.length;
+    await new Promise((r) => setTimeout(r, 200));
+    expect(fake.requests.length, "a look only opens the port").toBe(asked);
+    expect(seen.map((s) => s.state)).toEqual(["ready"]);
+    await fake.close();
+    await vi.waitFor(() => expect(sw.status().state).toBe("missing"), { timeout: 5000 });
+    expect(existsSync(ownedStateFile(appDataDir)), "never started by the app").toBe(false);
+    fake = await startFakeOllama({ port: fake.port });
+    cleanups.push(() => fake.close());
+    await vi.waitFor(() => expect(sw.status()).toMatchObject({ state: "ready", owner: "external" }), { timeout: 20_000 });
+    expect(seen.slice(0, 2).map((s) => s.state)).toEqual(["ready", "missing"]);
+  });
+
+  it("the computer's own, too busy to answer when the app looked: ready by itself once it answers", async () => {
+    let mute = true;
+    const busy = await startFakeServer({
+      "GET /api/version": (_b, res) => void (mute || res.writeHead(200, { "content-type": "application/json" }).end('{"version":"0.40.4"}')),
+      "GET /": (_b, res) => void res.writeHead(200).end("Ollama is running"),
+    });
+    cleanups.push(() => busy.close());
+    const { rt } = await makeRuntime({ mode: "system", externalBaseUrl: busy.baseUrl });
+    const { sw } = watched(rt, "system");
+    expect((await sw.ensure()).state).toBe("wrong-service");
+    mute = false;
+    await vi.waitFor(() => expect(sw.status()).toMatchObject({ state: "ready", owner: "external" }), { timeout: 10_000 });
+  });
+
+  it("the app's copy adopted from an earlier run is noticed too, and only Retry starts another", async () => {
+    writeFakeBinary(installedBinary(appDataDir, VERSION));
+    const options = { mode: "app", externalBaseUrl: await nothingAt(), appPort: await freePort() } as const;
+    const { rt: earlier } = await makeRuntime(options);
+    await earlier.ensure();
+    const { rt } = await makeRuntime(options);
+    const { sw } = watched(rt, "app");
+    expect(await sw.ensure()).toMatchObject({ state: "ready", owner: "app" });
+    expect(sw.startedByThisProcess()).toBe(false);
+    process.kill(readRecord(ownedStateFile(appDataDir))!.pid, "SIGKILL");
+    await vi.waitFor(() => expect(sw.status()).toMatchObject({ state: "stopped", owner: "none" }), { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(sw.status().state, "no start nobody asked for").toBe("stopped");
+    expect(await sw.ensure()).toMatchObject({ state: "ready", owner: "app" });
+    expect(sw.startedByThisProcess()).toBe(true);
+  });
+});
+
+// external: at its start Ollama deletes unfinished blobs older than an hour unless OLLAMA_NOPRUNE is set
+const pruneWith = async (blob: string | undefined, ageMs: number) => {
+  writeFakeBinary(installedBinary(appDataDir, VERSION));
+  const blobs = path.join(appDataDir, "models", "blobs");
+  mkdirSync(blobs, { recursive: true });
+  if (blob !== undefined) {
+    writeFileSync(path.join(blobs, blob), "x");
+    const at = (Date.now() - ageMs) / 1000;
+    utimesSync(path.join(blobs, blob), at, at);
+  }
+  const { rt } = await makeRuntime({ mode: "app", externalBaseUrl: await nothingAt() });
+  const env = await httpGet(`${(await rt.ensure()).baseUrl}/fake/env`, 1000);
+  return env.kind === "response" ? (JSON.parse(env.body) as { OLLAMA_NOPRUNE?: string }).OLLAMA_NOPRUNE : "no answer";
+};
+
+describe("an unfinished model download and the app's own Ollama", () => {
+  const PART = "sha256-aaaa-partial";
+  const DAY = 86_400_000;
+  it("one from this week is kept through a start", async () => {
+    expect(await pruneWith(PART, DAY)).toBe("1");
+  });
+
+  it.each([["none", undefined, 0], ["one left for over a week", PART, 8 * DAY], ["a whole file", "sha256-bbbb", DAY]] as const)("%s: Ollama clears its leftovers as usual", async (_n, blob, age) => {
+    expect(await pruneWith(blob, age)).toBeUndefined();
+  });
+});
+
+describe("an Ollama slow to answer", () => {
+  it("is Ollama, not another program", async () => {
+    const slow = await startFakeServer({
+      "GET /api/version": (_b, res) => void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"version":"0.40.4"}'), 2000),
+      "GET /": (_b, res) => void res.writeHead(200).end("Ollama is running"),
+    });
+    cleanups.push(() => slow.close());
+    const rt = createOllamaRuntime({ appDataDir, home, mode: "system", externalBaseUrl: slow.baseUrl, env: { PATH: emptyPathDir }, allowInstall: false });
+    expect(await rt.discover()).toMatchObject({ state: "ready", owner: "external" });
   });
 });
 

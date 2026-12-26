@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { accessSync, constants, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InstallError, installNeed, installPinned, shortDisk } from "./install.ts";
@@ -71,6 +71,24 @@ function expectNothingInstalled(version = "9.9.9-test") {
 }
 expectNothingInstalled.staging = noStaging;
 
+/** The bytes a dropped download left to carry on from. */
+function partFile(): string {
+  const [staging, ...more] = readdirSync(runtimeDir(appDataDir)).filter((e) => e.startsWith(".staging-"));
+  expect([staging, ...more]).toEqual([expect.any(String)]);
+  return path.join(runtimeDir(appDataDir), staging!, "asset");
+}
+
+/** The connection goes once half the release is on disk. */
+async function dropHalfway(over: Partial<InstallManifest> = {}): Promise<InstallError> {
+  server.mode = "hang";
+  const failed = expectInstallError(installPinned({ appDataDir, manifest: manifest(over) }), "interrupted");
+  await vi.waitFor(() => expect(statSync(partFile()).size).toBe(Math.floor(tarball.length / 2)), { timeout: 20_000 });
+  server.drop();
+  const e = await failed;
+  server.mode = "ok";
+  return e;
+}
+
 async function expectInstallError(p: Promise<unknown>, code: string): Promise<InstallError> {
   const e = await p.then(
     () => undefined,
@@ -129,11 +147,51 @@ describe("installPinned", () => {
     expectNothingInstalled();
   });
 
-  it("an interrupted download leaves nothing installed and says to retry", async () => {
-    server.mode = "truncate";
-    const e = await expectInstallError(installPinned({ appDataDir, manifest: manifest() }), "interrupted");
-    expect(e.message).toMatch(/retry/i);
-    expectNothingInstalled();
+  it("a dropped download installs nothing, and the next try asks only for the rest", async () => {
+    const e = await dropHalfway();
+    expect(e.message).toMatch(/retry; what has arrived is kept/);
+    expect(existsSync(installDir(appDataDir, "9.9.9-test"))).toBe(false);
+    const half = Math.floor(tarball.length / 2);
+    expect(readFileSync(partFile())).toEqual(tarball.subarray(0, half));
+
+    const events: InstallProgress[] = [];
+    const r = await installPinned({ appDataDir, manifest: manifest(), onProgress: (p) => events.push(p), progressIntervalMs: 0 });
+    accessSync(r.binary, constants.X_OK);
+    expect(server.asked[1]).toEqual({ range: `bytes=${half}-`, ifRange: server.etag });
+    expect(events.every((p) => p.receivedBytes >= half), "the figure never falls back to nothing").toBe(true);
+    expectNothingInstalled.staging();
+  });
+
+  it("a server that sends the whole file again, or a file changed since, starts over and still lands", async () => {
+    for (const next of ["no-ranges", "changed"] as const) {
+      const version = `9.9.9-${next}`;
+      await dropHalfway({ version });
+      if (next === "no-ranges") server.mode = next;
+      else server.etag = '"release-2"';
+      const hits = server.hits;
+      accessSync((await installPinned({ appDataDir, manifest: manifest({ version }) })).binary, constants.X_OK);
+      expect(server.hits, next).toBe(hits + 1);
+    }
+  });
+
+  it("kept bytes that are not the release's are dropped for a whole new download, judged by the hash", async () => {
+    await dropHalfway();
+    writeFileSync(partFile(), Buffer.alloc(Math.floor(tarball.length / 2)));
+    accessSync((await installPinned({ appDataDir, manifest: manifest() })).binary, constants.X_OK);
+    expect(server.asked.map((a) => a.range !== undefined)).toEqual([false, true, false]);
+  });
+
+  it("a part kept for another release is cleared, not carried on", async () => {
+    await dropHalfway({ version: "9.9.8-test" });
+    await installPinned({ appDataDir, manifest: manifest() });
+    expect(server.asked[1]?.range).toBeUndefined();
+    expectNothingInstalled.staging();
+  });
+
+  it("a kept part counts toward the space the install needs", async () => {
+    await dropHalfway();
+    const rest = installNeed(manifest()) - Math.floor(tarball.length / 2);
+    accessSync((await installPinned({ appDataDir, manifest: manifest(), freeBytes: () => Promise.resolve(rest) })).binary, constants.X_OK);
   });
 
   // Node's fetch waits 300 s (undici's bodyTimeout) for a body that stops sending; the download ends itself sooner.
@@ -144,7 +202,7 @@ describe("installPinned", () => {
     expect(Date.now() - t0).toBeLessThan(3000);
     // the figures the running download counted in ("0.6 of 1.5 GB"), never MiB; a figure keeps its unit on its line
     expect(e.message).toMatch(/^The Ollama download stopped at \d+\.\d of \d+\.\d GB \(no data for 0\.3 s\)\. Check the network and retry/);
-    expectNothingInstalled();
+    expect(existsSync(installDir(appDataDir, "9.9.9-test"))).toBe(false);
   }, 10_000);
 
   // Guards a bug seen on a fresh install: a full disk read as a network problem, and Retry repeated it.

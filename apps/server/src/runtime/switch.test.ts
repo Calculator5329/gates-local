@@ -317,6 +317,25 @@ it("BD-09 the computer's Retry ends a refused switch: ready again, pushed once, 
   expect(rt.looks).toBe(0);
 });
 
+it("Retry reaches a start that is still going, so a stalled download can begin again", async () => {
+  let release!: () => void;
+  const startup = new Promise<void>((r) => (release = r));
+  const rt = fakeRuntime("app", startup);
+  let asked = 0;
+  const ensure = rt.ensure.bind(rt);
+  rt.ensure = () => {
+    asked++;
+    return ensure();
+  };
+  const sw = createRuntimeSwitch({ initialMode: "app", make: () => rt });
+  const starting = sw.ensure();
+  await Promise.resolve();
+  const retried = sw.ensure();
+  expect(asked).toBe(2);
+  release();
+  expect(await retried).toEqual(await starting);
+});
+
 it("killNow reaches the runtime in use (W1-01)", () => {
   const made: Fake[] = [];
   const sw = createRuntimeSwitch({

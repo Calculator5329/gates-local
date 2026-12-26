@@ -432,7 +432,7 @@ describe("Windows (platform injected)", () => {
       const s = await rt.ensure();
       expect(s).toMatchObject({ state: "missing", owner: "none", detail: WINDOWS_APP_MODE_DETAIL });
       expect(s.detail).toMatch(/not available on Windows yet/);
-      expect(s.detail).toMatch(/choose Automatic or System in Settings › Runtime/);
+      expect(s.detail).toMatch(/choose System in Settings › Runtime/);
       expect(s.detail).not.toMatch(/install|start/i);
       expect(rt.startedByThisProcess()).toBe(false);
     }
@@ -551,6 +551,17 @@ describe("Windows (platform injected)", () => {
     expect(existsSync(ownedStateFile(appDataDir))).toBe(false);
     const none = await runtime({ ...base, isExecutable: () => false });
     expect(await none.ensure()).toMatchObject({ state: "missing" });
+  });
+
+  it("Linux, the same: an ollama on PATH that nothing answers for is stopped, not missing, and is never run", async () => {
+    const binDir = path.join(work, "bin");
+    const ran = path.join(work, "ran");
+    writeFakeBinary(path.join(binDir, "ollama"), `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(ran)}, "ran");\n`);
+    const quit = await runtime({ mode: "system", platform: "linux", env: { PATH: binDir, HOME: home }, externalBaseUrl: await nothingAt() });
+    const s = await quit.ensure();
+    expect(s).toMatchObject({ state: "stopped", owner: "none" });
+    expect(s.detail).toMatch(/Start Ollama, then press Retry, or choose the app's own copy in Settings › Runtime\.$/);
+    expect(existsSync(ran)).toBe(false);
   });
 
   it("reads process identity from PowerShell CIM instead of /proc", () => {

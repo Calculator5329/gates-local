@@ -5,7 +5,7 @@ import path from "node:path";
 import type { RuntimeMode } from "@gates-local/contracts";
 import { forgetGpuReadings } from "../fit/gpu.ts";
 import { PINNED_OLLAMA, pinnedOllamaFor } from "./manifest.ts";
-import { InstallError, findAnyInstalled, installPinned, isInstalled } from "./install.ts";
+import { InstallError, findAnyInstalled, installPinned, isInstalled, keptBytes } from "./install.ts";
 import { ollamaRuntime } from "./ollama-engine.ts";
 import { checkOwnership, clearRecord, listenerPid, readProc, stopOwned, writeRecord, type ProcPlatform, type StopResult, type SyncRunner } from "@gates-local/runtime-files/ownership";
 import {
@@ -15,12 +15,13 @@ import {
   detectModelsDir,
   findModelsDirs,
   findSystemOllama,
+  hasUnfinishedDownload,
   installedBinary,
   ownedStateFile,
   runtimeDir,
   serveLogFile,
 } from "@gates-local/runtime-files/paths";
-import { DEFAULT_PROBE_TIMEOUT_MS, type ProbeResult, portOf, probe } from "./probe.ts";
+import { DEFAULT_PROBE_TIMEOUT_MS, SCAN_TIMEOUT_MS, type ProbeResult, portOf, probe } from "./probe.ts";
 import type { OwnedRecord } from "@gates-local/runtime-files/ownership";
 import type { InstallManifest } from "./schemas.ts";
 import type { InstallProgress, Listener, RuntimeStatus } from "./types.ts";
@@ -30,6 +31,7 @@ export const DEFAULT_APP_PORT = 11435;
 export const APP_PORT_SPAN = 10;
 const UNLOAD_WAIT_MS = 10_000;
 const STOP_GRACE_MS = 5000;
+const KEEP_UNFINISHED_MS = 7 * 24 * 60 * 60_000;
 
 export const ADOPTED_WINDOWS_DETAIL = "The app's Ollama from an earlier run keeps running; quit it from the tray icon or Task Manager.";
 
@@ -56,7 +58,7 @@ export type RuntimeOptions = {
 };
 
 export const WINDOWS_APP_MODE_DETAIL =
-  "The app's own Ollama is not available on Windows yet. Run Ollama and choose Automatic or System in Settings › Runtime.";
+  "The app's own Ollama is not available on Windows yet. Run Ollama and choose System in Settings › Runtime.";
 export const windowsAutomaticDetail = (externalBaseUrl: string) =>
   `No Ollama answers at ${externalBaseUrl}, and the app's own Ollama is not available on Windows yet. Run Ollama, then check again.`;
 
@@ -171,6 +173,7 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
     appPort = Number(new URL(baseUrl).port);
   };
   const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const scanTimeoutMs = Math.min(probeTimeoutMs, SCAN_TIMEOUT_MS);
   const startTimeoutMs = options.startTimeoutMs ?? 30_000;
   const pinned = pinnedOllamaFor(platform, options.arch ?? process.arch);
   const installable = options.manifest ?? pinned;
@@ -180,6 +183,7 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
   const stateFile = ownedStateFile(stateDir);
   let startedPid: number | undefined;
   let spawned: ChildProcess | undefined;
+  let ending: ChildProcess | undefined;
 
   let current: RuntimeStatus = { state: "starting", owner: "none", baseUrl: externalBaseUrl, detail: "Looking for Ollama." };
   const statusListeners = new Set<Listener<RuntimeStatus>>();
@@ -210,8 +214,8 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
     return onPath ? { path: onPath, origin: "path" } : undefined;
   }
 
-  function quitWindowsOllama(): string | undefined {
-    if (platform !== "win32" || options.searchBinary === false) return undefined;
+  function quitOllama(): string | undefined {
+    if (options.searchBinary === false) return undefined;
     return findSystemOllama(env, options.home, platform, options.isExecutable);
   }
 
@@ -240,7 +244,7 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
     const last = firstAppPort + APP_PORT_SPAN - 1;
     const taken: { port: number; result: ProbeResult }[] = [];
     for (let port = firstAppPort; port <= last; port++) {
-      const result = await probe(urlFor(port), probeTimeoutMs);
+      const result = await probe(urlFor(port), scanTimeoutMs);
       if (result.kind !== "none") {
         taken.push({ port, result });
         continue;
@@ -277,7 +281,7 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
         return { kind: "blocked", status: { state: "wrong-service", owner: "none", baseUrl: externalBaseUrl, detail: ext.detail, ...withBusy([ext.port]) } };
       }
       const orOwnCopy = noAppCopy ? "" : ", or choose the app's own copy in Settings › Runtime";
-      const quit = quitWindowsOllama();
+      const quit = quitOllama();
       if (quit !== undefined) {
         return {
           kind: "blocked",
@@ -285,7 +289,7 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
             state: "stopped",
             owner: "none",
             baseUrl: externalBaseUrl,
-            detail: `Ollama is installed (${quit}) but nothing answers at ${externalBaseUrl}. Start Ollama from the Start menu${orOwnCopy}.`,
+            detail: `Ollama is installed (${quit}) but nothing answers at ${externalBaseUrl}. ${platform === "win32" ? "Start Ollama from the Start menu" : "Start Ollama, then press Retry"}${orOwnCopy}.`,
           },
         };
       }
@@ -369,6 +373,8 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
     if (models) childEnv.OLLAMA_MODELS = models.path;
     // why: the child's home need not be the person's, so Ollama's default store is named outright
     else childEnv.OLLAMA_MODELS ??= path.join(options.home ?? os.homedir(), ".ollama", "models");
+    // external: at its start Ollama deletes blobs no model names, unfinished downloads included
+    if (hasUnfinishedDownload(childEnv.OLLAMA_MODELS, KEEP_UNFINISHED_MS)) childEnv.OLLAMA_NOPRUNE = "1";
     const readOnly =
       mode === "app" ? undefined : findModelsDirs(env, options.home, options.systemModelsDirs).find((d) => d.hasModels && !d.writable && !models?.hasModels);
     let exited: string | undefined;
@@ -383,6 +389,11 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
     child.on("exit", (code, sig) => {
       exited = `exited with ${sig ?? `code ${code}`}`;
       if (spawned === child) spawned = undefined;
+      if (startedPid === undefined || startedPid !== child.pid) return;
+      startedPid = undefined;
+      endGroup(child.pid);
+      if (ending === child) return;
+      setStatus({ state: "stopped", owner: "none", baseUrl: appBaseUrl, detail: `The app's Ollama ${exited}. Retry starts it again. Log: ${logFile}` });
     });
     child.unref();
 
@@ -465,9 +476,10 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
       if (!allowInstall) return setStatus(statusFor(c));
       const installing = noted({ state: "installing", owner: "app", baseUrl: appBaseUrl, detail: "Installing Ollama." }, c.note);
       const disk = manifest.unpackedBytes === undefined ? {} : { diskBytes: manifest.unpackedBytes };
-      setStatus({ ...installing, install: { receivedBytes: 0, totalBytes: manifest.sizeBytes, ...disk } });
-      let said = { at: Date.now(), bytes: 0 };
-      const mine = { abort: new AbortController(), lastBytesAt: Date.now(), bytes: 0, fetching: true };
+      const from = await keptBytes(appDataDir, manifest);
+      setStatus({ ...installing, install: { receivedBytes: from, totalBytes: manifest.sizeBytes, ...disk } });
+      let said = { at: Date.now(), bytes: from };
+      const mine = { abort: new AbortController(), lastBytesAt: Date.now(), bytes: from, fetching: true };
       download = mine;
       const watch = setInterval(() => {
         const i = current.state === "installing" ? current.install : undefined;
@@ -482,7 +494,7 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
           signal: mine.abort.signal,
           onProgress: (p) => {
             for (const l of progressListeners) l(p);
-            if (p.receivedBytes > mine.bytes || p.phase !== "download") mine.lastBytesAt = Date.now();
+            if (p.receivedBytes > mine.bytes || p.phase !== "download" || !mine.fetching) mine.lastBytesAt = Date.now();
             mine.bytes = p.receivedBytes;
             mine.fetching = p.phase === "download";
             const now = Date.now();
@@ -509,6 +521,13 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
     return start(binary, c.note);
   }
 
+  // why: a serve that dies leaves its model runners in its group, still holding GPU memory
+  const endGroup = (pid: number) => {
+    if (platform === "win32") return;
+    try { process.kill(-pid, "SIGKILL"); }
+    catch {}
+  };
+
   async function stopSpawned(): Promise<StopResult> {
     const child = spawned;
     if (child === undefined || child.exitCode !== null || child.signalCode !== null) {
@@ -530,6 +549,7 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
     const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
     const exitWithin = (ms: number) => Promise.race([exited.then(() => true), sleep(ms).then(() => false)]);
     if (platform === "win32") await unloadAll(appBaseUrl);
+    ending = child;
     kill("SIGTERM");
     if (!(await exitWithin(STOP_GRACE_MS))) {
       kill("SIGKILL");
@@ -545,11 +565,9 @@ export function createOllamaRuntime(options: RuntimeOptions = {}): OllamaRuntime
   const killSpawned = () => {
     const child = spawned;
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    ending = child;
     if (platform === "win32") child.kill("SIGKILL");
-    else if (child.pid !== undefined) {
-      try { process.kill(-child.pid, "SIGKILL"); }
-      catch {}
-    }
+    else if (child.pid !== undefined) endGroup(child.pid);
   };
 
   const ended = (fn: () => Promise<RuntimeStatus>, starting: boolean) => async (): Promise<RuntimeStatus> => {

@@ -152,7 +152,7 @@ const server = http.createServer((req, res) => {
       json({ model: b.model, response: "", done: true });
     });
   }
-  else if (req.url === "/fake/env") json({ OLLAMA_MODELS: process.env.OLLAMA_MODELS ?? null, OLLAMA_HOST: process.env.OLLAMA_HOST, HOME: process.env.HOME ?? null, CUDA_CACHE_PATH: process.env.CUDA_CACHE_PATH ?? null, OLLAMA_MAX_LOADED_MODELS: process.env.OLLAMA_MAX_LOADED_MODELS ?? null });
+  else if (req.url === "/fake/env") json({ OLLAMA_MODELS: process.env.OLLAMA_MODELS ?? null, OLLAMA_HOST: process.env.OLLAMA_HOST, HOME: process.env.HOME ?? null, CUDA_CACHE_PATH: process.env.CUDA_CACHE_PATH ?? null, OLLAMA_MAX_LOADED_MODELS: process.env.OLLAMA_MAX_LOADED_MODELS ?? null, ...(process.env.OLLAMA_NOPRUNE ? { OLLAMA_NOPRUNE: process.env.OLLAMA_NOPRUNE } : {}) });
   else { res.writeHead(404); res.end(); }
 });
 server.listen(Number(port), host, () => console.log("fake ollama listening on " + host + ":" + port));
@@ -209,31 +209,46 @@ export function buildFakeRelease(workDir: string): Buffer {
 export type ReleaseServer = {
   url: string;
   hits: number;
-  mode: "ok" | "truncate" | "hang" | "404";
+  etag: string;
+  asked: { range: string | undefined; ifRange: string | undefined }[];
+  mode: "ok" | "truncate" | "hang" | "404" | "no-ranges";
+  drop(): void;
   close(): Promise<void>;
 };
 
 export async function startReleaseServer(asset: Buffer): Promise<ReleaseServer> {
-  const rs: ReleaseServer = { url: "", hits: 0, mode: "ok", close: async () => close(server) };
+  const rs: ReleaseServer = { url: "", hits: 0, etag: '"release-1"', asked: [], mode: "ok", drop: () => server.closeAllConnections(), close: async () => close(server) };
   const server = http.createServer((req, res) => {
     rs.hits++;
+    const { range, "if-range": ifRange } = req.headers;
+    rs.asked.push({ range, ifRange: typeof ifRange === "string" ? ifRange : undefined });
     if (rs.mode === "404" || req.url !== "/asset") {
       res.writeHead(404);
       res.end("Not Found");
       return;
     }
-    res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(asset.length) });
+    const from = Number(/^bytes=(\d+)-$/.exec(range ?? "")?.[1] ?? 0);
+    const part = from > 0 && rs.mode !== "no-ranges" && (ifRange === undefined || ifRange === rs.etag);
+    if (part && from >= asset.length) {
+      res.writeHead(416, { "content-range": `bytes */${asset.length}` });
+      res.end();
+      return;
+    }
+    const body = part ? asset.subarray(from) : asset;
+    const type = { "content-type": "application/octet-stream", "content-length": String(body.length), etag: rs.etag };
+    if (part) res.writeHead(206, { ...type, "content-range": `bytes ${from}-${asset.length - 1}/${asset.length}` });
+    else res.writeHead(200, type);
     if (rs.mode === "truncate") {
-      res.write(asset.subarray(0, Math.floor(asset.length / 2)), () => {
+      res.write(body.subarray(0, Math.floor(body.length / 2)), () => {
         setTimeout(() => res.socket?.destroy(), 20);
       });
       return;
     }
     if (rs.mode === "hang") {
-      res.write(asset.subarray(0, Math.floor(asset.length / 2)));
+      res.write(body.subarray(0, Math.floor(body.length / 2)));
       return;
     }
-    res.end(asset);
+    res.end(body);
   });
   const port = await listen(server);
   rs.url = `http://127.0.0.1:${port}/asset`;
