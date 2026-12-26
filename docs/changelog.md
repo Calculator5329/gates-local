@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: Keep reply spacing after reopening a chat
+
+- A reload moved the answer 32 pixels closer to the question. A saved reply with timing data now keeps the same space where “Writing” appeared while it streamed.
+
 ## 2026-12-25: Skip a damaged card when indexing earlier pictures
 
 - One unreadable picture card stopped the entire scan. The index now skips malformed card data so other pictures can appear.

@@ -60,4 +60,13 @@ test("Writing sits above the streaming reply and holds still, and the text stays
   const textTops = new Set(frames.filter((f) => f.text !== null).map((f) => Math.round(f.text ?? 0)));
   expect([...textTops], "places the text's first line took").toHaveLength(1);
   expect(frames.at(-1)?.label, "Writing has left").toBeNull();
+  const gap = () => reply.locator(".md").evaluate(el => {
+    const question = [...document.querySelectorAll(".turn.u")].at(-1)!;
+    return Math.round(el.getBoundingClientRect().top - question.getBoundingClientRect().bottom);
+  });
+  const saved = await gap();
+  await page.reload();
+  await waitReady(page);
+  await expect(reply.locator(".md")).toBeVisible();
+  expect(await gap(), "the saved answer keeps the same gap after reload").toBe(saved);
 });
