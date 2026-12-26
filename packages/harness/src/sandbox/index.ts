@@ -389,7 +389,7 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
   // why: counted and watched before launch, so the command's first write is already heard.
   let onTallyOver: (() => void) | undefined;
   const tally = workspace === undefined ? undefined : new WorkspaceTally(workspace, limits, () => onTallyOver?.());
-  tally?.recount();
+  const ceiling = tally?.startFromHeld() ?? limits;
   try { input.beforeLaunch?.(); } catch (e) { tally?.close(); await clear(); throw e; }
   return new Promise<string>((resolve, reject) => {
     const child = spawnScoped(input.launcher ?? systemdRun(),[...cappedScopeArgs(unit), bwrap(), ...args], writtenFds(probe.arch, shelves), 1);
@@ -413,7 +413,7 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
     onTallyOver = () => {
       if (ended() || failure !== undefined || tally === undefined) return;
       const count = tally.recount();
-      if (isOver(count, limits)) stop(new Error(`Shell was stopped: ${overCap(limits, count)}`));
+      if (isOver(count, ceiling)) stop(new Error(`Shell was stopped: ${overCap(limits, count)}`));
     };
     // why: the timed walk covers what the tally can miss, and a folder made unreadable.
     const watch = async (folder: string) => {
@@ -421,7 +421,7 @@ export async function runSandbox(input: SandboxInput): Promise<string> {
         await new Promise(wake => setTimeout(wake, WORKSPACE_WATCH_MS));
         if (ended()) return;
         let now;
-        try { now = await workspaceUsage(folder, limits); } catch {
+        try { now = await workspaceUsage(folder, ceiling); } catch {
           if (!ended()) stop(new Error(`Shell was stopped: ${UNMEASURED}`));
           return;
         }

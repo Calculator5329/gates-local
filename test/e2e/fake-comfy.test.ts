@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createComfyClient } from "../../apps/server/src/image/client.ts";
 import { fakeComfy } from "./fake-comfy.ts";
 
@@ -61,12 +61,15 @@ it("slowStop() keeps an interrupted picture running for the set time, as the pro
     };
     // today's engine ends it at the interrupt
     expect(await run()).toBeLessThan(400);
-    fake.slowStop(800);
+    fake.slowStop(120_000);
     const held = run();
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(fake.stops()).toMatchObject({ holding: 1 });
-    expect(await held).toBeGreaterThanOrEqual(750);
+    await vi.waitFor(() => expect(fake.stops()).toEqual({ interrupts: 2, holding: 1 }), { timeout: 5_000 });
+    fake.slowStop(0);
+    await held;
     expect(fake.stops()).toEqual({ interrupts: 2, holding: 0 });
+    fake.slowStop(800);
+    expect(await run(), "and a set time is kept").toBeGreaterThanOrEqual(750);
+    expect(fake.stops()).toEqual({ interrupts: 3, holding: 0 });
   } finally { await fake.close(); }
 });
 

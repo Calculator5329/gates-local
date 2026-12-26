@@ -15,7 +15,7 @@ const isGone = (e: unknown) => {
 export class WorkspaceTally {
   readonly count: WorkspaceCount = { bytes: 0, entries: 0 };
   private readonly root: string;
-  private readonly limits: WorkspaceLimits;
+  private limits: WorkspaceLimits;
   private readonly onOver: () => void;
   private sizes = new Map<ByteName, number>();
   private watchers = new Map<ByteName, FSWatcher>();
@@ -39,6 +39,13 @@ export class WorkspaceTally {
     this.count.entries = 0;
     this.addFolder("");
     return { ...this.count };
+  }
+
+  // why: the command that clears an over-full workspace must be let run, so only growth stops it
+  startFromHeld(): WorkspaceLimits {
+    const held = this.recount();
+    this.limits = { bytes: Math.max(this.limits.bytes, held.bytes), entries: Math.max(this.limits.entries, held.entries) };
+    return this.limits;
   }
 
   close(): void {

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { answer } from "./nvidia-smi.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const queries = [
@@ -67,16 +68,22 @@ describe.skipIf(process.platform !== "linux")("Linux nvidia-smi parity with the 
     if (stateFile && row.json !== undefined) writeFileSync(stateFile, row.json);
     else if (stateFile && row.state !== undefined) writeFileSync(stateFile, JSON.stringify(row.state));
     for (const args of queries) {
-      expect(run(path.join(here, "nvidia-smi.sh"), args, stateFile), args.join(" "))
-        .toEqual(run(path.join(here, "nvidia-smi.ts"), args, stateFile));
+      expect(run(path.join(here, "nvidia-smi.sh"), args, stateFile), args.join(" ")).toEqual(answer(args, stateFile));
     }
   });
   test("reads a direct writer's replacement at the same path", () => {
     const stateFile = path.join(scratch, "replaced.json");
     for (const state of [{ loaded: [] }, { loaded: [{ sizeBytes: 5000 * mib }], otherMib: 2000 }, { absent: true }, { loaded: [], totalMib: 8192 }]) {
       writeFileSync(stateFile, JSON.stringify(state));
-      for (const args of queries) expect(run(path.join(here, "nvidia-smi.sh"), args, stateFile)).toEqual(run(path.join(here, "nvidia-smi.ts"), args, stateFile));
+      for (const args of queries) expect(run(path.join(here, "nvidia-smi.sh"), args, stateFile)).toEqual(answer(args, stateFile));
     }
+  });
+  test("the Node fixture run as a program says what its answer() says: output, error line and exit code", () => {
+    const stateFile = path.join(scratch, "program.json");
+    writeFileSync(stateFile, JSON.stringify({ loaded: [{ sizeBytes: 5000 * mib }], otherMib: 2000 }));
+    for (const args of [queries[2]!, queries[8]!]) expect(run(path.join(here, "nvidia-smi.ts"), args, stateFile)).toEqual(answer(args, stateFile));
+    writeFileSync(stateFile, JSON.stringify({ absent: true }));
+    expect(run(path.join(here, "nvidia-smi.ts"), queries[0]!, stateFile)).toEqual(answer(queries[0]!, stateFile));
   });
   test("the limited-arm launcher uses the same harness fixture after placement", () => {
     const cpus = /^Cpus_allowed_list:\s*(.+)$/m.exec(readFileSync("/proc/self/status", "utf8"))?.[1];

@@ -13,14 +13,14 @@ import { readFileSync } from "node:fs";
 
 const MIB = 1024 * 1024;
 const TOTAL = 16_303;
+const NAME = "NVIDIA GeForce RTX 5070 Ti";
 const RESIDENT = [
   { pid: 2101, name: "/usr/local/bin/whisper-server", mib: 2150 },
   { pid: 3388, name: "/opt/media-vault/bin/media-vault-vision", mib: 1822 },
 ];
 
 /** The runner's MiB (loaded models' GPU parts), another program's MiB and the card's size, from the fake Ollama's state file. */
-function fakeState(): { runner: number; other: number; total: number } {
-  const file = process.env["GATES_LOCAL_FAKE_GPU_STATE"];
+function fakeState(file: string | undefined): { runner: number; other: number; total: number } {
   if (!file) return { runner: 0, other: 0, total: TOTAL };
   try {
     const state: unknown = JSON.parse(readFileSync(file, "utf8"));
@@ -39,8 +39,7 @@ function fakeState(): { runner: number; other: number; total: number } {
 }
 
 /** The state file says the computer has no NVIDIA GPU: answer as nvidia-smi does on one. */
-function noGpu(): boolean {
-  const file = process.env["GATES_LOCAL_FAKE_GPU_STATE"];
+function noGpu(file: string | undefined): boolean {
   if (!file) return false;
   try {
     const state: unknown = JSON.parse(readFileSync(file, "utf8"));
@@ -49,34 +48,35 @@ function noGpu(): boolean {
     return false;
   }
 }
-if (noGpu()) {
-  process.stdout.write("No devices were found\n");
-  process.exit(6);
+
+export interface Said { readonly stdout: string; readonly stderr: string; readonly status: number }
+
+/** What this fixture prints and exits with for these arguments and this state file. */
+export function answer(args: readonly string[], stateFile: string | undefined): Said {
+  if (noGpu(stateFile)) return { stdout: "No devices were found\n", stderr: "", status: 6 };
+  const { runner, other, total } = fakeState(stateFile);
+  const apps = [
+    ...RESIDENT,
+    ...(other > 0 ? [{ pid: 3902, name: "/usr/bin/blender", mib: other }] : []),
+    ...(runner > 0 ? [{ pid: 4410, name: "/usr/local/bin/ollama", mib: runner }] : []),
+  ];
+  const used = apps.reduce((s, a) => s + a.mib, 0) + 210;
+  const totals = `${total}, ${used}, ${Math.max(0, total - used)}`;
+  const said: Readonly<Record<string, string>> = {
+    "--query-gpu=memory.total,memory.used,memory.free": totals,
+    "--query-gpu=name,memory.total,memory.used,memory.free": `${NAME}, ${totals}`,
+    "--query-compute-apps=pid,process_name,used_memory": apps.map((a) => `${a.pid}, ${a.name}, ${a.mib}`).join("\n"),
+    "--query-gpu=name": NAME,
+    "--query-gpu=memory.used": String(used),
+  };
+  const line = said[args.find((a) => a.startsWith("--query-")) ?? ""];
+  if (line === undefined) return { stdout: "", stderr: `fake nvidia-smi: unsupported arguments ${args.join(" ")}\n`, status: 2 };
+  return { stdout: `${line}\n`, stderr: "", status: 0 };
 }
 
-const query = process.argv.slice(2).find((a) => a.startsWith("--query-"));
-const { runner, other, total } = fakeState();
-const apps = [
-  ...RESIDENT,
-  ...(other > 0 ? [{ pid: 3902, name: "/usr/bin/blender", mib: other }] : []),
-  ...(runner > 0 ? [{ pid: 4410, name: "/usr/local/bin/ollama", mib: runner }] : []),
-];
-const used = apps.reduce((s, a) => s + a.mib, 0) + 210;
-
-const NAME = "NVIDIA GeForce RTX 5070 Ti";
-const totals = `${total}, ${used}, ${Math.max(0, total - used)}`;
-
-if (query === "--query-gpu=memory.total,memory.used,memory.free") {
-  process.stdout.write(`${totals}\n`);
-} else if (query === "--query-gpu=name,memory.total,memory.used,memory.free") {
-  process.stdout.write(`${NAME}, ${totals}\n`);
-} else if (query === "--query-compute-apps=pid,process_name,used_memory") {
-  process.stdout.write(apps.map((a) => `${a.pid}, ${a.name}, ${a.mib}`).join("\n") + "\n");
-} else if (query === "--query-gpu=name") {
-  process.stdout.write(`${NAME}\n`);
-} else if (query === "--query-gpu=memory.used") {
-  process.stdout.write(`${used}\n`);
-} else {
-  process.stderr.write(`fake nvidia-smi: unsupported arguments ${process.argv.slice(2).join(" ")}\n`);
-  process.exit(2);
+if (import.meta.main) {
+  const { stdout, stderr, status } = answer(process.argv.slice(2), process.env["GATES_LOCAL_FAKE_GPU_STATE"]);
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+  process.exitCode = status;
 }

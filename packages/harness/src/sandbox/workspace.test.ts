@@ -28,6 +28,8 @@ function setup() {
 }
 const shell = (ws: string, command: string, more: { timeoutMs?: number; workspaceLimits?: WorkspaceLimits } = {}) =>
   runSandbox({ command, sources: [], workspace: ws, ...more });
+// why: each command outlasts the watch's 200 ms several times, as a slow machine's start does
+const slowly = (each: string) => `for i in $(seq 0 29); do ${each}; sleep 0.04; done; echo done`;
 const outcome = (pending: Promise<string>) => pending.then(output => `ran: ${output}`, (e: Error) => e.message);
 
 /** The highest task count seen in the scope of any process whose command line holds `marker`, sampled until `done` settles. */
@@ -94,7 +96,8 @@ describe.skipIf(bwrapAbsent)("the shell in a chat workspace", () => {
     const started = Date.now();
     expect(await outcome(shell(t.ws, "mkdir hide; chmod 000 hide; sleep 5; echo done"))).toMatch(/^Shell was stopped: the workspace could not be measured/);
     expect(Date.now() - started).toBeLessThan(2500);
-    expect(await outcome(shell(t.ws, "mkdir -p late; chmod 000 late; echo quick"))).toMatch(/^Shell finished, but the workspace could not be measured/);
+    // why: the watch may look before a short command has ended; either way the call says what is true
+    expect(await outcome(shell(t.ws, "mkdir -p late; chmod 000 late; echo quick"))).toMatch(/^Shell (?:finished, but|was stopped:) the workspace could not be measured/);
     expect(await shell(t.ws, "echo again")).toBe("again\n");
   });
   it("write, edit and shell calls run one at a time, so a write sent during a shell call lands after it", async () => {
@@ -127,6 +130,12 @@ describe.skipIf(bwrapAbsent)("the shell in a chat workspace", () => {
     await expect(tools.execute({ name: "write", input: { path: "note.md", content: "x" } }, new AbortController().signal)).rejects.toThrow(/past its 4 MB cap/);
     expect(await shell(t.ws, "rm f*; echo cleared", { workspaceLimits: limits })).toBe("cleared\n");
     expect((await tools.execute({ name: "write", input: { path: "note.md", content: "x" } }, new AbortController().signal)).file?.path).toBe("note.md");
+  });
+  it.each([["size", { bytes: 1024, entries: 1000 }], ["file count", { bytes: 1024 * 1024, entries: 5 }]])("a workspace over its cap in %s is cleared by an rm that takes its time, and still cannot grow", async (_, workspaceLimits) => {
+    const t = setup();
+    for (let i = 0; i < 30; i++) writeFileSync(path.join(t.ws, `f${i}`), "x".repeat(4096));
+    expect(await outcome(shell(t.ws, slowly("mkdir n$i"), { workspaceLimits }))).toMatch(/^Shell was stopped: the workspace holds .* past its cap of/);
+    expect(await outcome(shell(t.ws, slowly("rm -rf f$i n$i"), { workspaceLimits }))).toBe("ran: done\n");
   });
   it("files whose names are not UTF-8 count against the cap", async () => {
     const t = setup();

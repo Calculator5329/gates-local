@@ -1,5 +1,9 @@
 # Decisions
 
+## 2026-12-25 · A command that starts over the workspace cap may run while nothing grows
+
+**Decided:** a shell command that starts in a workspace already over its cap is held to what is there, not to the cap, so the `rm` the app asks for can finish. Anything that adds to it is stopped as before, and a workspace still over its cap afterwards is still said to be (roadmap test-health pass; the old rule stopped every command after 200 ms).
+
 ## 2026-12-23 · A price between two dollar signs stays text
 
 **Decided:** a pair of single dollar signs in a reply is a price, drawn as typed, when it opens on an amount and holds a plain word ("$5 a month, or 50$"), or opens right after a digit on anything but a letter or a TeX mark ("5$/month and 10$/month"). A TeX mark (`\ ^ _ { }`) between them always makes it maths, and so does a sum with no words in it (`$2x + 3y = 7$`).

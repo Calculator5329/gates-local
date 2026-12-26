@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-25: a chat's folder that is too full can be emptied again
+
+- Chat: when the files in a chat's folder passed their size limit, the app told the model to remove some with `rm`, then stopped the `rm` itself unless it finished within 0.2 s, because the folder was still too full. On a slow computer, or with many files, nothing could be removed. A command that starts in an over-full folder now runs as long as the folder does not grow, and one that adds to it is still stopped.
+- Tests: found because a busy test machine stopped that `rm` by chance. The new test clears a folder over its limit in size, and one over its limit in number of files, with a command that takes over a second; both were watched being stopped by the old code.
+- Tests: four more tests that failed on a busy machine now wait for what they check: the stopped picture engine, the server that never says it is ready, the folder that cannot be measured, and the fake graphics-card reader. The last one also started 249 programs only to compare two answers; it asks one of them directly now, and its file takes 8 to 15 s on a busy machine where it took 85 s on a free one.
+
+## 2026-12-25: the unit tests stop waiting for the disk where nothing is at stake
+
+- Tests: two of the slowest things in the unit suite were waits for the disk, on data no test keeps. Making the performance fixture took 112 s on the Linux test machine, nearly all of it one disk flush per message, and takes 6 s now. The installed update's crash matrix still flushed every saved step, 6,579 times in one file; it no longer does. The tests that check the flushes themselves are unchanged.
+- Tests: the model of a long chat's scrolling put the view at the very top of the window and never let the browser hold the scroll itself, so it passed with the holding code wrong in two ways. It now fails on both.
+- Tests: the browser suite printed a line for every journey and a warning for every one over five seconds. It ends with one report instead: the suite against its budget, what setup cost, and the long journeys nobody explained.
+
 ## 2026-12-25: seven tests that passed whatever the code did now check their claim
 
 - Tests: a sweep of 5,649 cases found a few that could not fail. The model button "names the chat model" also passed with no button at all; "Dictate stays a square button" missed the way most of the stylesheet is written; a quoted image marker was checked on a field nothing sets any more. Each now states what should be there.

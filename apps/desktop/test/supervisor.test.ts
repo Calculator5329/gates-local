@@ -17,6 +17,24 @@ vi.mock("node:child_process", async original => {
   return { ...actual, spawn: vi.fn(actual.spawn) };
 });
 
+/**
+ * A server that never says it is ready, timed out by the supervisor's clock and not the machine's:
+ * a busy machine took longer than the limit to start the child, and ended it before its first
+ * line. The clock moves once that line is in, then once more for the stderr flush after the end.
+ */
+async function timedOutOnceHeard(readyTimeoutMs: number) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { supervisor, dataDir, logs } = setup("never-ready", { readyTimeoutMs });
+  const starting = supervisor.start();
+  while (!logs.includes("[server] loading models...")) await new Promise((resolve) => setImmediate(resolve));
+  const child = vi.mocked(spawn).mock.results.at(-1)!.value as ReturnType<typeof spawn>;
+  const ended = once(child, "exit");
+  await vi.advanceTimersByTimeAsync(readyTimeoutMs);
+  await ended;
+  await vi.advanceTimersByTimeAsync(50);
+  return { starting, dataDir };
+}
+
 describe("kept server failure evidence", () => {
   it("IN-02 bounds a large invalid ready line while retaining its failure kind and child termination", async () => {
     const { supervisor } = setup("large-failure", { env: { ...process.env, FAKE_MODE: "large-failure", FAKE_BAD_READY: "1" } });
@@ -126,18 +144,7 @@ describe("kept server failure evidence", () => {
   });
 
   it("keeps the actual termination separately from a readiness timeout", async () => {
-    // The 200 ms are the supervisor's clock, not the machine's: on a busy machine the child took
-    // longer than that to start and was ended before its first line. The clock moves only once
-    // that line is in, then once more for the stderr flush after the child has ended.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const { supervisor, dataDir, logs } = setup("never-ready", { readyTimeoutMs: 200 });
-    const starting = supervisor.start();
-    while (!logs.includes("[server] loading models...")) await new Promise((resolve) => setImmediate(resolve));
-    const child = vi.mocked(spawn).mock.results.at(-1)!.value as ReturnType<typeof spawn>;
-    const ended = once(child, "exit");
-    await vi.advanceTimersByTimeAsync(200);
-    await ended;
-    await vi.advanceTimersByTimeAsync(50);
+    const { starting, dataDir } = await timedOutOnceHeard(200);
     const state = await starting;
     vi.useRealTimers();
     const files = readdirSync(dataDir).filter(name => name.startsWith("server-failure-"));
@@ -280,8 +287,9 @@ describe("Supervisor", () => {
   });
 
   it("crashes with a ready-timeout reason when no ready line comes, and leaves no child", async () => {
-    const { supervisor, dataDir } = setup("never-ready", { readyTimeoutMs: 400 });
-    const state = await supervisor.start();
+    const { starting, dataDir } = await timedOutOnceHeard(400);
+    const state = await starting;
+    vi.useRealTimers();
     expect(state.status).toBe("crashed");
     if (state.status !== "crashed") return;
     expect(state.reason).toEqual({ kind: "ready-timeout", timeoutMs: 400 });
