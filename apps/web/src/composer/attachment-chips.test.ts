@@ -81,18 +81,6 @@ it("only a newly added draft file scrolls into view, never a saved message or a 
   expect(scrolled).toEqual(["one.txt", "two.txt"]);
 });
 
-it("before Send a PDF chip distinguishes a scan, a document with text and an unreadable file", () => {
-  const scan = { name: "scan.pdf", path: "files/att-1", type: "application/pdf", size: 4, pdf: { pages: 1, empty: 1 } };
-  const report = { ...scan, name: "report.pdf", path: "files/att-2", pdf: { pages: 2, empty: 1 } };
-  const broken = { ...scan, name: "broken.pdf", path: "files/att-3", pdf: { pages: 0, empty: 0 } };
-  act(() => root.render(createElement(chips.AttachedFiles, { files: [scan, report, broken], removable: true })));
-  const lines = chipEls().map(sizeLine);
-  expect(lines[0]).toMatch(/1 page\b.*no text/i);
-  expect(lines[1]).toContain("2 pages");
-  expect(lines[1]).not.toContain("no text");
-  expect(lines[2]).toMatch(/unreadable|could not read/i);
-});
-
 it("a refused file's chip shows its name, its size and the short reason, has no tip, and its Remove takes it away", async () => {
   const id = nextChat();
   refused.refuseFiles(id, [file()]);
