@@ -7,6 +7,8 @@ it("inserts speech at the cursor without removing either side of an existing dra
   expect(insertTranscript("", 0, "hello")).toEqual({ draft: "hello", cursor: 5 });
 });
 
-it("each line of a transcript starts and ends without spaces", () => {
-  expect(insertTranscript("", 0, " Yes!\n Alema keeps a model in memory. \n")).toEqual({ draft: "Yes!\nAlema keeps a model in memory.", cursor: 35 });
+it("joins speech segments without changing blank lines or the existing draft", () => {
+  expect(insertTranscript("", 0, " The page opens after its\n last reply.\n").draft).toBe("The page opens after its last reply.");
+  expect(insertTranscript("intro\n", 6, " first\r\n \r\n next ").draft).toBe("intro\nfirst\n\nnext");
+  expect(insertTranscript("", 0, " Yes!\n Alema keeps a model in memory. \n")).toEqual({ draft: "Yes! Alema keeps a model in memory.", cursor: 35 });
 });

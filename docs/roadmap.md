@@ -170,6 +170,7 @@ never shows a whisper stop, start or restart.
 - [ ] <!-- workspace:id=work:a49061b9-99a7-5367-93f6-fc361a8fa963 --> At 360 a wide `$$` maths block scrolls with a hard cut at the right edge, where code blocks and tables fade.
       *Accept:* the maths block fades like the others at 360.
 - [ ] <!-- workspace:id=work:f80e8753-27f6-5bf0-b6ef-5b7512521e7d --> Dictation puts each speech segment on its own line, so one sentence breaks mid-way ("after its / last reply").
+      *In progress 2026-12-25:* Join single line breaks and keep blank lines. The current speech response has no timing information, so long pauses remain open. The segment test is queued for verification.
       *Accept:* segments join into sentences; a new line only where the speaker paused long or said one.
 
 - [ ] <!-- workspace:id=work:12ab47e9-7d1d-533c-98ff-ce6b229c24cc --> Stopping the Gates Local server mid-reply, just after a cold model restart, once left the thread with the question and no reply row at all (1 of 2 runs; the other kept its words). Cause unknown.
