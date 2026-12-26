@@ -38,7 +38,7 @@ describe("styles.css", () => {
     expect(scrimRules(phone.slice(0, phone.indexOf("\n}\n")))).toEqual(["display:block;z-index:49"]);
   });
   it("keeps Dictate a square icon button: nothing gives it its own width or a visible label", () => {
-    const own = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => (m[1] ?? "").split(",").some((s) => /\.voice(?:\.[\w-]+)*$/.test(s.trim())));
+    const own = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => (m[1] ?? "").split(",").some((s) => /\.voice(?![\w-])[^\s>+~]*$/.test(s.trim())));
     expect(own.length).toBeGreaterThan(0);
     for (const [, selector, body] of own) expect(body, selector?.trim()).not.toMatch(/(?:^|[;{\s])(?:min-|max-)?(?:width|flex-basis)\s*:|(?:^|[;{\s])flex\s*:/);
     expect(css).not.toMatch(/\.voice span[,{\s]/);

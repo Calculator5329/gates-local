@@ -46,6 +46,7 @@ function all(pred: (el: FakeElement) => boolean, from: FakeNode = doc.body): Fak
 const rows = () => all((el) => el.getAttribute("data-thread") !== null).map((el) => el.getAttribute("data-thread"));
 const fold = () => all((el) => el.getAttribute("data-testid") === "sidebar.older.toggle")[0] ?? null;
 const headings = () => all((el) => el.classList.includes("sb-group")).map((el) => el.textContent);
+const handlerOf = (el: FakeElement) => (el as unknown as Record<string, { onContextMenu?: (e: object) => void }>)[Object.keys(el).find((k) => k.startsWith("__reactProps$")) ?? ""]?.onContextMenu;
 const press = (el: FakeElement | null) => {
   if (el === null) throw new Error("no fold button");
   const key = Object.keys(el).find((k) => k.startsWith("__reactProps$")) ?? "";
@@ -93,8 +94,8 @@ it("a folded Older keeps the row of the open thread and of a thread with a reply
 it("a right-click on a row, on its title as much as beside it, opens that thread's menu where the pointer is", () => {
   mount({ pop: null });
   const row = all((el) => el.getAttribute("data-thread") === "week")[0]!;
-  const key = Object.keys(row).find((k) => k.startsWith("__reactProps$")) ?? "";
-  const { onContextMenu } = (row as unknown as Record<string, { onContextMenu?: (e: object) => void }>)[key]!;
+  expect(all((el) => handlerOf(el) !== undefined, row).map((el) => el.nodeName), "nothing inside the row takes the click for itself").toEqual([]);
+  const onContextMenu = handlerOf(row);
   const preventDefault = vi.fn();
   act(() => onContextMenu?.({ preventDefault, clientX: 40, clientY: 90 }));
   expect(preventDefault).toHaveBeenCalledOnce();

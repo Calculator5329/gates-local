@@ -8,7 +8,11 @@ import { childOutput } from "../child-output.ts";
 export const REPO_BYTES = 64 * 1024 * 1024;
 export const REPO_FILES = 10_000;
 export const IMPORT_MS = 60_000;
-export const invalidName = (name: string) => `The repository holds a file named "${name}", a name this computer does not allow, so it was not added.`;
+// why: the name is the repository's own text, so only a short, plainly readable one is repeated
+const READABLE = /^[^\p{C}\p{Zl}\p{Zp}"]{1,120}$/u;
+export const invalidName = (name: string) => READABLE.test(name)
+  ? `The repository holds a file named "${name}", a name this computer does not allow, so it was not added.`
+  : "The repository holds a file whose name this computer does not allow, so it was not added.";
 export const TOO_LARGE = "This repository is too large. Choose one under 64 MiB and 10,000 files.";
 
 export function githubRepo(input: string): string {
@@ -65,11 +69,11 @@ export const runGit: GitTransport = ({ args, cwd, env, signal, onWorkerStart, on
     if (stopTimer) clearTimeout(stopTimer);
     signal.removeEventListener("abort", cancel);
     worker.stdin.destroy(); worker.stdout.destroy(); worker.stderr.destroy();
-    const invalid = /^error: invalid path '(.{1,300})'\r?$/m.exec(error())?.[1];
+    const invalid = /^error: invalid path '(?:(.*)'\r?$)?/m.exec(error());
     if (signal.aborted) reject(signal.reason);
     else if (failure) reject(failure);
     else if (code === 0) resolve(output());
-    else if (invalid !== undefined) reject(new Error(invalidName(invalid)));
+    else if (invalid) reject(new Error(invalidName(invalid[1] ?? "")));
     else reject(new Error(error().includes("git-not-found") ? "Git is not installed. Install Git and try again."
       : /could not resolve|unable to access|failed to connect|network is unreachable/i.test(error()) ? "GitHub could not be reached. Check your connection and retry."
       : "This repository is private, missing or unavailable. Choose a public GitHub repository and retry."));

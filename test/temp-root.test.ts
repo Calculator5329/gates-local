@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -8,7 +8,7 @@ import setup from "./global-setup.ts";
 const PREFIX = "gates-local-test-run-";
 vi.mock("node:fs", async original => {
   const actual = await original<typeof import("node:fs")>();
-  return { ...actual, rmSync: vi.fn(actual.rmSync), chmodSync: vi.fn(actual.chmodSync) };
+  return { ...actual, rmSync: vi.fn(actual.rmSync), chmodSync: vi.fn(actual.chmodSync), openSync: vi.fn(actual.openSync) };
 });
 const parents: string[] = [];
 afterEach(() => {
@@ -141,6 +141,39 @@ test.skipIf(process.platform !== "linux")("a folder swapped for a link as its pe
     vi.mocked(chmodSync).mockImplementation(real);
     warning.mockRestore();
     chmodSync(outside, 0o700);
+  }
+});
+
+test.skipIf(process.platform !== "linux")("a folder swapped for a link just before it is opened for repair is not opened", () => {
+  const parent = parentForRun();
+  const outside = path.join(parent, "outside");
+  mkdirSync(outside);
+  const teardown = setup({ config: { env: {} } });
+  const root = tmpdir();
+  const locked = path.join(root, "locked");
+  mkdirSync(path.join(locked, "child"), { recursive: true });
+  chmodSync(locked, 0o000);
+  chmodSync(outside, 0o500);
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const real = vi.mocked(openSync).getMockImplementation()!;
+  let swapped = false;
+  vi.mocked(openSync).mockImplementation((target, ...rest) => {
+    if (!swapped && String(target).endsWith("/locked")) {
+      swapped = true;
+      renameSync(locked, `${locked}-moved`);
+      symlinkSync(outside, locked);
+    }
+    return real(target, ...rest);
+  });
+  try {
+    teardown();
+    expect(swapped).toBe(true);
+    expect(statSync(outside).mode & 0o777).toBe(0o500);
+  } finally {
+    vi.mocked(openSync).mockImplementation(real);
+    warning.mockRestore();
+    chmodSync(outside, 0o700);
+    if (existsSync(`${locked}-moved`)) chmodSync(`${locked}-moved`, 0o700);
   }
 });
 

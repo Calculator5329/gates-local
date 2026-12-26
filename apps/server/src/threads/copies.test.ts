@@ -209,6 +209,27 @@ describe("copies before schema upgrades", () => {
     expect(files()).toEqual([]);
   });
 
+  it.skipIf(!windows)("on Windows, the new copy held by a scanner is the file named, and a folder in the older copy's place is nobody's open file", () => {
+    const { db, path } = fixture(3);
+    const copies = join(dir, "store-copies");
+    fs.mkdirSync(copies);
+    const real = fs.renameSync;
+    let holder: DatabaseSync | undefined;
+    const rename = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (holder === undefined) {
+        holder = new DatabaseSync(String(from), { readOnly: true });
+        holder.prepare("SELECT count(*) FROM threads").get();
+      }
+      real(from, to);
+    });
+   
+    try { expect(() => migrate(db, path)).toThrow(/because another program has .*\.copy-.* open\. Close it/); }
+    finally { holder?.close(); rename.mockRestore(); }
+    for (const name of fs.readdirSync(copies)) fs.unlinkSync(join(copies, name));
+    fs.mkdirSync(join(copies, "threads.v3.sqlite", "full"), { recursive: true });
+    expect(() => migrate(db, path)).toThrow(/permission to save the copy was denied/);
+  }, 15_000);
+
   it.skipIf(!windows)("on Windows, an older copy another program holds open is named as open there, and nothing is changed", () => {
     const { db, path } = fixture(3);
     const target = join(dir, "store-copies", "threads.v3.sqlite");

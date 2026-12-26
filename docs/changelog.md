@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-25: what two reviews of today's changes found
+
+- Usage: an hour that made no tokens still pulled the speed figure down (50 tok/s read as 33 beside a half-second hour). Its time counts for nothing now.
+- Usage: on a day with many small models, the tallest part alone paid for the small ones, so the largest model could draw shorter than the next. All the large parts shrink alike.
+- Start, on Windows: when the app could not put its copy of the chats in place, it blamed another program for a file even when the folder was simply not writable, or named a file that was not there. It now tries each file and names the one that is really held.
+- Library, on Windows: refreshing a database that a reply was reading gave up after 3 s, while a reply's query may take 10. It waits 12 s, so it outlasts the query.
+- Library: a repository with a forbidden file name that was very long, split over lines or written with hidden direction marks was still called private, or its name was repeated as it came. The reason is said without the name.
+- Tests: five of today's new checks could pass with their fault in place, and each now fails with it.
+
 ## 2026-12-25: tests that failed by chance on a busy machine
 
 - Install: a good Ollama download could fail with "Unpacking Ollama failed (write EPIPE)" when tar had everything it needed before the app had finished writing. tar's own result now decides.

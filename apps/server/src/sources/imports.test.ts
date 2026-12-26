@@ -570,6 +570,11 @@ describe("repository imports", () => {
     const said = "alias.bad=!echo \"error: invalid path 'src/aux.c'\" >&2; exit 128";
     await expect(runGit({ args: ["-c", said, "bad"], cwd: s.root, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, signal: new AbortController().signal })).rejects.toThrow(invalidName("src/aux.c"));
   });
+  it.each([["split over two lines", "a\\nb:c"], ["very long", "x".repeat(400)], ["turned around by a direction mark", "txt.\u202egnp"]])("a bad path that is %s still says the name is the reason, without repeating it", async (_, name) => {
+    const s = setup();
+    const said = `alias.bad=!printf "error: invalid path '${name}'\\n" >&2; exit 128`;
+    await expect(runGit({ args: ["-c", said, "bad"], cwd: s.root, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, signal: new AbortController().signal })).rejects.toThrow("The repository holds a file whose name this computer does not allow, so it was not added.");
+  });
   it.skipIf(process.platform !== "win32").each(["src/aux.c", "src/a:b.txt"])("on Windows a repository with %s is refused by that name", async file => {
     const { sources, job } = await cloned(file);
     expect(job).toMatchObject({ state: "error", detail: invalidName(file) });

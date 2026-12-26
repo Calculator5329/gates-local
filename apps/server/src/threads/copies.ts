@@ -15,11 +15,22 @@ function syncFolder(folder: string): void {
 const refusedOnWindows = (error: unknown): boolean =>
   process.platform === "win32" && error instanceof Error && "code" in error && (error.code === "EPERM" || error.code === "EACCES" || error.code === "EBUSY");
 
-// external: Windows answers EBUSY for a held file, but EPERM when the held one is being replaced
-function heldByAnother(error: unknown, target: string): boolean {
-  if (!refusedOnWindows(error)) return false;
-  if ((error as NodeJS.ErrnoException).code === "EBUSY") return true;
-  try { fs.accessSync(target, fs.constants.W_OK); return true; } catch { return false; }
+const moves = (file: string): boolean => {
+  try { fs.renameSync(file, `${file}.tried`); fs.renameSync(`${file}.tried`, file); return true; } catch { return false; }
+};
+
+// external: Windows refuses a held file and a forbidden one with the same codes, so each is tried
+function heldOf(error: unknown, from: string, to: string): string | undefined {
+  if (!refusedOnWindows(error)) return undefined;
+  if (!moves(from)) {
+    const fresh = `${from}.fresh`;
+    try { fs.writeFileSync(fresh, "", { flag: "wx" }); return moves(fresh) ? from : undefined; }
+    catch { return undefined; }
+    finally { fs.rmSync(fresh, { force: true }); }
+  }
+  if (!fs.lstatSync(to, { throwIfNoEntry: false })?.isFile()) return undefined;
+  try { fs.closeSync(fs.openSync(to, "r+")); return to; }
+  catch (e) { return (e as NodeJS.ErrnoException).code === "EBUSY" ? to : undefined; }
 }
 
 // external: on Windows a scanner or a second app holding either file open refuses a rename briefly
@@ -85,7 +96,7 @@ export function copyBeforeMigration(db: DatabaseSync, dbPath: string, latest: nu
     action = "the saved copy could not be put in its final place";
     const target = join(folder, `threads.v${version}.sqlite`);
     try { renameIntoPlace(temporary, target); }
-    catch (error) { if (heldByAnother(error, target)) heldFile = target; throw error; }
+    catch (error) { heldFile = heldOf(error, temporary, target); throw error; }
     temporary = undefined;
     action = "the folder holding the copy could not be saved to disk";
     syncFolder(folder);

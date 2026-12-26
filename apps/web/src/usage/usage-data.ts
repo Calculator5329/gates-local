@@ -131,9 +131,10 @@ export function usageView(read: UsageRead, range: UsageRange, now: number): Usag
     s.prompt[i]! += r.promptTokens;
     s.completion[i]! += r.completionTokens;
     s.replies[i]! += r.replies;
-    s.decodeMs[i]! += r.decodeMs;
+    // why: time that made no tokens is not a speed, so it slows no figure
+    if (r.decodeTokens > 0) s.decodeMs[i]! += r.decodeMs;
     s.decodeTokens[i]! += r.decodeTokens;
-    s.readMs[i]! += r.readMs;
+    if (r.readTokens > 0) s.readMs[i]! += r.readMs;
     s.readTokens[i]! += r.readTokens;
     s.wallMs[i]! += r.wallMs;
     const speed = ratio(r.decodeTokens, r.decodeMs);
@@ -172,13 +173,18 @@ export function usageView(read: UsageRead, range: UsageRange, now: number): Usag
 export const BAR_GAP = 2;
 const BAR_MIN = 2;
 
-// why: small parts are drawn taller than their share, and the tallest gives that back
+// why: a small part is drawn taller than its share, and the others shrink alike to make room
 export function columnHeights(values: readonly number[], top: number, plot: number): number[] {
-  const shares = values.map((v) => (v > 0 ? (v / top) * plot : 0));
-  const drawn = shares.map((px, i) => (px > 0 ? Math.max(BAR_MIN, px - (shares.slice(0, i).some((below) => below > 0) ? BAR_GAP : 0)) : 0));
-  const extra = sum(drawn) + BAR_GAP * Math.max(0, drawn.filter((px) => px > 0).length - 1) - sum(shares);
-  const tallest = drawn.indexOf(Math.max(...drawn));
-  return drawn.map((px, i) => (i === tallest && px > 0 ? Math.max(BAR_MIN, px - Math.max(0, extra)) : px));
+  let rest = sum(values);
+  let room = (rest / top) * plot - BAR_GAP * (values.filter((v) => v > 0).length - 1);
+  const small = new Set<number>();
+  const next = () => values.findIndex((v, i) => v > 0 && !small.has(i) && (v / rest) * room < BAR_MIN);
+  for (let i = next(); i >= 0; i = next()) {
+    small.add(i);
+    rest -= values[i]!;
+    room -= BAR_MIN;
+  }
+  return values.map((v, i) => (v <= 0 ? 0 : small.has(i) ? BAR_MIN : (v / rest) * room));
 }
 
 // why: one figure hides hours far apart (102 and 3.9 read as 14), so those show slowest–fastest

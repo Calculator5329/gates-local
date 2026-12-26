@@ -432,11 +432,27 @@ describe.skipIf(!windows)("a database's copy held open on Windows", () => {
     expect(refused).toBe(1);
   });
   it("refreshing it while the reader stays says in plain words that the copy is in use, and leaves no second copy", async () => {
-    const { sources, id, snapshots, reader } = await held();
+    const { sources, id, snapshots, reader } = await held({ heldWaitMs: 300 });
     try { expect(await sources.refresh(id)).toMatchObject({ state: "error", detail: SNAPSHOT_IN_USE }); } finally { reader.close(); }
     expect(readdirSync(snapshots)).toEqual([`${id}.db`]);
     expect(await sources.refresh(id)).toMatchObject({ state: "ready" });
   }, 15_000);
+  it("a snapshots folder swapped for a link during that wait is not written into", async () => {
+    const readers: DatabaseSync[] = [];
+    let planted: string[] | undefined;
+    const { root, sources, id, snapshots, reader } = await held({ beforeStep: (step, pending) => {
+      if (step !== "copy-held" || planted !== undefined) return;
+      readers.pop()?.close();
+      const elsewhere = path.join(root, "elsewhere"); mkdirSync(elsewhere);
+      planted = [pending, `${id}.db`].map(name => path.join(elsewhere, name));
+      for (const file of planted) writeFileSync(file, `mine: ${path.basename(file)}`);
+      renameSync(snapshots, `${snapshots}-moved`); symlinkSync(elsewhere, snapshots, "junction");
+    } });
+    readers.push(reader);
+    expect(await sources.refresh(id)).toMatchObject({ state: "error" });
+    expect(planted?.map(file => existsSync(file) && readFileSync(file, "utf8"))).toEqual(planted?.map(file => `mine: ${path.basename(file)}`));
+    expect(planted).toHaveLength(2);
+  });
 });
 
 // `beforeStep` is a test-only seam: main.ts never passes it, and nothing from sources.json, the

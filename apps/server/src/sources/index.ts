@@ -8,6 +8,7 @@ import { Source, type SyncChange } from "@gates-local/contracts";
 import { createRevisions } from "../ws/revisions.ts";
 import { expandHome } from "../settings/paths.ts";
 import { canonicalPathSync, containsPath } from "@gates-local/harness/paths";
+import { SQL_TIMEOUT_MS } from "@gates-local/harness/sql";
 import type { LibraryEntry } from "@gates-local/harness";
 import { lstatIfAny, openChild, openDir, openEntry, sameFile, unlinkIfAny, type Dir } from "./anchored.ts";
 import { ownedSources, type OwnedSlot, type HeldImport, type WorkerIdentity } from "./owned.ts";
@@ -83,7 +84,8 @@ function startsWithSqliteHeader(file: string): boolean {
 const what = (stat: Stats | undefined) => stat?.isSymbolicLink() ? "a link" : "not a folder";
 const ownFile = (stat: Stats | undefined) => stat?.isFile() === true && stat.nlink === 1;
 const snapshotName = (id: string) => `${id}.db`;
-const HELD_WAIT_MS = 3_000;
+// why: past the longest a reply's query may hold the copy, so a refresh outlasts it
+const HELD_WAIT_MS = SQL_TIMEOUT_MS + 2_000;
 const HELD_STEP_MS = 100;
 const HELD_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
 export const SNAPSHOT_IN_USE = "The app's copy of this database is in use, so it could not be replaced. Refresh it again in a moment.";
@@ -102,6 +104,7 @@ export interface SourcesDeps {
   platform?: NodeJS.Platform;
   // why: only tests pass it; nothing from sources.json, the wire or the model reaches it
   beforeStep?: (step: SwapStep, name: string) => void;
+  heldWaitMs?: number;
 }
 
 export function createSources(deps: SourcesDeps): Sources {
@@ -270,7 +273,7 @@ export function createSources(deps: SourcesDeps): Sources {
       try { renameSync(snapshots.at(pending), snapshots.at(snapshotName(id))); return; }
       catch (e) {
         if (!heldOpen(e, platform) || !ownFile(snapshots.lstat(snapshotName(id)))) throw e;
-        if (waited >= HELD_WAIT_MS) throw new Error(SNAPSHOT_IN_USE, { cause: e });
+        if (waited >= (deps.heldWaitMs ?? HELD_WAIT_MS)) throw new Error(SNAPSHOT_IN_USE, { cause: e });
       }
       step("copy-held", pending);
       await delay(HELD_STEP_MS, undefined, { signal });

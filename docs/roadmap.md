@@ -1369,6 +1369,13 @@ RS-03 remains dropped.
 - [x] <!-- workspace:id=work:b9371253-384f-5f9f-a513-4c1f0ac15839 --> The unit test "persists a reply.send tool step through app.ts with fake fetch and no listeners" (`apps/server/src/chat/tools.test.ts`) fails now and then (expected 1 to be 0); it refused a docs-only landing on 2026-11-21 while the computer was busy.
       *Done 2026-12-25:* `c243baf2` and `124447f5`: the test waits for the turn's own end, and lint `gates/turn-end-not-polled` keeps it so.
 
+*2026-12-25, from the reviews of the test-health and Windows changes:*
+
+- [ ] <!-- workspace:id=work:e7c880c6-d1e7-412f-a2ee-89a37a181193 --> On Windows, a Library database removed while a reply is reading it can still be read by the rest of that same reply, because its copy cannot be deleted until the reading ends. The next reply cannot see it.
+      *Accept:* a query begun after the removal in the same reply says the source was removed, on native Windows.
+- [ ] <!-- workspace:id=work:e8efa009-6bda-4963-be61-a756cece93fb --> Removing the flush in `realFileOps.writeFile` fails no test (`packages/update/src/installed/files.ts`); the tests of flush order use a fake.
+      *Accept:* one test that sees the real file flushed before it is closed.
+
 ## Later: slices 5 to 7
 
 - [x] <!-- workspace:id=work:c0cb50be-fb59-52f0-b9e6-bb7c914b700e --> Models and Usage open as pop-up panels over the chat; Settings stays its own screen (owner, 2026-11-11). Usage is built that way first; Models moves out of Settings into the same panel after.

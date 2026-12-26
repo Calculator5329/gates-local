@@ -232,8 +232,8 @@ describe("speed", () => {
     ];
     const view = usageView({ rows, models: ["a:1", "b:1"] }, "7d", day(7, 12));
     const [a, b] = ["a:1", "b:1"].map((m) => view.lines.find((l) => l.model === m)!);
-    expect(a!.speedLow).toBe(50);
-    expect(speedText(a!)).not.toContain("0–");
+    expect(a).toMatchObject({ speedLow: 50, speedHigh: 50, speedTotal: 50 });
+    expect(speedText(a!)).toBe("50");
     expect(speedText(b!)).toBe("–");
   });
 
@@ -256,9 +256,21 @@ describe("a day's column", () => {
   });
 
   it("is as tall as its tokens, and a model without tokens takes no room", () => {
-    expect(columnHeights([50, 0, 25], 100, 140)).toEqual([70, 0, 33]);
-    expect(drawn(columnHeights([50, 0, 25], 100, 140))).toBe(105);
+    const heights = columnHeights([50, 0, 25], 100, 140);
+    expect(heights[1]).toBe(0);
+    expect(heights[0]).toBeCloseTo(2 * heights[2]!);
+    expect(drawn(heights)).toBeCloseTo(105);
     expect(columnHeights([0, 0], 0, 140)).toEqual([0, 0]);
+  });
+
+  it("never draws a model with more tokens shorter than one with fewer", () => {
+    for (const [values, top] of [[[133_145, 423, 18, 7, 139_125, 6, 25], 272_749], [[294, 1, 1, 2_076_057, 2, 1_970_468, 3], 20_753_000], [[5, 4, 3, 2, 1, 1, 1], 60_000]] as const) {
+      const heights = columnHeights(values, top, 140);
+      const byTokens = heights.map((_, i) => i).toSorted((a, b) => values[a]! - values[b]!).map((i) => heights[i]!);
+      expect(byTokens, String(values)).toEqual(byTokens.toSorted((a, b) => a - b));
+      const least = 2 * values.length + BAR_GAP * (values.length - 1);
+      expect(drawn(heights)).toBeCloseTo(Math.max(least, (values.reduce((a, b) => a + b, 0) / top) * 140));
+    }
   });
 });
 

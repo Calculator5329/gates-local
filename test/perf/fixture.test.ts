@@ -11,16 +11,21 @@ const scratch = mkdtempSync(path.join(tmpdir(), "gates-local-perf-test-"));
 let template: string;
 const realExec = DatabaseSync.prototype.exec;
 const ran: string[] = [];
+let putBack = false;
 beforeAll(async () => {
   const seen = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) { ran.push(sql); realExec.call(this, sql); });
-  try { template = await prepareFixture(ROOT, path.join(scratch, "templates")); } finally { seen.mockRestore(); }
+  const spied = DatabaseSync.prototype.exec;
+  try {
+    template = await prepareFixture(ROOT, path.join(scratch, "templates"));
+    putBack = DatabaseSync.prototype.exec === spied;
+  } finally { seen.mockRestore(); }
 }, 180_000);
 afterAll(() => { rmSync(scratch, { recursive: true, force: true }); });
 
 describe("prepared performance data", () => {
   it("is written without a wait for the disk per message, and a store opened later has its own setting back", () => {
     expect(ran.filter((sql) => sql.includes("synchronous"))).toEqual(["PRAGMA synchronous = OFF"]);
-    expect(DatabaseSync.prototype.exec).toBe(realExec);
+    expect(putBack).toBe(true);
   });
   it("restores isolated blocks with the complete workload", () => {
     const first = path.join(scratch, "first");
