@@ -70,7 +70,8 @@ describe("what the machine check recommends", () => {
   });
 
   it("too little memory for any model says so and names the lightest", () => {
-    const { text } = advise(machine({ kind: "none" }, 3 * GIB));
+    expect(advise(machine({ kind: "none" }, 3 * GIB)).text).toMatchObject({ use: true, model: "qwen3.5:2b" });
+    const { text } = advise(machine({ kind: "none" }, GIB));
     expect(text.use).toBe(false);
     expect(text).toMatchObject({ why: expect.stringContaining("qwen3.5:2b") });
   });

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: model download progress survives a crash
+
+- After a crash, a partly downloaded model showed zero bytes. The app now saves the first progress it sees and updates it at five-second intervals while bytes arrive.
+- Five minutes of silence made a download say Ollama had stopped, even while checking a large file. A silent transfer now retries. Checking the file can take longer.
+
 ## 2026-12-25: package shelves survive interrupted installs
 
 - A temporarily locked package record made Retry download files again and forget other shelves. Retry now reads the record again first. A dropped transfer retries, and two shelves that need the same file share one download.

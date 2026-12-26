@@ -1,4 +1,7 @@
 import * as S from "effect/Schema";
+import { request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { text as readText } from "node:stream/consumers";
 import { UNREPORTED_MAX_CONTEXT } from "../fit/constants.ts";
 import { reportedContextLength } from "../fit/estimate.ts";
 import { PsResponse as FitPs, ShowResponse, TagsResponse as FitTags, TensorsResponse, type PsResponse, type TagsResponse } from "../fit/ollama.ts";
@@ -66,6 +69,18 @@ export function ollamaChatBody(request: Omit<ChatRequest, "signal">): Record<str
     ...ollamaSettings(request.settings, request.numCtx),
     ...(request.tools ? { tools: request.tools } : {}),
   };
+}
+
+// external: fetch ends a silent response after five minutes, even while Ollama checks the file
+async function pullStream(url: URL, body: string, signal: AbortSignal, fetcher?: typeof fetch) {
+  const headers = { "content-type": "application/json" };
+  if (fetcher) return fetcher(url, { method: "POST", headers, body, signal });
+  const request = url.protocol === "https:" ? httpsRequest : httpRequest;
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    request(url, { method: "POST", headers, signal }, resolve).on("error", reject).end(body);
+  });
+  const status = response.statusCode ?? 0;
+  return { ok: status >= 200 && status < 300, status, body: response, text: () => readText(response) };
 }
 
 const withSignal = (signal: AbortSignal | undefined): RequestInit => (signal === undefined ? {} : { signal: AbortSignal.any([signal, AbortSignal.timeout(USUAL_TIMEOUT_MS)]) });
@@ -243,12 +258,7 @@ export function ollamaRuntime(baseUrl: string, options: OllamaRuntimeOptions = {
       throw new RuntimeRefusal(typeof error === "string" ? error : text || `HTTP ${res.status}`);
     },
     async pull(model, signal, onLine) {
-      const res = await fetcher(new URL("/api/pull", baseUrl), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ model, stream: true }),
-        signal,
-      });
+      const res = await pullStream(new URL("/api/pull", baseUrl), JSON.stringify({ model, stream: true }), signal, options.fetch);
       if (!res.ok || !res.body) {
         const text = await res.text().catch(() => "");
         const parsed = parseJson(text);

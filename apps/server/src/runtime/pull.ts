@@ -43,6 +43,7 @@ export interface PullManagerOptions {
   now?: () => number;
   intervalMs?: number;
   stallMs?: number;
+  idleMs?: number;
   retryDelaysMs?: readonly number[];
   log?: (line: string) => void;
 }
@@ -57,6 +58,7 @@ interface Job {
   size?: number;
   unsized?: boolean;
   lastPushAt: number;
+  savedAt?: number;
   trailing?: ReturnType<typeof setTimeout>;
   quiet?: ReturnType<typeof setTimeout>;
   waiting?: string;
@@ -220,6 +222,11 @@ export function createPullManager(options: PullManagerOptions): PullManager {
   const progressed = (job: Job, flush = false) => {
     if (job.ended) return;
     const t = now();
+    if (sums(job).completed > 0 && (job.savedAt === undefined || t - job.savedAt >= 5000)) {
+      job.progress = shown(job);
+      job.savedAt = t;
+      save();
+    }
     if (!flush && t - job.lastPushAt < interval && job.progress.state === "downloading") {
       job.progress = shown(job);
       // external: Ollama can go quiet mid-layer, so a held push goes out when the interval is up
@@ -296,9 +303,22 @@ export function createPullManager(options: PullManagerOptions): PullManager {
     job.named.clear();
     job.rateAt = now();
     listenFrom(job);
+    const idle = new AbortController();
+    const signal = AbortSignal.any([job.controller.signal, idle.signal]);
+    const timeout = setTimeout(() => idle.abort(), options.idleMs ?? 5 * MINUTE);
+    timeout.unref();
     try {
-      await ollamaRuntime(baseUrl).pull(job.name, job.controller.signal, (line) => handleLine(job, line));
+      await ollamaRuntime(baseUrl).pull(job.name, signal, (line) => {
+        const result = handleLine(job, line);
+        if (job.progress.state === "verifying") clearTimeout(timeout);
+        else timeout.refresh();
+        return result;
+      });
+    } catch (error) {
+      if (idle.signal.aborted) throw new PullFailure("Download timed out waiting for data.");
+      throw error;
     } finally {
+      clearTimeout(timeout);
       clearTimeout(job.quiet);
     }
   };

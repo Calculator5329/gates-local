@@ -366,8 +366,9 @@ describe("a download that ended before it was done", () => {
     const dataDir = dataFolder();
     const m = createPullManager({ baseUrl: () => server?.baseUrl, push: () => undefined, kept: keptPulls(dataDir) });
     m.pull("big");
+    await until(() => m.pending()[0]?.completedBytes === 400);
     const next = createPullManager({ baseUrl: () => undefined, push: () => undefined, kept: keptPulls(dataDir) });
-    expect(next.listed()).toMatchObject([{ name: "big", state: "error", message: PULL_INTERRUPTED }]);
+    expect(next.listed()).toMatchObject([{ name: "big", state: "error", message: PULL_INTERRUPTED, completedBytes: 400, totalBytes: 1000 }]);
     m.stop();
   });
 
@@ -432,6 +433,29 @@ describe("a download with no data coming", () => {
 });
 
 describe("the network going away mid-download", () => {
+  it("a silent stream is retried, but checking the file can take longer than the data timeout", async () => {
+    let finish: (() => void) | undefined;
+    const calls = await partWay([400, 1000], (res, call) => {
+      if (call === 0) return;
+      line(res, { status: "verifying sha256 digest" });
+      finish = () => { line(res, { status: "success" }); res.end(); };
+    });
+    const pushes: PullProgress[] = [];
+    const m = createPullManager({ baseUrl: () => server?.baseUrl, push: p => pushes.push(p), stallMs: 10, idleMs: 100, retryDelaysMs: [1] });
+    try {
+      m.pull("big");
+      await until(() => pushes.at(-1)?.state === "verifying");
+      await new Promise(resolve => setTimeout(resolve, 150));
+      expect(pushes.at(-1)?.state).toBe("verifying");
+      finish?.();
+      await until(() => pushes.at(-1)?.state === "done");
+      expect(calls()).toBe(2);
+      expect(pushes.some(p => p.message === PULL_RETRYING)).toBe(true);
+    } finally {
+      m.stop();
+    }
+  });
+
   it("tries again on its own, saying so, and carries on when it comes back", async () => {
     const calls = await partWay([400, 0, 700], (res, call) => {
       line(res, call < 2 ? NETWORK_GONE : { status: "success" });
