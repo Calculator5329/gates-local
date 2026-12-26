@@ -590,6 +590,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [ ] <!-- workspace:id=work:a1677d16-f15f-5a35-9874-003d0b744e7a --> Draft persistence: a later save in another window replaces the whole saved record in `draft-persistence.ts`.
       *Accept:* edits in two windows recover both chats' latest words after reload, including attachments.
 - [ ] <!-- workspace:id=work:619330ac-ce2b-58ea-82fe-aaef1f191d9f --> Draft startup: words typed during the IndexedDB read are not saved until another change, because `watchDraft` subscribes after restoration.
+      *In progress 2026-12-25:* Compare the draft revision before and after the read. The regression reloads without another edit.
       *Accept:* hold the read, type, release it, then reload without another edit and recover the words.
 - [ ] <!-- workspace:id=work:9910392e-7d4f-5cba-8d20-4cc4ca593217 --> Draft recovery: one malformed queued row makes `recoverDraft` reject the record, including its saved chat drafts.
       *In progress 2026-12-25:* Moved picture validation to the existing per-row check. The two saved formats now have the same test with an owed queue and two chat drafts.

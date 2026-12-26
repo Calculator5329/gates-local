@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: save words typed while drafts are loading
+
+- A message typed before the first storage read finished could vanish on reload if nothing else changed. The draft watcher now saves edits made during startup as soon as it has merged the saved drafts.
+
 ## 2026-12-25: recover drafts around a damaged queued picture
 
 - One damaged image list in a saved queue could hide every draft. Recovery now checks pictures on each row and skips only the damaged row, keeping other messages and drafts.

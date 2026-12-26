@@ -80,6 +80,7 @@ function sameAttachments(a: Saved | undefined, b: Saved): boolean {
 
 export async function watchDraft(key: string): Promise<() => void> {
   const before = getState();
+  const openingRevision = draftRevision();
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const opening = indexedDB.open("gates-local.composer", 1);
     opening.addEventListener("upgradeneeded", () => opening.result.createObjectStore("drafts"));
@@ -93,6 +94,7 @@ export async function watchDraft(key: string): Promise<() => void> {
     request.addEventListener("error", () => reject(request.error), { once: true });
   });
   const [saved, attachments] = await Promise.all([read(key), read([key, "attachments"])]);
+  const changedWhileOpening = draftRevision() !== openingRevision;
   const recovered = recoverStored(saved, attachments);
   if (recovered) {
     const savedEditor = recovered.queued.find(q => q.id === recovered.editing);
@@ -108,7 +110,7 @@ export async function watchDraft(key: string): Promise<() => void> {
   }
   let owed = oldQueueRead(recovered?.queued ?? [], record(saved)?.["owed"] === true);
   let last = getState();
-  let lastRevision = draftRevision();
+  let lastRevision = changedWhileOpening ? openingRevision : draftRevision();
   let committed = record(saved)?.["format"] === 2 ? recovered : undefined;
   let committedRevision = attachmentRevision(saved);
   let pending: Saved | undefined;
@@ -180,6 +182,7 @@ export async function watchDraft(key: string): Promise<() => void> {
   oldQueueOwed(update);
   const off = subscribe(update);
   const offDrafts = subscribeDrafts(update);
+  if (changedWhileOpening) update();
   // external: a browser may abort an IndexedDB write at unload; only finished writes last
   const commit = () => requestCommit?.();
   const hidden = () => { if (document.visibilityState === "hidden") commit(); };
