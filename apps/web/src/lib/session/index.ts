@@ -275,6 +275,8 @@ async function hydrateWith(
     if (newer(IMAGE_PRESETS, sync)) applyServerEvent({ imagePresets });
     if (newer(IMAGE_DOWNLOAD, sync)) applyServerEvent({ imageDownload: imagePresets.download });
   }) }).then((imagePresets) => { if (imagePresets === NA) applyServerEvent({ imagePresets }); });
+  // why: a slow GPU status must not leave the open chat empty after a reload or reconnect
+  const openChat = getState().threadId;
   const [gpu, catalog, , update, speeds, measures] = await Promise.all([
     probe("gpu.status", {}, { onResult: (read, sync) => onArrival(GPU, () => applyServerEvent({ gpu: read }))(sync) }),
     probe("models.catalog", {}, { onResult: (read, sync) => onArrival(CATALOG, () => applyServerEvent({ catalog: read }))(sync) }),
@@ -282,6 +284,7 @@ async function hydrateWith(
     probe("update.status", {}, { onResult: (read, sync) => onArrival(UPDATE, () => applyServerEvent({ update: read }))(sync) }),
     probe("models.speed", {}, { onResult: (read, sync) => onArrival(SPEEDS, () => applyServerEvent((s) => speedsRead(s, read)))(sync) }),
     probe("models.measures", {}, { onResult: (read, sync) => onArrival(MEASURES, () => applyServerEvent(measuresRead(read)))(sync) }),
+    openChat === null ? undefined : loadThread(openChat),
   ]);
   applyServerEvent((s) => ({
     ...(gpu === NA ? { gpu } : {}), ...(update === NA ? { update } : {}),
@@ -294,7 +297,7 @@ async function hydrateWith(
 
   const s = getState();
   if (s.view === "new" && threads.length === 0 && !firstRunDone()) setState({ view: "firstrun" });
-  if (s.threadId !== null) await loadThread(s.threadId);
+  if (s.threadId !== null && s.threadId !== openChat) await loadThread(s.threadId);
   usageSession.usageChanged();
 }
 

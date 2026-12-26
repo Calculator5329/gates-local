@@ -49,14 +49,26 @@ const written = (change: ReplyChange, row: Message) => {
 
 /** The page is back on the chat and has read the list of replies; its later reads are still out, the chat's among them. */
 async function reloadedUpToTheList(): Promise<() => void> {
-  const later = browser.server.hold("gpu.status");
+  const later = browser.server.hold("threads.get");
   store.setState({ view: "thread", threadId: CHAT });
   disconnect = session.connect();
   const held = await later;
   expect(store.getState().turns[CHAT]?.turnId, "the list of replies is read").toBe("reply");
-  expect(browser.server.calls("threads.get"), "the chat is not").toHaveLength(0);
-  return () => held.respond(methodSamples["gpu.status"].result);
+  expect(shown(), "the chat has not arrived").toBeUndefined();
+  return () => held.respond({ thread, messages: saved });
 }
+
+it("the open chat arrives while the GPU status is still outstanding", async () => {
+  const slow = browser.server.hold("gpu.status");
+  store.setState({ view: "thread", threadId: CHAT });
+  disconnect = session.connect();
+  const gpu = await slow;
+  try {
+    await until(() => shown()?.length === history.length, 1000, "history while the GPU is busy");
+    expect(shown()).toEqual(history.map(m => m.id));
+    expect(browser.server.calls("threads.get")).toHaveLength(1);
+  } finally { gpu.respond(methodSamples["gpu.status"].result); }
+});
 
 it.each([
   ["the question is saved", () => { written(asked, question); }, ["question"]],
