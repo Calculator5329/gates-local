@@ -13,6 +13,7 @@ never shows a whisper stop, start or restart.
       *In progress 2026-12-25:* The frame cancels links away from the page. Browser checks for the panel and file preview await a rerun.
       *Accept:* a browser step types into a drawn page, clicks a web link, and the page and the words are still there.
 - [ ] Reply text, marks that show raw or cut words (`apps/web/src/thread/markdown.tsx`): a `---` line; italic inside bold, `***x***`, and `2**3 or 4**5` read as bold; a pipe in code or an escaped pipe cuts a table cell and its text vanishes; a `|-|-|` table; lists and code inside a quote; a four-tick block split into empty boxes, and `~~~` blocks; `\*star\*`; `~~x~~`, `[ ]`, `#####`, `__x__`; `<br>`, `<sub>`, `&amp;`, titled links and mailto links; a link ending in `(planet)` loses its bracket; a price column ignores right alignment.
+      *In progress 2026-12-25:* Added render cases for pipes inside cells, short rules and column alignment. Other Markdown cases remain.
       *Accept:* a render case for each form.
 - [ ] The model cannot read back a file it just wrote in the chat's folder: "Path is outside your Library" (`packages/harness/src/tools.ts`).
       *Accept:* a tool test that writes a file and reads it.
