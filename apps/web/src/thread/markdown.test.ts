@@ -217,6 +217,19 @@ it("a table's cells carry their column's plain name, and under 420 px each row s
 });
 
 describe("what a reply's markdown draws", () => {
+  it.each([false, true])("keeps emphasis, literal stars and exponents apart (live %s)", live => {
+    const out = html("**bold with *italic* inside** ***both*** ~~old~~ __bold__ _soft_ snake_case_name 2**3 or 4**5 \\*star\\*", live);
+    expect(out).toContain("<strong>bold with <em>italic</em> inside</strong> <strong><em>both</em></strong>");
+    expect(out).toContain("<del>old</del> <strong>bold</strong> <em>soft</em> snake_case_name 2**3 or 4**5 *star*");
+    expect(html("`\\*word\\* ~~x~~`", live)).toContain("<code>\\*word\\* ~~x~~</code>");
+  });
+  it("draws breaks, subscripts and common entities without interpreting arbitrary HTML", () => {
+    const out = html("A<br>B H<sub>2</sub>O &amp; x<sup>2</sup> &lt;img&gt; <img src=x> <sub onclick='f()'>bad</sub>");
+    expect(out).toContain("A<br/>B H<sub>2</sub>O &amp; x<sup>2</sup> &lt;img&gt; &lt;img src=x&gt;");
+    expect(out).not.toContain("<img");
+    expect(out).not.toContain("<sub onclick");
+  });
+
   it("renders rules between paragraphs and the last two heading levels", () => {
     expect(html("First\n---\n##### Fifth\n* * *\n###### Sixth")).toContain("<p>First</p><hr/><h5>Fifth</h5><hr/><h6>Sixth</h6>");
     expect(html("1. Keep\n2. This\n\n* * *")).toContain("</ol><hr/>");
