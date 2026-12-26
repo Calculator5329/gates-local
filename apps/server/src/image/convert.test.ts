@@ -72,11 +72,8 @@ it("values left over after every input has one are refused, never dropped", () =
   expect(refusal(() => convertWorkflow(workflow, info))).toBe("KSampler's saved values do not match the inputs ComfyUI lists for it (1 left over).");
 });
 
-it("a widget of a kind this app cannot read (a dynamic combo) is refused by name, not read shifted", () => {
-  const workflow = sdxl();
-  const save = workflow.nodes.find((n) => n.type === "SaveImage")!;
-  save.type = "SaveImageAdvanced";
-  save.widgets_values = ["ComfyUI", "png", "8-bit", "sRGB"];
+it("plain Z-Image names its unsupported dynamic combo instead of shifting the saved values", () => {
+  const workflow = fixture("templates/image_z_image.json");
   expect(refusal(() => convertWorkflow(workflow, info))).toBe("SaveImageAdvanced has a setting this app cannot read yet: format (COMFY_DYNAMICCOMBO_V3).");
 });
 

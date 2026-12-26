@@ -740,6 +740,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 *Image setups (batch 3), review follow-ups:*
 
 - [ ] <!-- workspace:id=work:f0448ec5-60b7-5cde-abdf-a3074eca7330 --> `SaveImageAdvanced` and the other dynamic-combo widgets are refused (14 of ComfyUI's templates, among them plain Z-Image).
+      *2026-12-25:* The converter test now reproduces the refusal on the plain Z-Image template. Its format selector and the linked ResolutionSelector still need support.
       *Accept:* a dynamic combo is read from `/object_info`, and `image_z_image` converts and fills.
 - [ ] <!-- workspace:id=work:0be787cf-d31d-5d32-a131-8aa42b7098ef --> The converter's expected graphs are hand-written; none was compared with ComfyUI's own "Export (API)".
       *Accept:* the Klein, SDXL and Z-Image fixtures each match a graph exported from a real ComfyUI.

@@ -17,6 +17,10 @@
   off) and a resolution selector feeding the instance's size. The app's
   `src/image/setups/z-image-turbo-int8.json` and `moss-image.json` are these converted, with the
   edits `convert.test.ts` makes and `setups/README.md` lists.
+- `templates/image_z_image.json` is plain Z-Image from the same MIT-licensed
+  `comfyui-workflow-templates-json` 0.1.132 archive. It keeps the workflow
+  nodes, sockets, links and widget values. Notes and editor layout are omitted.
+  The converter still refuses the format selector on `SaveImageAdvanced`.
 - `templates/subgraph-case.json` was written for these tests: a subgraph nested in a subgraph,
   two instances of one subgraph, a value promoted onto an instance, a reroute, a note, a text box,
   a bypassed LoRA loader and a muted preview.
