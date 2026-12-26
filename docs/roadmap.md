@@ -93,7 +93,7 @@ never shows a whisper stop, start or restart.
       *Accept:* `python3 -m pip install requests` in the shell installs nothing and names the shelves, with the output scan off.
 - [ ] <!-- workspace:id=work:e846a06f-2499-51d1-8998-8c189e147b7e --> Switching a shelf off waits for the sandbox commands that are using it before its files are freed.
       *Accept:* a test that switches a shelf off while a command imports from it, and the command finishes with its files.
-- [ ] <!-- workspace:id=work:4851f76e-64d7-534c-b71b-3f5239878ff3 --> A shelf install is synced to disk before it is recorded, so a power cut cannot leave a half-written package recorded as installed.
+- [x] <!-- workspace:id=work:4851f76e-64d7-534c-b71b-3f5239878ff3 --> A shelf install is synced to disk before it is recorded, so a power cut cannot leave a half-written package recorded as installed.
       *Accept:* the store syncs each unpacked folder and the record file, shown by a test with a recording fs.
 - [ ] <!-- workspace:id=work:4b7a348a-30c7-5146-b739-d905e994b57f --> The package store's abort-during-a-wait path and its failed-npm-install cleanup path each have a test.
       *Accept:* both tests watched failing with the path's code removed.

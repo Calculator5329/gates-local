@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -397,6 +397,33 @@ describe("the Packages switches", () => {
     await again.handlers["packages.set"]({ shelf: "aye", language: "python", on: false }, desk);
     expect(readdirSync(path.join(root, "wheels"))).toEqual(["demoa-1.0"]);
     again.close();
+  });
+
+  it("Retry reads a temporarily locked record again and keeps both installed shelves", async () => {
+    const { base, service, fetchFake } = fixture();
+    const first = service();
+    for (const shelf of ["aye", "bee"]) {
+      await first.handlers["packages.set"]({ shelf, language: "python", on: true }, desk);
+      await settle(first, s => cellState(s, shelf, "python") === "on");
+    }
+    first.close();
+    const file = path.join(base, "packages", "linux-x64", "installed.json");
+    renameSync(file, file + ".kept");
+    mkdirSync(file);
+    const downloads: string[] = [];
+    const again = service(async (url, init) => {
+      downloads.push(String(url));
+      return fetchFake(url, init);
+    });
+    renameSync(file, file + ".blocked");
+    renameSync(file + ".kept", file);
+    again.handlers["packages.retry"]({ shelf: "aye", language: "python" }, desk);
+    const status = await settle(again, s => cellState(s, "aye", "python") === "on");
+    expect([cellState(status, "bee", "python"), downloads]).toEqual(["on", []]);
+    again.close();
+    const reopened = service();
+    expect(cellState(reopened.handlers["packages.status"]({}, desk), "bee", "python")).toBe("on");
+    reopened.close();
   });
 
   it("a package folder gone from disk is not mounted, its shelf shows Failed, and Retry brings it back", async () => {

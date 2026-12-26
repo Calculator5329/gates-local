@@ -244,8 +244,12 @@ export function openStore(deps: StoreDeps) {
   const sync = deps.sync ?? DISK_SYNC;
   const record = path.join(root, "installed.json");
   const items = new Map<string, Item>();
-  const { value: loaded, fault: recordFault } = readWhole(record, Installed);
-  for (const [key, item] of Object.entries(loaded?.items ?? {})) items.set(key, item);
+  function loadRecord() {
+    const { value, fault } = readWhole(record, Installed);
+    for (const [key, item] of Object.entries(value?.items ?? {})) items.set(key, item);
+    return fault;
+  }
+  let recordFault = loadRecord();
   if (recordFault) deps.log?.(`packages: the record of installed files is ${recordFault}`);
   rmSync(path.join(root, ".work"), { recursive: true, force: true });
 
@@ -282,6 +286,14 @@ export function openStore(deps: StoreDeps) {
     return lost;
   }
   const lostAtOpen = dropLost();
+
+  // why: replacing a temporarily locked record would forget every other shelf
+  function retryRead() {
+    if (recordFault !== "unreadable") return;
+    recordFault = loadRecord();
+    if (recordFault === "unreadable") throw new StoreError("The record of its files cannot be read. Retry.");
+    dropLost();
+  }
 
   const current = (a: Artifact) => { const item = items.get(a.key); return item !== undefined && item.version === a.pin.version && item.hash === a.pin.hash; };
 
@@ -427,5 +439,5 @@ export function openStore(deps: StoreDeps) {
   }
 
   const keptBytes = (a: Artifact) => (current(a) ? items.get(a.key)?.bytes : undefined);
-  return { all, need, missing, recordFault, sweep, lostAtOpen, dropLost, install, collect, diskBytes, keptBytes, complete, mounts, current, normalName };
+  return { all, need, missing, recordFault, retryRead, sweep, lostAtOpen, dropLost, install, collect, diskBytes, keptBytes, complete, mounts, current, normalName };
 }

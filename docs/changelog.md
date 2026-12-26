@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: package shelves survive interrupted installs
+
+- A temporarily locked package record made Retry download files again and forget other shelves. Retry now reads the record again first. A dropped transfer retries, and two shelves that need the same file share one download.
+- A power cut could leave an install marked ready before its files reached disk. The app now syncs the unpacked files before recording them.
+
 ## 2026-12-25: models, downloads, the runtime and settings say what is true
 
 - Model downloads: a download that failed said so only on the page that started it, and one cut off by closing the app was forgotten. Now the row in Models gives the reason with Retry, also after a reload, and a download cut by a restart reads "Interrupted when Gates Local closed." Nothing resumes by itself ([decision](decisions.md)).

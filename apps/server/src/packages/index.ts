@@ -249,6 +249,11 @@ export function createPackages(deps: PackagesDeps) {
     const key = cellKey(cell);
     const prior = jobs.get(key);
     if (prior && !prior.controller.signal.aborted) return;
+    try { store.retryRead(); } catch (error) {
+      failed.set(key, failure(error));
+      emit();
+      return;
+    }
     const todo = store.missing([cell]);
     const controller = new AbortController();
     const job: Job = { controller, done: 0, total: todo.reduce((sum, a) => sum + a.pin.size, 0), settled: Promise.resolve() };
