@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: reload reads the open chat alongside GPU status
+
+- On a slow graphics card check the window could sit empty or show an old chat after reconnecting. It now asks for the open chat once it knows which replies are running, alongside the remaining status reads.
+
 ## 2026-12-25: emphasis in a reply keeps its meaning
 
 - Nested emphasis left stray stars, and two powers such as `2**3 or 4**5` turned into bold text. Replies now keep those numbers literal and draw bold, italic and crossed-out words.

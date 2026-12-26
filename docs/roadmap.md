@@ -30,6 +30,7 @@ never shows a whisper stop, start or restart.
 - [ ] Search in the sidebar reads titles only, and needs the words in the title's order (`Sidebar.tsx`); Enter and the arrows do nothing in it.
 - [ ] Ctrl N does nothing while the cursor is in a drawn page.
 - [ ] Opening or reconnecting on a chat reads it only after `gpu.status` and the other slow reads (measured on the fakes; `apps/web/src/lib/session/index.ts`), so a slow card reading leaves the chat empty.
+      *In progress 2026-12-25:* The open chat joins the second batch of reads. The regression holds GPU status until all earlier messages arrive.
       *Accept:* a session test with `gpu.status` held shows the chat.
 
 *2026-12-23, five faults a test bench found in dev at 5c6271ec:*
@@ -1368,6 +1369,7 @@ RS-03 remains dropped.
 - [ ] <!-- workspace:id=work:f25caaf8-25bd-5d14-a0ef-b57efc24f2ab --> The install unit test "clears staging left by an earlier crashed install" fails now and then with "Unpacking Ollama failed (Premature close)"; it failed the 0.2.6 check's first try and a 0.2.7 check.
       *Accept:* the cause named and the test passing 200 runs in a row.
 - [ ] <!-- workspace:id=work:8c195280-5b57-5d77-b842-d4b03ece5037 --> When the socket drops between a send's answer and its start, the start arrives on the next socket and the chat shows no question until the thread loads again.
+      *In progress 2026-12-25:* Removed the wait for GPU status before reading the chat. The send and reconnect case still needs a direct check.
 - [ ] <!-- workspace:id=work:5de3a90b-3527-5928-a9c9-f7ec3f8122c6 --> Browser specs with a dated seed (`seedAt: NOW`) that do not pin the page clock can fail once the date is over a week old; `usage.spec.ts` seeds from the real clock and could fail across midnight UTC.
 - [ ] <!-- workspace:id=work:369fc9a3-7a5a-5501-95b6-6cce2d7b8cd8 --> No speed check's limit has been watched failing. Slow each action on purpose once and see the check go red.
 - [ ] <!-- workspace:id=work:04a48f6c-ad00-532f-ac98-f7b240ab8490 --> Speed checks for thread search and for opening Usage.
