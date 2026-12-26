@@ -169,6 +169,20 @@ it("a message too long for the model's context gets no Retry, live or saved, and
   expect(saved?.querySelector('[data-testid="chat.reply.retry"]')).toBeNull();
 });
 
+it.each(["model-not-found", "num-ctx-invalid"])("%s points to another model without offering the same Retry", async code => {
+  act(() => store.setState({ messages: { T: [ask("u0")] }, turns: { T: live({ text: "", end: { kind: "error", code, message: "failed" } }) } }));
+  await mount("live");
+  const line = failLine(".turn.a");
+  expect(failWords(line)).toContain("Pick another in the model menu.");
+  expect(line?.querySelector('[data-testid="chat.reply.retry"]')).toBeNull();
+  act(() => root.render(createElement("div")));
+  act(() => store.setState({ turns: {}, messages: { T: [ask("u0", "Question", { times: failed("failed", code) })] } }));
+  await mount("saved");
+  const saved = failLine(".stop-note.under-u");
+  expect(failWords(saved)).toContain("Pick another in the model menu.");
+  expect(saved?.querySelector('[data-testid="chat.reply.retry"]')).toBeNull();
+});
+
 it("a saved failure says what to do from its code, as the live one did, under the reply and under its question", async () => {
   const question = ask("u0", "What guides ships?", { times: failed("connect ECONNREFUSED 127.0.0.1:5288", "connection-failed") });
   act(() => store.setState({ messages: { T: [question] } }));

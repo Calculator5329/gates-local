@@ -186,6 +186,12 @@ describe("a stopped reply's time", () => {
     expect([bulb(after), square(after)]).toEqual(["18", "18"]);
   });
 
+  it("a stopped image-only tool reply keeps the stop square and its elapsed time", async () => {
+    const image = { ...step("image", "error"), name: "image", stopped: true as const };
+    const after = await saved({ id: "s", threadId: T, role: "assistant", createdAt: 2, content: "", tools: [image], interrupted: true, times: stamped("stopped", 18, 18_000) });
+    expect(square(after)).toBe("18");
+  });
+
   it("stopped while thinking, with no calls and no words, the time shows once: in the line's name, not on the square", async () => {
     const stopped = play(sent(), [push(0, { stage: "thinking", readyAt: 0 }), [0, { type: "thinking", text: "Hm." }], push(3300, { stage: "stopping", readyAt: 0, workMs: 3000, stoppedAt: 3000 })]);
     const shown = await live(5000, stopped);
