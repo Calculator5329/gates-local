@@ -201,7 +201,10 @@ const retriable = (m: Message) => m.interrupted === true || m.imageJob?.state ==
 
 function retriedRows(messages: readonly Message[]): readonly Message[] {
   const rows = messages.slice(messages.findLastIndex((m) => m.role === "user"));
-  return rows[0]?.role === "user" && rows.slice(1).every(retriable) ? rows : [];
+  const tail = rows.slice(1);
+  const partial = tail.some(m => m.interrupted && !m.imageJob);
+  if (rows[0]?.role !== "user" || !tail.every(m => retriable(m) || (partial && m.imageJob))) return [];
+  return [rows[0], ...tail.filter(retriable)];
 }
 
 export function removeQueued(id: string): void {
@@ -495,8 +498,9 @@ export function createChat({ applyServerEvent, reply: askOne, codeOf, createThre
     const rows = st.messages[threadId];
     if (rows === undefined) return st.threadId === threadId ? { messages: withMessage(st, threadId, question) } : {};
     const replaced = retried === undefined ? [] : retriedRows(rows);
-    const base = replaced[0]?.id === retried ? { ...st, messages: { ...st.messages, [threadId]: rows.filter((m) => !replaced.includes(m)) } } : st;
-    return { messages: withMessage(base, threadId, question) };
+    if (retried === undefined || replaced[0]?.id !== retried) return { messages: withMessage(st, threadId, question) };
+    const kept = rows.flatMap(m => m.id === retried ? [question] : replaced.includes(m) ? [] : [m]);
+    return { messages: { ...st.messages, [threadId]: kept } };
   }
 
   function askedLate(r: { readonly id: string; readonly threadId: string }, question: Message | undefined): void {

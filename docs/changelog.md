@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: Keep the answer and pictures through Retry
+
+- Retry could lose words already shown when the next attempt failed before answering. The old draft stays on disk until replacement. A refused drawing also keeps the previous question and answer.
+- A finished picture between a question and interrupted text made Retry ask twice. The new question takes the original position and the picture stays where it was.
+
 ## 2026-12-25: A tool failed just before Stop
 
 - A real tool error could be labelled stopped when Stop followed in the same instant. The tool loop now distinguishes a cancellation from an earlier failure.

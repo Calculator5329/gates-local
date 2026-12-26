@@ -141,8 +141,8 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
     insertMessage: db.prepare(
       `INSERT INTO messages (id, thread_id, role, content, thinking, model, created_at,
                              prompt_tokens, completion_tokens, duration_ms, num_ctx,
-                             tools_json, images_json, eval_duration_ms, prompt_eval_duration_ms, interrupted, context_notice, times_json, files_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                             tools_json, images_json, eval_duration_ms, prompt_eval_duration_ms, interrupted, context_notice, times_json, files_json, seq)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     listMessages: db.prepare(`SELECT ${messageColumns} FROM messages WHERE thread_id = ? ORDER BY created_at, seq`),
     pageKey: db.prepare("SELECT created_at, seq FROM messages WHERE id = ? AND thread_id = ?"),
@@ -406,6 +406,9 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
       const msg = checkNewMessage(input, now);
       const saved = transaction(() => {
         loadThread(msg.threadId);
+        // why: a retried question must stay ahead of the picture and draft it keeps
+        const position = msg.role === "user" && replacing[0] ? stmt.pageKey.get(replacing[0], msg.threadId) : undefined;
+        if (position) msg.createdAt = Number(position["created_at"]);
         for (const id of replacing) stmt.deleteMessage.run(id, msg.threadId);
         if (stmt.messageExists.get(msg.id)) throw new DuplicateMessageError(msg.id);
         const s = msg.stats;
@@ -429,6 +432,7 @@ export function openThreadStore(dbPath: string, options: ThreadStoreOptions = {}
           msg.contextNotice ?? null,
           msg.times === undefined ? null : JSON.stringify(msg.times),
           msg.files === undefined ? null : JSON.stringify(msg.files),
+          position?.["seq"] ?? null,
         );
         stmt.touchThread.run(Math.max(now(), msg.createdAt), msg.threadId);
         return msg;

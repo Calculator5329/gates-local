@@ -212,7 +212,9 @@ export function createAdmission({ deps, store, runtime, catalog, log, push, said
         if (!still()) throw stoppedEarly();
         const append = () => {
           if (!still()) throw stoppedEarly();
-          const question = store.appendMessage({ ...(messageId === undefined ? {} : { id: messageId }), threadId, role: "user", content, ...(savedImages.length ? { images: savedImages } : {}), ...(files.length ? { files } : {}) }, replaced);
+          const draft = turn.earlier?.id;
+          const question = store.appendMessage({ ...(messageId === undefined ? {} : { id: messageId }), threadId, role: "user", content, ...(savedImages.length ? { images: savedImages } : {}), ...(files.length ? { files } : {}) }, replaced.filter(id => id !== draft));
+          turn.draftId = draft;
           replies.started(turn.turnId, turn.attempt, question, model, { cold: load?.cold === true, drawing: false, ...(replaced.length === 0 ? { chat: store.numbers.chat(threadId) } : {}) });
           return question;
         };

@@ -656,10 +656,11 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
 - [x] <!-- workspace:id=work:edbcd7e6-9a5a-5027-909a-117b503a0db1 --> Other windows retain deleted or retry-replaced messages until history reload; `threadsChanged` refreshes the index and invalidates previews only.
       *Accept:* delete or retry in one window and observe exact current history in another without reconnecting.
       *Already done, checked 2026-12-25:* `threads.changed` carries the chat's own number and an open chat that is behind reads itself again (78fae008; `ordering-threads.test.ts`, `ordering-replay.test.ts`).
-- [ ] <!-- workspace:id=work:4df8720c-58e9-55c3-b9e4-2aa9ac841c98 --> Retry removes the earlier partial when the new question is admitted, even if the new reply fails before its first word (`app.ts`, `session/chat.ts`).
+- [x] <!-- workspace:id=work:4df8720c-58e9-55c3-b9e4-2aa9ac841c98 --> Retry removes the earlier partial when the new question is admitted, even if the new reply fails before its first word (`app.ts`, `session/chat.ts`).
       *Accept:* a pre-word retry failure leaves the earlier partial recoverable without duplicating the question.
-      *In progress 2026-12-25:* `app.test.ts` covers a failed connection. Review found separate writes for the question and partial, and a second try that only thinks can still replace the earlier text. The admission and second-failure cases in `run-turn-events.test.ts` await verification.
-- [ ] <!-- workspace:id=work:27b69c41-ef51-5019-96ec-c65adf933f1a --> Retry after an image card asks again instead of replacing the unfinished turn because `retriedRows` requires every following row to be interrupted.
+      *Done 2026-12-25:* `run-turn-events.test.ts` sees the partial at admission and after a second failure with thinking only. `app.test.ts` retries the failed connection twice.
+- [x] <!-- workspace:id=work:27b69c41-ef51-5019-96ec-c65adf933f1a --> Retry after an image card asks again instead of replacing the unfinished turn because `retriedRows` requires every following row to be interrupted.
+      *Done 2026-12-25:* `app.test.ts` and `chat-send.test.ts` keep the one question, its finished picture and the new answer in order.
       *Accept:* retry with an intervening image card preserves the image and produces the intended single question/reply pair.
 - [x] <!-- workspace:id=work:02577bfa-238b-583c-94bd-82567ef200ff --> A tool reply stopped on its last token is saved interrupted, while a plain reply's completion wins the same race in `app.ts`.
       *Accept:* exercise both endings through the real harness and confirm the chosen completion rule with every word and tool step retained.

@@ -82,7 +82,7 @@ export function createDrawTurn({ deps, store, log, push, said, reserve, replies,
       const missing = image.current().state === "missing" ? await image.status() : undefined;
       if (missing?.state === "missing") throw new AppError("image-input", missing.addressSet === true && missing.baseUrl !== undefined ? notRunning(missing.baseUrl) : IMAGES_UNSET);
       if (!still()) throw stoppedEarly();
-      userMessage = store.appendMessage({ ...(messageId === undefined ? {} : { id: messageId }), threadId, role: "user", content }, replaced);
+      userMessage = store.appendMessage({ ...(messageId === undefined ? {} : { id: messageId }), threadId, role: "user", content });
       try {
         const group = count.now > 1 ? randomUUID() : undefined;
         const seed = Math.floor(Math.random() * 2 ** 32);
@@ -107,6 +107,10 @@ export function createDrawTurn({ deps, store, log, push, said, reserve, replies,
       end();
       refused(turn, e, stoppedAt);
       throw e;
+    }
+    for (const id of replaced) {
+      try { store.deleteMessage(threadId, id); }
+      catch (e) { log(`turn ${turn.turnId}: earlier drawing row not removed: ${(e as Error).message}`); }
     }
     if (count.now !== count.saved) {
       try { store.setImageCount(threadId, count.now); } catch (e) { log(`turn ${turn.turnId}: image count not kept: ${(e as Error).message}`); }

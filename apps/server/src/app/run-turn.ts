@@ -66,9 +66,9 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
     const nothingYet = () => turn.text === "" && turn.thinking === "" && turn.steps.size === 0;
     const replacingDraft = () => (turn.draftId === undefined ? [] : [turn.draftId]);
     const unfinishedRow = (halted = false): NewMessage => {
-      if (nothingYet() && turn.earlier !== undefined) return turn.earlier;
+      if (turn.text === "" && turn.earlier && ![...turn.steps.values()].some(t => t.name !== "note")) return turn.earlier;
       const tools = [...turn.steps.values()].map((t) => t.state === "running" ? { ...t, state: "error" as const, ...(halted ? { stopped: true as const } : {}) } : t);
-      return { threadId, role: "assistant", content: turn.text, interrupted: true, ...(turn.thinking === "" ? {} : { thinking: turn.thinking }), ...(tools.length === 0 ? {} : { tools }), model, stats: { numCtx } };
+      return { threadId, role: "assistant", content: turn.text || turn.earlier?.content || "", interrupted: true, ...(turn.thinking === "" ? {} : { thinking: turn.thinking }), ...(tools.length === 0 ? {} : { tools }), model, stats: { numCtx } };
     };
     let drafted = false;
     let draftTimer: ReturnType<typeof setTimeout> | undefined;
@@ -158,7 +158,6 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
         clearTimeout(timer);
       }
     };
-    if (turn.earlier !== undefined) writeDraft();
     try {
       const wantsTools = options.tools ?? deps.toolsEnabled?.() ?? false;
       const sources = wantsTools ? [...deps.sources?.entries() ?? [], ...options.files ?? []] : [];
@@ -237,7 +236,7 @@ export function createTurnRunner({ deps, store, log, push, said, pushReply, draf
         }
         log(`turn ${turnId}: the reply failed (${failed.code}: ${failed.message}); running it once more`);
         clearTimeout(draftTimer);
-        draftTimer = undefined;
+        if (draftTimer !== undefined || (!turn.draftId && !nothingYet())) writeDraft();
         drafted = false;
         if (!nothingYet()) turn.earlier = unfinishedRow();
         turn.text = "";

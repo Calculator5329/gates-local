@@ -25,7 +25,10 @@ import type { AppHandlers } from "./types.ts";
 function retriedRows(messages: readonly { readonly id: string; readonly role: string; readonly interrupted?: true; readonly imageJob?: { readonly state: string } }[], questionId: string): string[] {
   const rows = messages.slice(messages.findLastIndex((m) => m.role === "user"));
   const unfinished = (m: (typeof rows)[number]) => m.interrupted === true || m.imageJob?.state === "error" || m.imageJob?.state === "cancelled";
-  return rows[0]?.id === questionId && rows.slice(1).every(unfinished) ? rows.map((m) => m.id) : [];
+  const tail = rows.slice(1);
+  const partial = tail.some(m => m.interrupted && !m.imageJob);
+  if (rows[0]?.id !== questionId || !tail.every(m => unfinished(m) || (partial && m.imageJob))) return [];
+  return [questionId, ...tail.filter(unfinished).map(m => m.id)];
 }
 
 // why: the words stay the reply's until the Retry writes its own, so they are not lost if it fails
@@ -34,7 +37,7 @@ function wordsOf(messages: readonly Message[], replaced: readonly string[]): New
   if (row === undefined) return undefined;
   const { threadId, role, content, thinking, tools, model, stats, times } = row;
   return {
-    threadId, role, content, interrupted: true, ...(thinking === undefined ? {} : { thinking }), ...(tools === undefined ? {} : { tools: [...tools] }),
+    id: row.id, threadId, role, content, interrupted: true, ...(thinking === undefined ? {} : { thinking }), ...(tools === undefined ? {} : { tools: [...tools] }),
     ...(model === undefined ? {} : { model }), ...(stats === undefined ? {} : { stats }), ...(times === undefined ? {} : { times }),
   };
 }
@@ -96,7 +99,8 @@ export function createHandlers({
     const loaded = store.getThread(threadId);
     const stored = loaded.messages;
     const replaced = retryOf === undefined ? [] : retriedRows(stored, retryOf);
-    const prior = stored.filter(m => !replaced.includes(m.id) && (m.role !== "assistant" || m.interrupted !== true));
+    const history = replaced.length ? stored.slice(0, stored.findLastIndex(m => m.id === retryOf)) : stored;
+    const prior = history.filter(m => m.role !== "assistant" || m.interrupted !== true);
     const replacedFiles = stored.filter(m => replaced.includes(m.id)).flatMap(m => (m.files ?? []).map(file => file.path));
     const saved = messageId === undefined ? undefined : store.getMessage(messageId);
     if (saved) {
