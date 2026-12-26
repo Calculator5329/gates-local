@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: one notice after an interrupted update
+
+- A watcher interrupted after accepting a version or going back could show a dismissed result again. The fix in `5cb55d9e` keeps the launch token. A recovery test now exercises both interruption points through the watcher and server, and fails when dismissal discards the token.
+
 ## 2026-12-25: package sizes and cancelled transfers
 
 - The Packages total could look like an exact count of disk space. It now says how many bytes are in the installed files, which is also how the before-install estimate is calculated.

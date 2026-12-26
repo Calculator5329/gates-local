@@ -9,7 +9,10 @@ import { rule } from "@gates-local/update/rules-testing";
 import { acknowledgeStartup } from "@gates-local/update/startup";
 import { type Repos, commit, fakePnpm, head, makeRepos, publish, removeRepos, testEnv } from "@gates-local/update/testing";
 import { readTransaction } from "@gates-local/update/transaction";
-import { removeWorlds, World } from "../apps/desktop/src/installed-update/watch-fixture.ts";
+import { readResult, writeResult } from "../apps/desktop/src/installed-update/results.ts";
+import { beginUpdate, resumeWatcher, runWatcher, type WatcherEffects } from "../apps/desktop/src/installed-update/watch.ts";
+import { attempt, FROM, newLog, removeWorlds, TO, World } from "../apps/desktop/src/installed-update/watch-fixture.ts";
+import { createInstalledUpdateModule } from "../apps/server/src/update/installed/module.ts";
 import { type Copy, type Handoff, handoff } from "./update-rules-harness.ts";
 
 let r: Repos;
@@ -101,6 +104,40 @@ describe.each(KINDS)("the handoff of an approved update, %s", (kind) => {
     expect(await h.updaterSeesTheOldAppGone(), "the update went ahead after work had started").toBe(false);
   });
 });
+
+for (const point of ["A.after", "B4.after"] as const) {
+  rule(`a result dismissed after the watcher dies at ${point} stays dismissed on recovery`, {
+    without: "dismiss-forgets-the-token", fails: /the watcher showed the dismissed update again/,
+  }, async () => {
+    const updated = point === "A.after";
+    const w = new World({ newAcks: updated });
+    const effects = (stop?: typeof point): WatcherEffects => ({
+      ...w.effects(newLog(), stop),
+      writeResult: result => writeResult(w.dataDir, result),
+      readResult: id => readResult(w.dataDir, id),
+    });
+    const fx = effects(point);
+    beginUpdate(w.approval, { spawnWatcher: () => undefined, fs: fx.fs, earlierFailure: false });
+    expect(await attempt(() => runWatcher(w.file, fx))).toEqual({ outcome: "crashed", point });
+    const written = readResult(w.dataDir, w.approval.id!);
+    if (!written || !("token" in written)) throw new Error("no result for the token launch");
+    const start = (startupToken?: string) => createInstalledUpdateModule({
+      version: updated ? TO : FROM, platform: "linux", arch: "x64", program: w.program, dataDir: w.dataDir, keep: () => [],
+      feed: { base: new URL("https://updates.invalid/releases"), page: "https://updates.invalid/releases/latest", keys: [], allowLoopbackHttp: false },
+      automatic: { enabled: () => false, onChange: () => () => undefined },
+      ...(startupToken === undefined ? {} : { startupToken }),
+    });
+    const launched = start(written.token);
+    expect(launched.status().result?.outcome).toBe(written.outcome);
+    expect(launched.dismissResult()).toEqual({ dismissed: true });
+    await launched.close();
+    const end = await resumeWatcher(w.file, effects());
+    expect(end.outcome).toBe(written.outcome);
+    const reopened = start();
+    expect(reopened.status().result, "the watcher showed the dismissed update again").toBeNull();
+    await reopened.close();
+  });
+}
 
 describe("the approval's deadline", () => {
   rule("a checkout's updater reads the deadline again once the old app has closed", { without: "deadline-read-once", fails: /the update went ahead after the deadline/ }, async () => {

@@ -1,5 +1,6 @@
 import type { UpdateCheck, UpdateCommitRequest, UpdatePreparation, UpdateResult, UpdateStatus } from "@gates-local/contracts";
 import { randomUUID } from "node:crypto";
+import { brokenForTest } from "@gates-local/update/break-for-test";
 import { cannotReplace, earlierFailure, pinnedDataFolder } from "@gates-local/update/installed/words";
 import { createUpdateAdmission, FINISHING, UPDATE_PAUSED, type UpdateAdmission } from "@gates-local/update/admission";
 import type { UpdateModule } from "../module.ts";
@@ -170,7 +171,7 @@ export function createInstalledUpdateModule(deps: InstalledModuleDeps): UpdateMo
   // why: a watcher that died before it finished writes its result again when none is there.
   const hideRecord = () => {
     const own = readRecord(deps.dataDir);
-    if (own?.installed?.token === undefined) return removeRecord(deps.dataDir);
+    if (own?.installed?.token === undefined || brokenForTest("dismiss-forgets-the-token")) return removeRecord(deps.dataDir);
     writeRecord(deps.dataDir, { ...own, installed: { ...own.installed, shown: true } });
   };
 

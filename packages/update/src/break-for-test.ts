@@ -1,5 +1,6 @@
 /**
  * The guards a test can switch off, each named for what goes wrong without it:
+ * - dismiss-forgets-the-token: dismissing an update result removes the token its watcher still needs.
  * - grace-is-the-short-one: the server lets work back in after its short wait while an installed copy's update can still go ahead.
  * - reservation-lets-work-in: a reservation alone does not keep new work out.
  * - commit-leaves-the-window-its-key: the window keeps the key that can call the update off after main took over.
@@ -18,6 +19,7 @@
  * - any-appimage-is-ours: the AppImage the environment names is taken for this copy's own file without checking that this program runs from it.
  */
 export const BREAKS = [
+  "dismiss-forgets-the-token",
   "grace-is-the-short-one",
   "reservation-lets-work-in",
   "commit-leaves-the-window-its-key",
