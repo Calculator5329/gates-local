@@ -131,6 +131,30 @@ for (const viewport of [360, 1280]) {
   });
 }
 
+test("turning Image on and off keeps the microphone, model button and Send in place", async ({ page, open }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await stack.reset("models", 0, undefined, "system", undefined, comfy.url);
+  await open(); await waitReady(page);
+  const client = connect(page);
+  try { await client.call("settings.update", { imageGen: true }); } finally { client.close(); }
+  const image = page.getByTestId("chat.composer.image");
+  await expect(image).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const positions = () => page.locator(".cf-r > .voice, #modelBtn, [data-testid='chat.composer.send']").evaluateAll(controls =>
+    controls.map(control => {
+      const { left, right } = control.getBoundingClientRect();
+      return [Math.round(left), Math.round(right)];
+    }));
+  const chat = await positions();
+  expect(chat).toHaveLength(3);
+  await image.click();
+  await expect(page.locator("#modelBtn")).toContainText("1024×1024");
+  expect(await positions(), "switching from chat to Image").toEqual(chat);
+  await image.click();
+  await expect(page.locator("#modelBtn")).not.toContainText("1024×1024");
+  expect(await positions(), "switching back to chat").toEqual(chat);
+});
+
 test("the button keeps its width on a thread switch with Image on", async ({ page, open }) => {
   await stack.reset("models", 0, undefined, "system", undefined, comfy.url);
   await open(); await waitReady(page);

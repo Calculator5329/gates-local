@@ -793,7 +793,7 @@ are covered in `composer-action.spec.ts` and `composer-press.spec.ts`.
       *Accept:* each setup's need is measured, and the fit carries a margin only if a measured run shows one is needed.
 - [ ] <!-- workspace:id=work:493df8d6-4717-5e53-bba8-5373cd2a6563 --> `real-check.ts --warm` (a warm model, one turn, then the image) was written and has never been run; it needs the owner's go for a run on a real GPU.
       *Accept:* one run on a 16 GB card, its output kept with the swap run's.
-- [ ] <!-- workspace:id=work:dc7886d1-0005-55f7-82f4-258e268217d3 --> Two image-look journeys were never seen failing for their own reason: the thread-switch width test failed in setup on the old main, and the Image-on composer row test is a guard. Neither sees what moves when Image itself is pressed.
+- [x] <!-- workspace:id=work:dc7886d1-0005-55f7-82f4-258e268217d3 --> Two image-look journeys were never seen failing for their own reason: the thread-switch width test failed in setup on the old main, and the Image-on composer row test is a guard. Neither sees what moves when Image itself is pressed.
       *Accept:* each is seen red against a named mutant, and a journey measures the row before and after the Image press.
 - [ ] <!-- workspace:id=work:ce0b5803-6fba-50f4-a550-050af132a579 --> The composer's model button, the owner's call: with the name whole, the mic moves about 17 px when Image is turned on or off (built). The other options are a pinned width that cuts the name, or the short name alone on the button with the size left to the picker. Also his: the phone's Make images row says "On" with a grey dot when images are not offered, with the reason beside it.
       *Accept:* the owner picks; nothing under the pointer moves on the press.

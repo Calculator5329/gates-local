@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: holding the composer still when Image changes
+
+- The browser checks missed movement at the moment Image was pressed. A new check compares the positions of the microphone, model button and Send before, during and after Image mode. Narrowing the button on the test page made this check, the thread switch and the first character check each fail on the movement.
+
 ## 2026-12-25: changing context during a model load
 
 - Switching from 16k to 8k could leave the 16k refusal under the composer, or start the old request after the switch. The app drops late results for the previous size and lets the first key start the new size even during the previous load.
