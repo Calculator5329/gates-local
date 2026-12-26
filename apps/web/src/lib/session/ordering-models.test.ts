@@ -167,6 +167,20 @@ it("a slow measures read never undoes a newer step of the run", async () => {
   close();
 });
 
+it("a reload keeps a failed model update against the installed copy in the same snapshot", async () => {
+  const { browser, session, store } = await boot();
+  const model = older[0]!;
+  browser.server.answer("models.list", () => listed);
+  browser.server.answer("models.pulls", () => [{ name: model.name, state: "error", completedBytes: 9, message: "Disk full" }]);
+  const close = session.connect();
+  try {
+    for (let turn = 0; turn < 30 && store.getState().measures === undefined; turn++) await drain();
+    const { failedPulls } = await import("../../models/ModelDownloads.tsx");
+    expect(store.getState().models?.[0]?.digest).toBe(model.digest);
+    expect(failedPulls(store.getState()).map(p => p.name)).toEqual([model.name]);
+  } finally { close(); }
+});
+
 it("a reload during a download never steps its bar back: an older pulls read under a newer push", async () => {
   const { browser, server, session, store } = await boot();
   const reading = browser.server.hold("models.pulls");

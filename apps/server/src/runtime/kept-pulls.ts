@@ -10,6 +10,7 @@ const KeptPull = S.Struct({
   completedBytes: Bytes,
   totalBytes: S.optional(Bytes),
   message: S.optional(S.String),
+  updateOf: S.optional(S.String),
 });
 export type KeptPull = typeof KeptPull.Type;
 const decodeFile = S.decodeUnknownSync(S.Struct({ downloads: S.Array(KeptPull) }));

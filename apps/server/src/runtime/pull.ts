@@ -16,9 +16,9 @@ const TRIES_BEFORE_DATA = 3;
 export type StopReason = "runtime-changed" | "closing";
 
 export interface PullManager {
-  pull(name: string): PullProgress;
+  pull(name: string, updateOf?: string): PullProgress;
   cancel(name: string): boolean;
-  forget(name: string): void;
+  forget(name: string, installedDigest: string): void;
   pending(): readonly PullProgress[];
   listed(): readonly PullProgress[];
   stop(why?: StopReason): void;
@@ -117,17 +117,15 @@ function reasonFor(e: unknown, partKept: boolean): string {
 
 const bytes = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
 
-const asKept = (p: PullProgress): KeptPull => ({
+export const pullKey = (name: string) => canonicalTag(name.trim().toLowerCase());
+
+const asKept = (p: PullProgress, updateOf: string | undefined): KeptPull => ({
+  ...(updateOf === undefined ? {} : { updateOf }),
   name: p.name,
   completedBytes: p.completedBytes,
   ...(p.totalBytes === undefined ? {} : { totalBytes: p.totalBytes }),
   ...(p.state === "error" && p.message !== undefined ? { message: p.message } : {}),
 });
-
-const fromKept = (k: KeptPull): PullProgress => ({ ...k, state: "error", message: k.message ?? PULL_INTERRUPTED });
-
-// why: a failure that left nothing on the drive has nothing to carry on after a restart
-const worthKeeping = (p: PullProgress) => p.completedBytes > 0 || p.message === PULL_INTERRUPTED;
 
 export function createPullManager(options: PullManagerOptions): PullManager {
   const now = options.now ?? Date.now;
@@ -138,11 +136,17 @@ export function createPullManager(options: PullManagerOptions): PullManager {
   const queue: Job[] = [];
   let running: Job | undefined;
   const stopped = new Map<string, PullProgress>();
-  for (const k of options.kept?.read() ?? []) stopped.set(canonicalTag(k.name), fromKept(k));
+  const previous = new Map<string, string>();
+  for (const { updateOf, ...p } of options.kept?.read() ?? []) {
+    const key = pullKey(p.name);
+    if (updateOf !== undefined) previous.set(key, updateOf);
+    stopped.set(key, { ...p, state: "error", message: p.message ?? PULL_INTERRUPTED });
+  }
 
   const active = () => [...(running && !running.ended ? [running] : []), ...queue].map((j) => j.progress);
 
-  const save = () => options.kept?.save([...[...stopped.values()].filter(worthKeeping), ...active()].map(asKept));
+  const worthKeeping = (p: PullProgress) => p.completedBytes > 0 || p.message === PULL_INTERRUPTED || previous.has(pullKey(p.name));
+  const save = () => options.kept?.save([...[...stopped.values()].filter(worthKeeping), ...active()].map(p => asKept(p, previous.get(pullKey(p.name)))));
 
   const push = (progress: PullProgress) => {
     try {
@@ -171,7 +175,8 @@ export function createPullManager(options: PullManagerOptions): PullManager {
     clearTimeout(job.retry);
     clearTimeout(job.quiet);
     setState(job, { ...next, state });
-    if (state === "error") stopped.set(canonicalTag(job.name), job.progress);
+    if (state === "error") stopped.set(pullKey(job.name), job.progress);
+    else previous.delete(pullKey(job.name));
     save();
   };
 
@@ -390,12 +395,22 @@ export function createPullManager(options: PullManagerOptions): PullManager {
 
   const find = (name: string) => (running?.name === name && !running.ended ? running : queue.find((j) => j.name === name));
 
+  const dismiss = (key: string) => {
+    const failure = stopped.get(key);
+    if (failure === undefined) return false;
+    stopped.delete(key);
+    previous.delete(key);
+    save();
+    push({ name: failure.name, state: "cancelled", completedBytes: failure.completedBytes });
+    return true;
+  };
+
   return {
-    pull(name) {
+    pull(name, updateOf) {
       options.admit?.();
       const existing = find(name);
       if (existing) return existing.progress;
-      const key = canonicalTag(name);
+      const key = pullKey(name);
       const job: Job = {
         name,
         progress: { name, state: "queued", completedBytes: 0 },
@@ -412,6 +427,8 @@ export function createPullManager(options: PullManagerOptions): PullManager {
         ended: false,
       };
       stopped.delete(key);
+      if (updateOf === undefined) previous.delete(key);
+      else previous.set(key, updateOf);
       queue.push(job);
       save();
       if (running !== undefined) send(job);
@@ -426,15 +443,11 @@ export function createPullManager(options: PullManagerOptions): PullManager {
         job.controller.abort();
         return true;
       }
-      const over = stopped.get(canonicalTag(name));
-      if (over === undefined) return false;
-      stopped.delete(canonicalTag(name));
-      save();
-      push({ name: over.name, state: "cancelled", completedBytes: over.completedBytes });
-      return true;
+      return dismiss(pullKey(name));
     },
-    forget(name) {
-      if (stopped.delete(canonicalTag(name))) save();
+    forget(name, installedDigest) {
+      const key = pullKey(name);
+      if (previous.get(key) !== installedDigest) dismiss(key);
     },
     pending: active,
     listed: () => [...active(), ...stopped.values()],

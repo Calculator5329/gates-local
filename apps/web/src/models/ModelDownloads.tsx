@@ -7,7 +7,7 @@ import { MakerMark } from "./MakerMark.tsx";
 import { MemoryMark } from "./MemoryMark.tsx";
 import { answers, rowOf } from "../fit/fit-table.ts";
 import { labelOf, nameOf, pullName, shortTag, sizeText, splitTail } from "./models-rules.ts";
-import { modelKey as downloadKey, pendingDownload } from "./pick.ts";
+import { awaitingInstall, modelKey as downloadKey, pendingDownload } from "./pick.ts";
 import { measureOf } from "../measure/measures.ts";
 import { type ActionResult, cancelPull, estimateModel, pull } from "../lib/session/index.ts";
 import { PathText } from "../lib/ui/settings-controls.tsx";
@@ -34,7 +34,7 @@ export const canCancelPull = (s: State): boolean => s.unavailable["models.cancel
 export function usePendingDownloads() {
   const pulls = useStore((s) => s.pulls);
   const models = useStore((s) => s.models);
-  return Object.values(pulls).filter((p) => pendingDownload(p, models));
+  return Object.values(pulls).filter(p => p.state === "done" ? pendingDownload(p, models) : awaitingInstall(p));
 }
 
 function RowName({ tag }: { tag: string }) {
@@ -146,8 +146,13 @@ export function FailedDownloads({ failures, onRetry, onDismiss = (name) => void 
   );
 }
 
+function replaced(s: Pick<State, "models" | "catalog">, p: State["pulls"][string]): boolean {
+  const current = installation(s, downloadKey(p.name));
+  return current !== undefined && (current === true || current.digest !== p.updateOf);
+}
+
 export const failedPulls = (s: Pick<State, "pulls" | "models" | "catalog">): PullProgress[] =>
-  Object.values(s.pulls).filter((p) => p.state === "error" && installation(s, downloadKey(p.name)) === undefined);
+  Object.values(s.pulls).filter(p => p.state === "error" && !replaced(s, p));
 
 // external: Ollama's pull progress has no total until it knows a layer's size
 const pctOf = (p: PullProgress) => (p.totalBytes ? Math.min(100, Math.round((p.completedBytes / p.totalBytes) * 100)) : 0);
@@ -456,7 +461,7 @@ export function Catalog({ hidden, live, head, others: sayOthers, filter, typed, 
       if (tried && attempt.error) return attempt.error;
       const failed = Object.values(pulls).find((p) => p.state === "error" && downloadKey(p.name) === key);
       // why: a failed retry of a model that is here is said; an old failure is over once it is here
-      if (failed === undefined || (!tried && installation(getState(), key) !== undefined)) return null;
+      if (failed === undefined || (!tried && replaced(getState(), failed))) return null;
       return failed.message ?? "The download failed.";
     },
     dismiss: name => {

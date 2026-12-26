@@ -1,6 +1,6 @@
 import { type BlockingTurn, type CallOptions, type MemoryState, type MethodName, type ModelInfo, type Params, type Payload, type ResultOf, type RuntimeStatus, type SyncMetadata, type SyncRow, WireError, methodSync, pushSync, runtimeUsable } from "@gates-local/contracts";
 import { draftHolds } from "../lib/store/drafts.ts";
-import { type ModelDecision, choosable, modelChoice as pickChoice, modelNameKey } from "./pick.ts";
+import { type ModelDecision, choosable, modelChoice as pickChoice, modelKey, modelNameKey } from "./pick.ts";
 import { describeModel, k } from "../lib/words/format.ts";
 import { imageMode } from "../image/image-choice.ts";
 import { saveLoadTimes } from "../lib/store/load-times.ts";
@@ -48,9 +48,15 @@ export function reconcilePulls(pulls: State["pulls"], pending: ResultOf<"models.
   return { ...Object.fromEntries(terminal), ...Object.fromEntries(pending.map((p) => [p.name, p])) };
 }
 
-export function settlePulls(pulls: State["pulls"], models: State["models"]): State["pulls"] {
-  const installed = new Set(models?.map((m) => modelNameKey(m.name)));
-  return Object.fromEntries(Object.entries(pulls).filter(([name, p]) => p.state !== "done" || !installed.has(modelNameKey(name))));
+export function settlePulls(pulls: State["pulls"], models: State["models"], reported: readonly Payload<"models.pull">[] = []): State["pulls"] {
+  const installed = new Map(models?.map(m => [modelKey(m.name), m.digest]));
+  const kept: Record<string, State["pulls"][string]> = {};
+  for (const [name, p] of Object.entries(pulls)) {
+    const digest = installed.get(modelKey(name));
+    if (p.state === "done" && digest !== undefined) continue;
+    kept[name] = p.state === "error" && digest !== undefined && reported.includes(p) ? { ...p, updateOf: digest } : p;
+  }
+  return kept;
 }
 
 export const answered = (runtime: Pick<RuntimeStatus, "state" | "modelFiles"> | undefined): boolean => runtimeUsable(runtime);
@@ -246,7 +252,7 @@ export function createModels({ applyServerEvent, call, probe, act, isNA, restore
   }
 
   function pullChanged(p: Payload<"models.pull">): void {
-      applyServerEvent((s) => ({ pulls: settlePulls({ ...s.pulls, [p.name]: p }, s.models) }));
+      applyServerEvent((s) => ({ pulls: settlePulls({ ...s.pulls, [p.name]: p }, s.models, [p]) }));
       if (p.state === "done") void refreshModels();
   }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: retrying an update to an installed model
+
+- When a model update failed, reopening Models hid the error because the old copy was still installed. The failure and Retry now stay with that copy even after an app restart. Replacing the model clears the notice. Retrying shows progress and Cancel in the original row, and cancelling leaves the old copy installed.
+
 ## 2026-12-25: a network retry no longer holds every model behind it
 
 - One download waiting to reconnect could hold up the next one for nearly an hour. While it waits, another model can download. The first keeps its progress and can still be cancelled. Its retry waits for the current transfer to finish.

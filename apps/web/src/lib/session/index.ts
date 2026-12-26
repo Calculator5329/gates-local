@@ -269,7 +269,7 @@ async function hydrateWith(
     const withSettings = settings === NA || settings === undefined ? { settings } : settingsPatch(s, settings, true);
     const held = memory === NA || memory === undefined || !memoryRead.lands() ? {} : { memory, ...reconcileLoads(s, previousLoads, memory), ...(s.threadId === null && !s.newChatPicked ? { newChatResident: residentChat({ memory }) } : {}) };
     const pulls = pendingPulls === NA ? reconcilePulls(s.pulls, pendingPulls) : s.pulls;
-    const next: State = { ...s, suggested: suggestedRead.lands() || suggested === NA ? suggested ?? s.suggested : s.suggested, runtime: runtime ?? s.runtime, models: models ?? s.models, modelsFailed: models === undefined && s.modelsFailed, pulls: settlePulls(pulls, models ?? s.models), ...withSettings, ...held };
+    const next: State = { ...s, suggested: suggestedRead.lands() || suggested === NA ? suggested ?? s.suggested : s.suggested, runtime: runtime ?? s.runtime, models: models ?? s.models, modelsFailed: models === undefined && s.modelsFailed, pulls: settlePulls(pulls, models ?? s.models, pendingPulls === NA ? [] : pendingPulls), ...withSettings, ...held };
     return { ...next, ...decided(modelChoice(next)), ...(served && s.view === "firstrun" ? { view: "new" as const } : {}) };
   });
   if (settings !== NA && settings !== undefined) settingsSession.seedContext();

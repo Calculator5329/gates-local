@@ -146,7 +146,11 @@ function ModelsList() {
   const q = filter.trim().toLowerCase();
   const matches = (r: Row) => q === "" || r.display.toLowerCase().includes(q) || r.name.toLowerCase().includes(q);
   type ListedRow = InstalledRow | (Row & { readonly progress: PullProgress });
-  const all: ListedRow[] = [...rows, ...downloads.map((progress) => ({ name: progress.name, display: nameOf(progress.name, catalog).text, chat: true, verdict: undefined, progress }))];
+  const downloading = new Set(downloads.map(d => modelKey(d.name)));
+  const all: ListedRow[] = [
+    ...rows.filter(row => !downloading.has(modelKey(row.name))),
+    ...downloads.map(progress => ({ name: progress.name, display: nameOf(progress.name, catalog).text, chat: true, verdict: undefined, progress })),
+  ];
   const view = (r: ListedRow) => "progress" in r
     ? <DownloadingRow key={r.name} p={r.progress} />
     : <ModelRowView key={r.name} r={r} def={shownDef} saved={saved} onRemove={(back) => setRemoving({ row: r, back })} />;

@@ -123,6 +123,13 @@ describe("Models on a computer with no supported GPU", () => {
     expect(html.match(/class="mp-th"/g), "the column heads once, over the first card").toHaveLength(1);
   });
 
+  it("updating an installed model gives its row a cancel button without adding a second row", () => {
+    const pulls = { "qwen3.5:4b": { name: "qwen3.5:4b", state: "downloading", completedBytes: GIB, totalBytes: 5 * GIB } };
+    const html = render(noGpuComputer({ models: [installed("qwen3.5:4b")], pulls }));
+    expect(html).toMatch(/data-pull="qwen3.5:4b"[\s\S]*models.downloading.cancel/);
+    expect(html).not.toContain('data-dm="qwen3.5:4b"');
+  });
+
   it("a download that is running when the page opens is a row among the installed models, with its progress", () => {
     const pulls = { "huge:1t": { name: "huge:1t", state: "downloading", completedBytes: GIB, totalBytes: 5 * GIB } };
     const html = render(noGpuComputer({ models: [installed("qwen3.5:4b")], pulls }));

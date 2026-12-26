@@ -229,6 +229,11 @@ export async function createModelServices(options: ModelServicesOptions): Promis
     log,
   });
 
+  // why: after a restart the saved downloads can be read before Ollama gives us its list
+  const forgetReplaced = catalog.onChange(models => {
+    for (const m of models) pulls?.forget(m.name, m.digest);
+  });
+
   let requested = 0;
   let puttingBack = false;
   settings.onChange((next, previous) => {
@@ -294,6 +299,7 @@ export async function createModelServices(options: ModelServicesOptions): Promis
     },
     async close({ stopRuntime }) {
       forgetHoldsOne();
+      forgetReplaced();
       pulls?.stop("closing");
       gpu.stop();
       catalog.stop();

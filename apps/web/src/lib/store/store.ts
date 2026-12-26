@@ -177,7 +177,7 @@ export interface State {
   readonly measureChats: Readonly<Record<string, MeasureChat>>;
   // why: an overlay on the chat pane, not a view, so the thread under it stays as it was
   readonly measureShown: string | null;
-  readonly pulls: Readonly<Record<string, PullProgress>>;
+  readonly pulls: Readonly<Record<string, PullProgress & { readonly updateOf?: string }>>;
   readonly sources: Maybe<readonly Source[]>;
   readonly sourceImports: Maybe<SourceImports>;
   readonly dataFolder: string | null | undefined;

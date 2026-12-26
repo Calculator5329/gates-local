@@ -2,7 +2,34 @@
 // different screens? I think probably not"). What is installed is on top, the models to download
 // are under it, and a row stays where it is while it downloads and once it is installed.
 import { FAKE_URL } from "./env.ts";
+import { numberedRoute } from "./numbered-route.ts";
 import { expect, modelRow, openModels, sendMessage, stack, test, waitReady } from "./fixtures.ts";
+
+test("an installed model with a failed update can be retried and stopped without removing the old copy", async ({ page, open }) => {
+  const name = "qwen3.5:9b";
+  await page.routeWebSocket(/\/\?token=/, routed => {
+    const { page: socket } = numberedRoute(routed);
+    const server = socket.connectToServer();
+    socket.onMessage(raw => {
+      const msg = JSON.parse(String(raw)) as { method?: string; id: string };
+      if (msg.method !== "models.pulls") return server.send(raw);
+      socket.send(JSON.stringify({ type: "response", id: msg.id, ok: true, result: [
+        { name, state: "error", completedBytes: 100, message: "The disk is full." },
+      ] }));
+    });
+  });
+  await open();
+  await waitReady(page);
+  await stack.scenario("models", { pullTickMs: 1000, pullChunkBytes: 100 * 1024 ** 2 });
+  await openModels(page);
+  const failure = page.locator(`[data-failed="${name}"]`);
+  await expect(failure).toContainText("The disk is full.");
+  await failure.getByTestId("models.failed.retry").click();
+  await expect(failure).toHaveCount(0);
+  await page.locator(`[data-pull="${name}"]`).getByTestId("models.downloading.cancel").click();
+  await expect(page.locator(`[data-pull="${name}"]`)).toHaveCount(0);
+  await expect(modelRow(page, name)).toHaveAttribute("data-dm", name);
+});
 
 test("Unload frees the model that answered, keeping it installed", async ({ page, open }, info) => {
   await open();

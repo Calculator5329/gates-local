@@ -70,6 +70,20 @@ async function refuse(message: string) {
   expect(await pending).toBe(false);
 }
 
+it("a failed update still offers Retry after leaving Models, until the installed model changes", async () => {
+  store.setState({ models: [model] });
+  await actions().start(name);
+  browser.server.push("models.pull", { name, state: "error", completedBytes: 7, message: "Disk full" });
+  await tick();
+  hooks.states = [];
+  expect(actions().error(name)).toBe("Disk full");
+  const { failedPulls } = await import("./ModelDownloads.tsx");
+  expect(failedPulls(store.getState()).map(p => p.name)).toEqual([name]);
+  store.setState({ models: [{ ...model, digest: "new-installation" }] });
+  expect(actions().error(name)).toBeNull();
+  expect(failedPulls(store.getState())).toEqual([]);
+});
+
 it("FR-04 keeps a disconnected custom failure for an already installed alias", async () => {
   store.setState({ models: [model], catalog: [{ name, label: "Review", purpose: "Review", downloadBytes: 100, recommended: false, installed: true }] });
   disconnect?.(); await tick();

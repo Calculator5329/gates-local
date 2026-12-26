@@ -7,7 +7,7 @@ import { buildCatalog, estimateTyped } from "./catalog.ts";
 import type { RegistryLookup } from "./registry-size.ts";
 import { ModelActionError, type ModelLoader } from "./load.ts";
 import type { ModelCatalog } from "./models.ts";
-import type { PullManager } from "./pull.ts";
+import { pullKey, type PullManager } from "./pull.ts";
 import { RuntimeRefusal } from "./engine.ts";
 import { runtimeAt } from "./route.ts";
 
@@ -53,12 +53,14 @@ export function createRuntimeHandlers(deps: RuntimeHandlerDeps) {
       estimateTyped({ ...(deps.lookup ? { lookup: deps.lookup } : {}), ...(deps.fit ? { fit: deps.fit } : {}) }, name, numCtx, AbortSignal.timeout(10_000)),
     "models.pulls": () => {
       // why: a model that got installed another way has no failed download to show
-      for (const m of deps.catalog.current() ?? []) deps.pulls.forget(m.name);
+      for (const m of deps.catalog.current() ?? []) deps.pulls.forget(m.name, m.digest);
       return deps.pulls.listed();
     },
     "models.pull": ({ name }) => {
       ready();
-      return deps.pulls.pull(name);
+      const tag = pullKey(name);
+      const previous = deps.catalog.current()?.find(m => pullKey(m.name) === tag);
+      return deps.pulls.pull(name, previous?.digest);
     },
     "models.cancelPull": ({ name }) => ({ cancelled: deps.pulls.cancel(name) }),
     "models.remove": async ({ name }) => {

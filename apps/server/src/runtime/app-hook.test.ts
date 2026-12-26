@@ -115,6 +115,17 @@ async function setup(ps: string[], routes: Record<string, Route>, lease?: GpuLea
   return { app, loader, ollama, loads, send, remove, pulls };
 }
 
+it("opening Models again keeps a failed update while the old model is installed", async () => {
+  const { app, pulls } = await setup([], {
+    "POST /api/pull": (_body, res) => { res.writeHead(200); res.end(line({ error: "no space left on device" })); },
+  });
+  const ctx = { clientId: 1 };
+  expect((await app.handlers["models.list"]({}, ctx)).models.map(m => m.name)).toContain(MODEL);
+  await app.handlers["models.pull"]?.({ name: MODEL }, ctx);
+  await until(() => pulls.pending().length === 0);
+  expect(await app.handlers["models.pulls"]?.({}, ctx)).toMatchObject([{ name: MODEL, state: "error" }]);
+});
+
 it("RS-01: models.pulls reads live progress and queued jobs through the app handler", async () => {
   const held = deferred();
   const { app, pulls } = await setup([], {

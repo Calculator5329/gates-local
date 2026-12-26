@@ -78,7 +78,7 @@ describe("models.pull", () => {
         for (let i = 1; i <= 20; i++) {
           t += 50;
           line(res, { status: "pulling aa", digest: "sha256:aa", total: 2000, completed: i * 100 });
-          await tick();
+          await until(() => m.pending()[0]?.completedBytes === i * 100);
         }
         line(res, { status: "verifying sha256 digest" });
         line(res, { status: "writing manifest" });
@@ -358,6 +358,19 @@ describe("a download that ended before it was done", () => {
     ]);
     expect(again.cancel("big")).toBe(true);
     expect(again.cancel("next")).toBe(true);
+    expect(open().listed()).toEqual([]);
+  });
+
+  it("a failed update survives a restart until a different model replaces the original", async () => {
+    const dataDir = dataFolder();
+    const open = () => createPullManager({ baseUrl: () => undefined, push: () => undefined, kept: keptPulls(dataDir) });
+    const first = open();
+    first.pull("BIG", "previous");
+    await until(() => first.listed()[0]?.state === "error");
+    const next = open();
+    next.forget("big:latest", "previous");
+    expect(next.listed()).toEqual([{ name: "BIG", state: "error", completedBytes: 0, message: "Ollama is not running, so nothing can be downloaded." }]);
+    next.forget("big:latest", "replacement");
     expect(open().listed()).toEqual([]);
   });
 
