@@ -15,12 +15,13 @@ interface Item {
 
 type Block =
   | { t: "p"; text: string }
-  | { t: "h"; level: 1 | 2 | 3 | 4; text: string }
+  | { t: "h"; level: 1 | 2 | 3 | 4 | 5 | 6; text: string }
   | { t: "ul"; items: Item[] }
   | { t: "ol"; start: number; items: Item[] }
   | { t: "code"; lang: string; text: string; closed: boolean }
   | { t: "math"; text: string }
-  | { t: "quote"; text: string }
+  | { t: "rule" }
+  | { t: "quote"; children: Block[] }
   | { t: "table"; head: string[]; rows: string[][]; num: boolean[]; align: (string | undefined)[] };
 
 function cells(line: string): string[] {
@@ -40,6 +41,7 @@ function cells(line: string): string[] {
 
 const isRule = (line: string) => line.includes("|") && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(line);
 
+const DIVIDER = /^\s*(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
 const MARK = /^(\s*)([-*+]|\d+[.)])(\s+)(.*)$/;
 const blank = (line: string | undefined) => (line ?? "").trim() === "";
 const indentOf = (line: string) => line.length - line.trimStart().length;
@@ -83,7 +85,7 @@ function listAt(lines: readonly string[], from: number, finished: boolean, depth
   const base = first?.[1]?.length ?? 0;
   const ordered = /\d/.test(first?.[2] ?? "");
   const sibling = (line: string | undefined) => {
-    const m = MARK.exec(line ?? "");
+    const m = DIVIDER.test(line ?? "") ? null : MARK.exec(line ?? "");
     return m !== null && ((m[1]?.length ?? 0) < base + 2 || depth >= MAX_NEST) && /\d/.test(m[2] ?? "") === ordered ? m : null;
   };
   const nested = (line: string | undefined) => !blank(line) && indentOf(line ?? "") >= base + 2;
@@ -167,10 +169,15 @@ function parse(src: string, finished: boolean, depth = 0): { block: Block; start
       push({ t: "math", text: math.text }, math.closed && i < lines.length - 1);
       continue;
     }
-    const h = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (DIVIDER.test(line)) {
+      i++;
+      push({ t: "rule" }, i < lines.length);
+      continue;
+    }
+    const h = /^(#{1,6})\s+(.*)$/.exec(line);
     if (h) {
       i++;
-      push({ t: "h", level: (h[1]?.length ?? 1) as 1 | 2 | 3 | 4, text: h[2] ?? "" }, i < lines.length);
+      push({ t: "h", level: (h[1]?.length ?? 1) as 1 | 2 | 3 | 4 | 5 | 6, text: h[2] ?? "" }, i < lines.length);
       continue;
     }
     if (line.includes("|") && isRule(lines[i + 1] ?? "")) {
@@ -195,14 +202,16 @@ function parse(src: string, finished: boolean, depth = 0): { block: Block; start
     if (/^\s*>/.test(line)) {
       const body: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i] ?? "")) body.push((lines[i++] ?? "").replace(/^\s*>\s?/, ""));
-      push({ t: "quote", text: body.join("\n") });
+      const text = body.join("\n");
+      const children: Block[] = depth >= MAX_NEST ? [{ t: "p", text }] : parse(text, finished, depth + 1).map(entry => entry.block);
+      push({ t: "quote", children });
       continue;
     }
     const para: string[] = [];
     let maths: Span | null = null;
     while (i < lines.length) {
       const l = lines[i] ?? "";
-      if (l.trim() === "" || FENCE.test(l) || /^#{1,4}\s/.test(l) || MARK.test(l) || /^\s*>/.test(l)) break;
+      if (l.trim() === "" || FENCE.test(l) || /^#{1,6}\s/.test(l) || DIVIDER.test(l) || MARK.test(l) || /^\s*>/.test(l)) break;
       if (l.includes("|") && isRule(lines[i + 1] ?? "")) break;
       if (para.length > 0 && (maths = mathAt(lines, i, finished)) !== null) break;
       para.push(l.trim());
@@ -393,7 +402,13 @@ function Table({ b, partial, allowedLinks }: { b: Extract<Block, { t: "table" }>
   );
 }
 
-const MarkdownBlock = memo(function MarkdownBlock({ b, partial, allowedLinks }: { b: Block; partial: boolean; allowedLinks?: ReadonlySet<string> }) {
+function listLabel(text: string, partial: boolean, allowedLinks?: ReadonlySet<string>) {
+  const task = /^\[([ xX])\]\s+/.exec(text);
+  if (!task) return inline(text, partial, allowedLinks);
+  return <label><input type="checkbox" disabled checked={task[1] !== " "} /> {inline(text.slice(task[0].length), partial, allowedLinks)}</label>;
+}
+
+const MarkdownBlock = memo(function MarkdownBlock({ b, partial, allowedLinks, quoted }: { b: Block; partial: boolean; allowedLinks?: ReadonlySet<string>; quoted?: boolean }) {
   switch (b.t) {
     case "p":
       return <p>{inline(b.text, partial, allowedLinks)}</p>;
@@ -405,8 +420,8 @@ const MarkdownBlock = memo(function MarkdownBlock({ b, partial, allowedLinks }: 
     case "ol": {
       const items = b.items.map((it, j) => (
         <li key={j}>
-          {inline(it.text, partial, allowedLinks)}
-          {it.children.map((c, k) => <MarkdownBlock key={k} b={c} partial={partial} allowedLinks={allowedLinks} />)}
+          {listLabel(it.text, partial, allowedLinks)}
+          {it.children.map((c, k) => <MarkdownBlock key={k} b={c} partial={partial} allowedLinks={allowedLinks} quoted={quoted} />)}
         </li>
       ));
       // why: a list split by prose goes on from the number the model typed, never from 1 again
@@ -420,14 +435,20 @@ const MarkdownBlock = memo(function MarkdownBlock({ b, partial, allowedLinks }: 
         </div>
       );
     case "code":
-      if (b.lang.toLowerCase() === "html") {
+      if (!quoted && b.lang.toLowerCase() === "html") {
         if (b.closed && isPageDoc(b.text)) return <PageChip code={b.text} />;
         if (!b.closed && partial) return mayBePage(b.text) ? <WritingChip code={b.text} /> : <InlineWriting />;
         if (b.closed && b.text.trim() !== "" && b.text.length <= INLINE_MAX) return <InlineHtml code={b.text} source={<CodeBlock lang={b.lang} code={b.text} />} />;
       }
       return <CodeBlock lang={b.lang} code={b.text} />;
-    case "quote":
-      return <blockquote>{inline(b.text, partial, allowedLinks)}</blockquote>;
+    case "rule":
+      return <hr />;
+    case "quote": {
+      const first = b.children[0];
+      return <blockquote>{b.children.length === 1 && first?.t === "p"
+        ? inline(first.text, partial, allowedLinks)
+        : b.children.map((child, k) => <MarkdownBlock key={k} b={child} partial={partial} allowedLinks={allowedLinks} quoted />)}</blockquote>;
+    }
     case "table":
       return <Table b={b} partial={partial} allowedLinks={allowedLinks} />;
   }
