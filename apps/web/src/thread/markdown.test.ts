@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { isPageDoc, mayBePage, pageBlocks } from "@gates-local/contracts";
+import { isPageDoc, mayBePage, pageBlocks, urlsFromText } from "@gates-local/contracts";
 import { createMarkdownParser, Markdown } from "./markdown.tsx";
 
 const html = (text: string, live = false) => renderToStaticMarkup(createElement(Markdown, { text, live }));
@@ -217,6 +217,25 @@ it("a table's cells carry their column's plain name, and under 420 px each row s
 });
 
 describe("what a reply's markdown draws", () => {
+  it("workspace links and relative files show their label, with file names left alone in code", () => {
+    for (const dest of ["file:///workspace/report.md", "/workspace/report.md", "sandbox:/workspace/report.md", "report.md"]) {
+      expect(html(`I saved [the report](${dest}).`)).toContain("<p>I saved the report.</p>");
+    }
+    expect(html("See file:///workspace/data/total.csv.")).toContain("<p>See data/total.csv.</p>");
+    expect(html("`file:///workspace/data/total.csv`")).toContain("<code>file:///workspace/data/total.csv</code>");
+  });
+
+  it("web links keep brackets in the address and titles out of it, and a mail address stays text", () => {
+    const url = "https://example.com/Mercury_(planet)";
+    const text = `[planet](${url} "Mercury")`;
+    expect(html(text)).toContain(`href="${url}"`);
+    expect(html("[contact](mailto:hello@example.org)")).toContain("<p>contact (hello@example.org)</p>");
+    expect(html("[wrong](javascript:alert(1))")).not.toContain("<a ");
+    const linked = (source: string) => renderToStaticMarkup(createElement(Markdown, { text, allowedLinks: new Set(urlsFromText(source)) }));
+    expect(linked(text)).toContain(`href="${url}"`);
+    expect(linked("https://example.com/Mercury_")).not.toContain("<a ");
+  });
+
   it("a long fence keeps the shorter example inside, and tilde fences are code too", () => {
     const code = "```js\nhello\n```";
     const out = html("````markdown\n" + code + "\n````\n~~~python\nprint(1)\n~~~");

@@ -1,7 +1,7 @@
 import { type ReactNode, memo, useCallback, useRef, useState } from "react";
 import { useCopy } from "../lib/ui/copy.ts";
 import { observeBox } from "../lib/ui/kit/events.ts";
-import { CODE_FENCE as FENCE, isPageDoc, linkKey, mayBePage, readFence as fenceAt } from "@gates-local/contracts";
+import { CODE_FENCE as FENCE, isPageDoc, linkKey, MARKDOWN_LINK, mayBePage, readFence as fenceAt } from "@gates-local/contracts";
 import { Icon } from "../lib/ui/icons.tsx";
 import { PageChip, WritingChip } from "../pages/PageChip.tsx";
 import { INLINE_MAX, InlineHtml, InlineWriting } from "../pages/InlineHtml.tsx";
@@ -215,7 +215,12 @@ function parse(src: string, finished: boolean, depth = 0): { block: Block; start
 }
 
 // why: a $..$ with a space inside its edges or a digit after it is money, as in "$5 and $10"
-const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<>)\]]+)|!\[([^\]]*)\]\((?:[^()\n]|\([^()]*\))*\)|(\$\$[^$\n]+?\$\$|\\\(.+?\\\)|\\\[.+?\\\]|\$(?![\s$])(?:\\.|[^$\n\\])*?[^\s$\\]\$(?!\d))/g;
+const INLINE = new RegExp([
+  /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)/,
+  MARKDOWN_LINK,
+  /(https?:\/\/[^\s<>)\]]+)|!\[([^\]]*)\]\((?:[^()\n]|\([^()]*\))*\)|(\$\$[^$\n]+?\$\$|\\\(.+?\\\)|\\\[.+?\\\]|\$(?![\s$])(?:\\.|[^$\n\\])*?[^\s$\\]\$(?!\d))/,
+  /file:\/\/\/workspace\/([^\s<>"'`]+)/,
+].map(pattern => pattern.source).join("|"), "g");
 
 const TEX = /[\\^_{}]/;
 const WORD = /(?<![\p{L}\d])\p{L}{2,}|\p{Lo}/u;
@@ -266,6 +271,11 @@ export function inline(text: string, partial = false, allowedLinks?: ReadonlySet
     else if (m[4]) {
       const label = s.slice(1, s.indexOf("]("));
       const url = m[5] ?? "";
+      if (!/^https?:\/\//i.test(url) || linkKey(url) === undefined) {
+        out.push(url.startsWith("mailto:") ? `${label} (${url.slice(7)})` : label);
+        last = at + s.length;
+        continue;
+      }
       if (allowedLinks !== undefined && !allowedLinks.has(linkKey(url) ?? "")) {
         out.push(<span key={n++}>{label} ({wrapUrl(url)})</span>);
         last = at + s.length;
@@ -282,6 +292,8 @@ export function inline(text: string, partial = false, allowedLinks?: ReadonlySet
     } else if (m[8]) {
       const edge = s.startsWith("$") && !s.startsWith("$$") ? 1 : 2;
       out.push(<code key={n++}>{s.slice(edge, -edge)}</code>);
+    } else if (m[9]) {
+      out.push(m[9]);
     } else {
       const url = s.replace(/[.,;:!?]+$/, "");
       out.push(allowedLinks !== undefined && !allowedLinks.has(linkKey(url) ?? "") ? <span key={n++} className="url">{wrapUrl(url)}</span> : (

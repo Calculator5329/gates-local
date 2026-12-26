@@ -63,6 +63,7 @@ never shows a whisper stop, start or restart.
       *In progress 2026-12-25:* Added a bounded file list to the prompt. The folder button and browser check remain open.
       *Accept:* a test where the first request of a chat with two files in its folder names them to the model; a browser step sees the folder mark.
 - [ ] <!-- workspace:id=work:d23ec53a-80d4-5021-beea-a1a80a1c730c --> A reply never shows a `file:///workspace/...` link; a path the model writes for a file in the chat's folder becomes that file's card or plain text.
+      *In progress 2026-12-25:* Added render cases for file links, workspace paths and literal code. Awaiting rerun.
       *Accept:* a render test with such a link in the reply text.
 - [ ] <!-- workspace:id=work:af073871-ec64-56e2-aff7-e8eb4c211d72 --> Switching model mid-chat says what it is waiting for while the other model loads (it swapped with no word; it worked every time).
       *Accept:* covered by the "Waiting" item below when the load is a switch.
