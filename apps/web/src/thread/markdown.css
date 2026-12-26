@@ -12,6 +12,11 @@
 .md h6{color:var(--muted-foreground)}
 .md li:has(>label>input[type=checkbox]){list-style:none}
 
+/* The timeline fades its first 20 px. Keep Copy below that fade until the block ends. */
+@media (min-width:481px){
+  .md .cb-h{position:sticky;top:20px;z-index:1;margin-inline:1px;background:var(--code-bg);border-radius:var(--r-lg) var(--r-lg) 0 0}
+}
+
 @media (min-width:421px){
   .md table [data-align="left"]{text-align:left}
   .md table [data-align="center"]{text-align:center}

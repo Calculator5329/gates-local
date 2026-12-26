@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: keep Copy in reach on long code blocks
+
+- On a desktop, Copy could be several screens above the code being read. The language and Copy button now stay below the timeline’s top fade while that block scrolls past.
+
 ## 2026-12-25: read back a file made in the chat
 
 - Reading a file the model had just written returned a Library error. The read tool now accepts a relative file name or its `/workspace/` path, checks the opened file against the chat folder and shares the Library’s paging and search code.

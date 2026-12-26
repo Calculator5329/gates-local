@@ -327,6 +327,8 @@ describe("what a reply's markdown draws", () => {
     expect(out).toMatch(/<div class="cb-h"><span class="cb-lang">sh<\/span><button[^>]*class="cb-wrap"[^>]*aria-pressed="false"[^>]*>.*?<\/button><button[^>]*class="cb-copy"/);
     expect(rulesWith(css, ".cb-wrap").some((body) => body.includes("display:none"))).toBe(true);
     expect(rulesWith(css, ".md .cb-h").some((body) => body.includes("display:flex"))).toBe(true);
+    const reply = readFileSync(new URL("./markdown.css", import.meta.url), "utf8");
+    expect(rulesWith(reply, ".md .cb-h").some(body => body.includes("position:sticky") && body.includes("top:20px"))).toBe(true);
     expect(rulesWith(css, ".cb-copy").some((body) => body.includes("margin-left:auto") && body.includes("opacity:0"))).toBe(true);
     expect(rulesWith(css, ".md .cb:hover .cb-copy").some((body) => body.includes("opacity:1"))).toBe(true);
     expect(rulesWith(css, ".md .cb:focus-within .cb-copy").some((body) => body.includes("opacity:1"))).toBe(true);
