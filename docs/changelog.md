@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: show each new attachment in the message box
+
+- Adding a fifth file could leave it off the edge of the row. Newly attached files now scroll into view once. Opening a saved message or returning to the draft leaves the row alone.
+
 ## 2026-12-25: keep Copy in reach on long code blocks
 
 - On a desktop, Copy could be several screens above the code being read. The language and Copy button now stay below the timeline’s top fade while that block scrolls past.

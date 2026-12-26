@@ -27,6 +27,7 @@ never shows a whisper stop, start or restart.
 - [ ] Renaming an old chat moves it to the top as "now" (`apps/server/src/threads/store.ts`).
       *In progress 2026-12-25:* Preserved the timestamp on disk and the position of tied rows. Added store and browser checks through a reload.
 - [ ] The fifth attached file lands out of sight in the message box (`composer/attachment-images.tsx`).
+      *In progress 2026-12-25:* Added a check for five files and a check that saved messages and returning to a draft leave the row alone.
 - [ ] Copy on a long code block is only at its top.
       *In progress 2026-12-25:* Added the sticky desktop heading. The 160-line browser case still needs a rerun.
 - [ ] A long title is saved cut at 46 letters, so the hover tip is cut too (`format.ts`).

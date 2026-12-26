@@ -70,6 +70,18 @@ test("a dropped text file is read by the model by its name, survives a reload, a
   } finally { rpc.close(); }
 });
 
+test("a new file beyond the edge of the strip comes into view", async ({ page, open }) => {
+  await open(); await waitReady(page);
+  const strip = page.locator(".composer .att");
+  const chips = strip.getByTestId("chat.attachment.file");
+  for (let i = 1; i <= 5; i++) {
+    await drop(page, `Minutes from the meeting on day ${i}.txt`, WORDS);
+    await expect(chips).toHaveCount(i);
+  }
+  await expect.poll(() => strip.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(chips.last()).toBeInViewport({ ratio: 0.99 });
+});
+
 test("a file-only chat uses the file name and exports it in the question", async ({ page, open }) => {
   await open(); await waitReady(page);
   await drop(page, "report.txt", WORDS);

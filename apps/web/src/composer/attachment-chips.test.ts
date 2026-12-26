@@ -68,6 +68,19 @@ function showRefused(threadId: string) {
 }
 
 // council climb-025 Q4: "not sent" hid the reason in a two-sentence tip
+it("only a newly added draft file scrolls into view, never a saved message or a revisit", () => {
+  scrolled.length = 0;
+  const first = { name: "one.txt", path: "files/att-1", type: "text/plain", size: 4 };
+  const second = { ...first, name: "two.txt", path: "files/att-2" };
+  act(() => root.render(createElement(chips.AttachedFiles, { files: [first] })));
+  expect(scrolled).toEqual([]);
+  act(() => root.render(createElement(chips.AttachedFiles, { files: [first], removable: true })));
+  act(() => root.render(createElement(chips.AttachedFiles, { files: [first, second], removable: true })));
+  act(() => root.render(null));
+  act(() => root.render(createElement(chips.AttachedFiles, { files: [first, second], removable: true })));
+  expect(scrolled).toEqual(["one.txt", "two.txt"]);
+});
+
 it("a refused file's chip shows its name, its size and the short reason, has no tip, and its Remove takes it away", async () => {
   const id = nextChat();
   refused.refuseFiles(id, [file()]);

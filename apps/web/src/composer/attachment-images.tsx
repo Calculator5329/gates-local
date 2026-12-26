@@ -24,13 +24,20 @@ export function RefusedFiles() {
   ));
 }
 
+const seen = new WeakSet<AttachedFile>();
+function revealFile(file: AttachedFile, el: HTMLElement | null) {
+  if (el === null || seen.has(file)) return;
+  seen.add(file);
+  bringIntoView(el);
+}
+
 export function AttachedFiles({ files, removable = false }: { files: readonly AttachedFile[]; removable?: boolean }) {
   const toolsOff = useStore(s => s.settings !== NA && s.settings?.tools === false);
   const off = removable && toolsOff;
   return files.map((f, i) => {
     const tip = off ? `The model can't open ${f.name} until tools are on.` : undefined;
     return (
-      <span className={off ? "attachment file off" : "attachment file"} key={f.path} data-tip={tip === undefined ? undefined : esc(tip)} data-testid="chat.attachment.file">
+      <span className={off ? "attachment file off" : "attachment file"} key={f.path} ref={removable ? el => revealFile(f, el) : undefined} data-tip={tip === undefined ? undefined : esc(tip)} data-testid="chat.attachment.file">
         <Icon id="clip" />
         <span className="af-t"><b>{f.name}</b><small>{sizeOf(f.size)}{off ? " · tools off" : ""}</small></span>
         {off ? <><span className="vh" id={`attached-${i}`}>{tip}</span><button type="button" className="ibtn xs" data-testid="chat.attachment.tools-on" aria-label="Turn on tools" aria-describedby={`attached-${i}`} data-tip="Open Settings › Tools" onClick={() => openSettings("tools")}><Icon id="wrench" /></button></> : null}
