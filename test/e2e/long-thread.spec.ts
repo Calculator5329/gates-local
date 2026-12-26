@@ -37,8 +37,40 @@ interface LongProbe {
 }
 
 declare global {
-  interface Window { longProbe?: LongProbe }
+  interface Window { longProbe?: LongProbe; timerSlices?: number[] }
 }
+
+test.describe("history without idle callbacks", () => {
+  test.use({ seed: WINDOW + 20 });
+
+  test("the timer fills the newest page at the end and Load earlier keeps its first message in place", async ({ page, open, seededThread }) => {
+    await page.addInitScript(total => {
+      Object.defineProperty(window, "requestIdleCallback", { value: undefined });
+      const counts: number[] = [];
+      window.timerSlices = counts;
+      const watch = new MutationObserver(() => {
+        const n = document.querySelectorAll(".tl .turn").length;
+        if (n && n !== counts.at(-1)) counts.push(n);
+        if (n >= total) watch.disconnect();
+      });
+      watch.observe(document, { childList: true, subtree: true });
+    }, WINDOW);
+    await open(`#thread=${seededThread ?? ""}`);
+    await waitReady(page);
+    const turns = page.locator(".tl .turn");
+    await expect(turns).toHaveCount(WINDOW);
+    expect(await page.evaluate(() => window.timerSlices)).toEqual([FIRST, FIRST + SLICE, WINDOW]);
+    await expect(turns.last()).toBeInViewport();
+    const first = turns.filter({ hasText: "Question 11:" });
+    const earlier = page.getByTestId("chat.thread.earlier");
+    await earlier.scrollIntoViewIfNeeded();
+    const before = await first.evaluate(el => el.getBoundingClientRect().top);
+    await earlier.click();
+    await expect(turns).toHaveCount(WINDOW + 20);
+    const after = await first.evaluate(el => el.getBoundingClientRect().top);
+    expect(Math.abs(before - after)).toBeLessThanOrEqual(1);
+  });
+});
 
 // Guards the owner's ask that long conversations open fast, at their end, and hold still, and his pick
 // (chat row 40, A): the page holds a window of the latest turns, and a button loads the ones before it.
